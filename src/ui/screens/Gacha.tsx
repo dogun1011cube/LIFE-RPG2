@@ -9,6 +9,7 @@ import { RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
 import { CharBanner, PetBanner } from './GachaBanners';
+import { bestTier, CardStars, StarFall } from '../StarFall';
 import { confirmDialog } from '../uiStore';
 
 const AUTO_TARGETS: Rarity[] = ['rare', 'epic', 'legendary', 'mythic'];
@@ -41,14 +42,8 @@ function EquipBanner() {
     setResults(r.value);
     setFlipped(0);
     setPhase('charge');
-    playSfx('gachaCharge');
   };
 
-  useEffect(() => {
-    if (phase !== 'charge') return;
-    const t = setTimeout(() => setPhase('reveal'), 1300);
-    return () => clearTimeout(t);
-  }, [phase]);
 
   const startAuto = async () => {
     const maxCost = autoGachaMaxCost(autoMax);
@@ -64,7 +59,6 @@ function EquipBanner() {
     setResults(r.value.results);
     setFlipped(0);
     setPhase('charge');
-    playSfx('gachaCharge');
   };
 
   useEffect(() => {
@@ -87,6 +81,7 @@ function EquipBanner() {
 
   return (
     <div className="gacha">
+      {phase === 'charge' && <StarFall tier={bestTier(results.map((r) => r.rarity))} count={results.length} onDone={() => setPhase('reveal')} />}
       <Win className="gacha-stage" color="purple" title="SUMMONING ALTAR" sub="소환의 제단">
         <div className={`altar ${phase}`} style={{ ['--best' as string]: bestColor } as React.CSSProperties}>
           <div className="altar-rays" />
@@ -146,8 +141,9 @@ function EquipBanner() {
                   <div className="gcard-inner">
                     <div className="gcard-back">?</div>
                     <div className="gcard-front">
-                      <div className="gcard-rarity">{RARITY_INFO[r.rarity].en}</div>
+                      <CardStars tier={r.rarity} />
                       <ItemIcon item={def} size={results.length === 1 ? 72 : 44} />
+                      <div className="gcard-rarity">{RARITY_INFO[r.rarity].en}</div>
                       <div className="gcard-name">
                         <RarityText rarity={r.rarity}>{def.name}</RarityText>
                       </div>
