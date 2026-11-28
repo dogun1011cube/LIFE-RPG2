@@ -24,7 +24,7 @@ import { act, getState, hasState, saveNow, setState } from '../store/store';
 import { getProfile, GUEST, readSaveOf, setProfile, getSyncMeta } from '../store/persistence';
 import { decodeSave, encodeSave } from './codec';
 import { MemoryBackend, MemoryServer } from './memoryBackend';
-import { _resetOnlineForTests, getOnline, initOnline, logout, resolveConflict, signInAndEnter, signUpAndEnter, startAccountGame, syncNow } from './session';
+import { _resetOnlineForTests, adminListPlayers, getOnline, initOnline, isAdmin, logout, resolveConflict, signInAndEnter, signUpAndEnter, startAccountGame, syncNow } from './session';
 import { reconcile } from './sync';
 import { displayUsername, loginIdOf, UID_START, usernameProblem } from './types';
 
@@ -207,5 +207,25 @@ describe('online: accounts, UID and cloud saves', () => {
     await logout();
     expect(getProfile().id).toBe('guest');
     expect(readSaveOf('guest')?.player.name).toBe('손님');
+  });
+});
+
+describe('online: admin (UID 10000001)', () => {
+  it('only the first account is admin and can list every player', async () => {
+    const server = new MemoryServer();
+    await initOnline({ backend: new MemoryBackend(server) });
+    await signUpAndEnter('boss', 'secret1');
+    await startAccountGame(createNewGame('관리자'));
+    expect(isAdmin()).toBe(true);
+    await logout();
+    await signUpAndEnter('player2', 'secret2');
+    await startAccountGame(createNewGame('일반유저'));
+    expect(isAdmin()).toBe(false);
+    await expect(adminListPlayers()).rejects.toThrow('관리자');
+    await logout();
+    await signInAndEnter('boss', 'secret1');
+    const list = await adminListPlayers();
+    expect(list.map((p) => p.uid)).toEqual([UID_START, UID_START + 1]);
+    expect(decodeSave(list[1].save!.data).player.name).toBe('일반유저');
   });
 });

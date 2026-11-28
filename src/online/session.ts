@@ -5,8 +5,8 @@ import type { SyncMeta } from '../store/persistence';
 import { emitEvents, getState, hasState, onSaved, saveNow, setState } from '../store/store';
 import { onlineConfigured } from './config';
 import { reconcile } from './sync';
-import type { Account, CloudSave, OnlineBackend } from './types';
-import { OnlineError, passwordProblem, usernameProblem } from './types';
+import type { Account, AdminPlayer, CloudSave, OnlineBackend } from './types';
+import { ADMIN_UID, OnlineError, passwordProblem, usernameProblem } from './types';
 
 // ─────────────────────────────────────────────────────────────
 // Online session: login state + cloud save sync.
@@ -330,6 +330,16 @@ export async function logout() {
   await backend?.signOut().catch(() => undefined);
   setProfile(GUEST);
   set({ account: null, status: session.configured ? 'guest' : 'off', conflict: null, message: undefined });
+}
+
+/** True when the signed-in account (verified by the server at login) is the administrator. */
+export function isAdmin(st: OnlineState = session): boolean {
+  return !!st.account && st.account.uid === ADMIN_UID && getProfile().id === st.account.authId;
+}
+
+export async function adminListPlayers(): Promise<AdminPlayer[]> {
+  if (!isAdmin()) throw new OnlineError('관리자만 볼 수 있어요.');
+  return requireBackend().adminListPlayers();
 }
 
 export async function changePassword(current: string, next: string) {

@@ -166,6 +166,7 @@ export function bossCount(state: GameState) {
 
 /** Character rank (prestige, 1,000,000× harder). */
 export function currentRank(state: GameState): RankId {
+  if (state.player.adminMaxed) return 'SSS';
   return computeRank(levelFromExp(state.player.totalExp), state.tower.highestCleared, bossCount(state));
 }
 

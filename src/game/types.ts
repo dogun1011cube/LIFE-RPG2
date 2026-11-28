@@ -201,6 +201,8 @@ export interface PlayerState {
   activeCharacter: string;
   /** uid of the pet that joins battles (null = none). */
   activePet: string | null;
+  /** Set by the admin "max out" tool — shows the top rank. */
+  adminMaxed?: boolean;
   studyBuff: { expPct: number; goldPct: number };
 }
 
