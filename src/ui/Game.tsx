@@ -11,6 +11,8 @@ import { askCancelReward, BigOverlays, ConfirmHost, RealRewardWatcher, Toasts } 
 import { BattleMenu } from './screens/BattleMenu';
 import { BattleView } from './screens/BattleView';
 import { Pets } from './screens/Pets';
+import { Admin } from './screens/Admin';
+import { getOnline, isAdmin, useOnline } from '../online/session';
 import { Gacha } from './screens/Gacha';
 import { Home } from './screens/Home';
 import { Inventory } from './screens/Inventory';
@@ -36,7 +38,13 @@ export const NAV: { id: Screen; en: string; ko: string; icon: string; tint: stri
   { id: 'inventory', en: 'INVENTORY', ko: '가방', icon: 'bag', tint: '#c8935a' },
   { id: 'quests', en: 'QUESTS', ko: '퀘스트', icon: 'quest', tint: '#e9c46a' },
   { id: 'settings', en: 'SETTINGS', ko: '설정', icon: 'gear', tint: '#adb5bd' },
+  { id: 'admin', en: 'ADMIN', ko: '관리자', icon: 'crown', tint: '#ff4d6d' },
 ];
+
+/** Nav entries for the current player (ADMIN only for the administrator account). */
+function navFor(admin: boolean) {
+  return NAV.filter((n) => n.id !== 'admin' || admin);
+}
 
 const SCREENS: Record<Screen, () => React.ReactElement> = {
   home: Home,
@@ -50,6 +58,7 @@ const SCREENS: Record<Screen, () => React.ReactElement> = {
   inventory: Inventory,
   quests: Quests,
   settings: Settings,
+  admin: Admin,
 };
 
 export function Game() {
@@ -70,9 +79,10 @@ export function Game() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const idx = '1234567890'.indexOf(e.key);
-      if (idx >= 0 && NAV[idx]) {
+      const nav = navFor(isAdmin(getOnline()));
+      if (idx >= 0 && nav[idx]) {
         playSfx('select');
-        go(NAV[idx].id);
+        go(nav[idx].id);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -198,9 +208,10 @@ function Nav() {
   const ui = useUI();
   const s = useGame();
   const claim = claimableCount(s);
+  const online = useOnline();
   return (
     <nav className="nav win" aria-label="메인 메뉴">
-      {NAV.map((n, i) => (
+      {navFor(isAdmin(online)).map((n, i) => (
         <button
           key={n.id}
           className={`nav-item ${ui.screen === n.id ? 'on' : ''}`}

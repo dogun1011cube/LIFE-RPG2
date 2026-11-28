@@ -1,7 +1,7 @@
 import type { GameState } from '../game/types';
 import { decodeSave, encodeSave } from './codec';
-import type { Account, CloudSave, OnlineBackend, PushResult } from './types';
-import { normalizeUsername, OnlineError, UID_START } from './types';
+import type { Account, AdminPlayer, CloudSave, OnlineBackend, PushResult } from './types';
+import { ADMIN_UID, normalizeUsername, OnlineError, UID_START } from './types';
 
 /** Shared fake "server" — several MemoryBackend instances behave like several devices. */
 export class MemoryServer {
@@ -57,6 +57,13 @@ export class MemoryBackend implements OnlineBackend {
     this.net();
     const d = this.server.saves.get(this.need().authId);
     return d ? { rev: d.rev, savedAt: d.savedAt, state: decodeSave(d.data) } : null;
+  }
+  async adminListPlayers(): Promise<AdminPlayer[]> {
+    this.net();
+    if (this.need().uid !== ADMIN_UID) throw new OnlineError('서버가 목록 조회를 거부했어요.');
+    return [...this.server.users.values()]
+      .map(({ account }) => ({ ...account, save: this.server.saves.get(account.authId) ?? null }))
+      .sort((a, b) => a.uid - b.uid);
   }
   async push(state: GameState, baseRev: number): Promise<PushResult> {
     this.net();

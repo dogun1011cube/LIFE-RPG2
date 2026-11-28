@@ -29,9 +29,23 @@ export interface OnlineBackend {
   pull(): Promise<CloudSave | null>;
   /** Writes the cloud save if the cloud is still at `baseRev` (optimistic locking). */
   push(state: GameState, baseRev: number): Promise<PushResult>;
+  /** Admin only: every player's profile and cloud save (read-only). */
+  adminListPlayers(): Promise<AdminPlayer[]>;
 }
 
 export class OnlineError extends Error {}
+
+/** The administrator account (the very first sign-up). Also enforced by firestore.rules. */
+export const ADMIN_UID = 10000001;
+
+/** A player as seen by the admin player list. */
+export interface AdminPlayer {
+  authId: string;
+  uid: number;
+  username: string;
+  createdAt: number;
+  save: { rev: number; savedAt: number; data: string; summary?: { name: string; day: number; totalExp: number; studySeconds: number } } | null;
+}
 
 export const UID_START = 10000001;
 export const PASSWORD_MIN = 6;

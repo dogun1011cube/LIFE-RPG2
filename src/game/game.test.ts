@@ -26,6 +26,7 @@ import { rankAtLeast } from '../data/ranks';
 import { rollItemOfRarity } from './loot';
 import { addPet, charGachaPull, fusePets, mergeAllPets, mergePets, petGachaPull, setActivePet, unownedCharacters } from './pets';
 import { PET_GACHA, petPassive } from '../data/pets';
+import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
 import { seeded } from './rng';
@@ -1003,5 +1004,30 @@ describe('pets', () => {
     expect(n.pets).toEqual([]);
     expect(n.player.activePet).toBeNull();
     expect(n.gacha.petPity).toBe(0);
+  });
+});
+
+describe('admin: max out', () => {
+  it('maxes everything without deleting progress', () => {
+    const s0 = produce(createNewGame('관리자'), (d) => {
+      d.study.push({ id: 'keep', subject: '수학', seconds: 3600, day: 1, at: 1, exp: 60, gold: 30, stamina: 6, bonusPct: 0 });
+    });
+    const invBefore = s0.inventory.map((e) => e.uid);
+    const { s } = run(s0, (d, c) => adminMaxOut(d, c));
+    expect(levelFromExp(s.player.totalExp)).toBeGreaterThanOrEqual(ADMIN_MAX_LEVEL);
+    expect(s.player.gold).toBe(ADMIN_MAX_GOLD);
+    expect(currentRank(s)).toBe('SSS');
+    expect(unlockStage(s)).toBe('SSS');
+    expect(s.tower.highestCleared).toBe(100);
+    expect(s.ownedCharacters.length).toBe(CHARACTERS.length);
+    const pet = s.pets.find((p) => p.uid === s.player.activePet)!;
+    expect(pet).toMatchObject({ kind: 'angel', rarity: 'secret' });
+    expect(s.pets.some((p) => p.kind === 'devil')).toBe(true);
+    const weapon = s.inventory.find((e) => e.uid === s.player.equipment.weapon)!;
+    expect(weapon.plus).toBe(10);
+    expect(getItem(weapon.itemId).rarity).toBe('mythic');
+    // nothing removed
+    expect(s.study.map((r) => r.id)).toContain('keep');
+    for (const u of invBefore) expect(s.inventory.some((e) => e.uid === u)).toBe(true);
   });
 });

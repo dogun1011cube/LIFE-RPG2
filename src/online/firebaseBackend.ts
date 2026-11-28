@@ -5,7 +5,7 @@ import { SAVE_VERSION } from '../game/state';
 import type { GameState } from '../game/types';
 import { decodeSave, encodeSave, saveSummary } from './codec';
 import { EMULATOR_HOST, FIREBASE_CONFIG } from './config';
-import type { Account, CloudSave, OnlineBackend, PushResult } from './types';
+import type { Account, AdminPlayer, CloudSave, OnlineBackend, PushResult } from './types';
 import { displayUsername, loginIdOf, OnlineError, UID_START } from './types';
 
 // ─────────────────────────────────────────────────────────────
@@ -139,6 +139,27 @@ export async function createFirebaseBackend(): Promise<OnlineBackend> {
         const d = snap.data() as { rev: number; savedAt: number; data: string };
         return { rev: d.rev, savedAt: d.savedAt, state: decodeSave(d.data) };
       } catch (e) {
+        throw toOnlineError(e);
+      }
+    },
+    async adminListPlayers(): Promise<AdminPlayer[]> {
+      need();
+      try {
+        const [users, saves] = await Promise.all([fs.getDocs(fs.collection(db, 'users')), fs.getDocs(fs.collection(db, 'saves'))]);
+        const byId = new Map<string, AdminPlayer['save']>();
+        saves.forEach((d) => {
+          const v = d.data() as { rev: number; savedAt: number; data: string; summary?: NonNullable<AdminPlayer['save']>['summary'] };
+          byId.set(d.id, { rev: v.rev, savedAt: v.savedAt, data: v.data, summary: v.summary });
+        });
+        const out: AdminPlayer[] = [];
+        users.forEach((d) => {
+          const v = d.data() as { uid: number; username: string; createdAt: number };
+          out.push({ authId: d.id, uid: v.uid, username: displayUsername(v.username), createdAt: v.createdAt, save: byId.get(d.id) ?? null });
+        });
+        return out.sort((a, b) => a.uid - b.uid);
+      } catch (e) {
+        const code = (e as { code?: string })?.code || '';
+        if (code.includes('permission-denied')) throw new OnlineError('서버가 목록 조회를 거부했어요. Firebase 콘솔에서 새 보안 규칙(관리자 조회 허용)을 게시했는지 확인해 주세요.');
         throw toOnlineError(e);
       }
     },

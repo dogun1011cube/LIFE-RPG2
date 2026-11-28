@@ -3,7 +3,9 @@ rules_version = '2';
 // LIFE RPG — Firestore security rules
 //   meta/counter   : the next UID to hand out (moves forward by exactly 1 per sign-up)
 //   users/{authId} : { uid, username, createdAt } — created once, together with the counter bump
-//   saves/{authId} : the player's cloud save — only the owner can read / write it
+//   saves/{authId} : the player's cloud save — only the owner can write it
+//   The administrator (the account whose server-assigned UID is 10000001) may READ every
+//   profile and save; nobody can write someone else's data.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -14,6 +16,9 @@ service cloud.firestore {
     }
     function profilePath() {
       return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function isAdmin() {
+      return signedIn() && exists(profilePath()) && get(profilePath()).data.uid == 10000001;
     }
 
     match /meta/counter {
@@ -33,7 +38,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if signedIn() && request.auth.uid == userId;
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
       allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
         && request.resource.data.uid is int
@@ -43,7 +48,7 @@ service cloud.firestore {
     }
 
     match /saves/{userId} {
-      allow read: if signedIn() && request.auth.uid == userId;
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
       allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.rev == 1
         && request.resource.data.data is string
