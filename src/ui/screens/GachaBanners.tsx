@@ -9,6 +9,8 @@ import { charGachaPull, petGachaPull, unownedCharacters } from '../../game/pets'
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
 import { go } from '../uiStore';
+import type { StarTier } from '../StarFall';
+import { bestTier, CardStars, StarFall } from '../StarFall';
 
 // ─────────────────────────────────────────────────────────────
 // Character & pet summon banners (the equipment banner lives in Gacha.tsx).
@@ -16,13 +18,15 @@ import { go } from '../uiStore';
 
 interface Card {
   key: string;
+  /** Grade shown as ★ and used for the star-fall colour. */
+  tier: StarTier;
   node: React.ReactNode;
   name: React.ReactNode;
   color: string;
   label: string;
   note?: React.ReactNode;
   /** 0 = plain, 1 = good, 2 = great (sfx / glow). */
-  tier: number;
+  level: number;
 }
 
 /** Charge → reveal animation shared by the two banners. */
@@ -31,16 +35,11 @@ function useReveal() {
   const [cards, setCards] = useState<Card[]>([]);
   const [flipped, setFlipped] = useState(0);
   useEffect(() => {
-    if (phase !== 'charge') return;
-    const t = setTimeout(() => setPhase('reveal'), 1100);
-    return () => clearTimeout(t);
-  }, [phase]);
-  useEffect(() => {
     if (phase !== 'reveal' || flipped >= cards.length) return;
     const t = setTimeout(
       () => {
         const c = cards[flipped];
-        playSfx(c.tier >= 2 ? 'gachaLegend' : c.tier >= 1 ? 'gachaRare' : 'gachaReveal');
+        playSfx(c.level >= 2 ? 'gachaLegend' : c.level >= 1 ? 'gachaRare' : 'gachaReveal');
         setFlipped(flipped + 1);
       },
       flipped === 0 ? 150 : 220,
@@ -51,12 +50,12 @@ function useReveal() {
     setCards(c);
     setFlipped(0);
     setPhase('charge');
-    playSfx('gachaCharge');
   };
   const done = phase === 'reveal' && flipped >= cards.length;
   const busy = phase === 'charge' || (phase === 'reveal' && !done);
-  const best = cards.reduce((a, c) => (c.tier > a.tier ? c : a), cards[0] ?? { color: '#9b6bff', tier: 0 });
-  return { phase, cards, flipped, done, busy, start, close: () => setPhase('idle'), bestColor: best?.color ?? '#9b6bff' };
+  const best = cards.reduce((a, c) => (c.level > a.level ? c : a), cards[0] ?? { color: '#9b6bff', level: 0 });
+  const starFall = phase === 'charge' ? <StarFall tier={bestTier(cards.map((c) => c.tier))} count={cards.length} onDone={() => setPhase('reveal')} /> : null;
+  return { phase, cards, flipped, done, busy, start, close: () => setPhase('idle'), bestColor: best?.color ?? '#9b6bff', starFall };
 }
 
 function Altar({ phase, color, hint }: { phase: string; color: string; hint: string }) {
@@ -78,12 +77,13 @@ function Cards({ r }: { r: ReturnType<typeof useReveal> }) {
   return (
     <div className={`gacha-cards ${r.cards.length === 1 ? 'single' : ''}`}>
       {r.cards.map((c, i) => (
-        <div key={c.key + i} className={`gcard ${i < r.flipped ? 'open' : ''} ${c.tier >= 2 ? 'rc-legendary' : c.tier >= 1 ? 'rc-epic' : ''}`} style={{ ['--rc' as string]: c.color } as React.CSSProperties}>
+        <div key={c.key + i} className={`gcard ${i < r.flipped ? 'open' : ''} ${c.level >= 2 ? 'rc-legendary' : c.level >= 1 ? 'rc-epic' : ''}`} style={{ ['--rc' as string]: c.color } as React.CSSProperties}>
           <div className="gcard-inner">
             <div className="gcard-back">?</div>
             <div className="gcard-front">
-              <div className="gcard-rarity">{c.label}</div>
+              <CardStars tier={c.tier} />
               {c.node}
+              <div className="gcard-rarity">{c.label}</div>
               <div className="gcard-name">{c.name}</div>
               {c.note}
             </div>
@@ -125,13 +125,15 @@ export function CharBanner() {
           color: x.character ? '#74c0fc' : RARITY_INFO[def.rarity].color,
           label: x.character ? 'NEW CHARACTER' : RARITY_INFO[def.rarity].en,
           note: x.pity ? <div className="tiny red-t">천장 보장!</div> : x.character ? <div className="tiny gold-t">캐릭터 획득!</div> : null,
-          tier: x.character ? 2 : 0,
+          tier: def.rarity,
+          level: x.character ? 2 : 0,
         };
       }),
     );
   };
   return (
     <div className="gacha">
+      {r.starFall}
       <Win className="gacha-stage" color="purple" title="HERO SUMMON" sub="캐릭터 소환">
         <Altar phase={r.phase} color={r.bestColor} hint={allOwned ? '모든 캐릭터를 모았어요!' : '아직 만나지 못한 동료를 부른다'} />
         <Cards r={r} />
@@ -199,12 +201,14 @@ export function PetBanner() {
         color: PET_RARITY_INFO[x.rarity].color,
         label: PET_RARITY_INFO[x.rarity].en,
         note: x.pity ? <div className="tiny red-t">천장 보장!</div> : <div className="tiny muted">{PETS[x.kind].title}</div>,
-        tier: x.rarity === 'legendary' ? 2 : x.rarity === 'epic' || x.rarity === 'rare' ? 1 : 0,
+        tier: x.rarity,
+        level: x.rarity === 'legendary' ? 2 : x.rarity === 'epic' || x.rarity === 'rare' ? 1 : 0,
       })),
     );
   };
   return (
     <div className="gacha">
+      {r.starFall}
       <Win className="gacha-stage" color="purple" title="SPIRIT SUMMON" sub="펫 소환">
         <Altar phase={r.phase} color={r.bestColor} hint="여섯 원소의 정령을 부른다" />
         <Cards r={r} />
