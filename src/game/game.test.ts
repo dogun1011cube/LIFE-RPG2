@@ -1088,12 +1088,12 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
     const gold0 = s.player.gold;
     const r = run(s, (d, c) => claimIdle(d, c), makeCtx(seeded(2), t0 + 3 * 3600 * 1000));
     expect(r.s.player.gold - gold0).toBe(r.out.gold);
-    expect(r.out.gold).toBeGreaterThan(400); // Lv 20, 3 h: (1.5 + 1.0) G/min × 180 min
+    expect(r.out.gold).toBeGreaterThan(4000); // Lv 20, 3 h: (15 + 10) G/min × 180 min
     expect(r.s.idle.startedAt).toBe(t0 + 3 * 3600 * 1000); // still hunting
     const stop = run(r.s, (d, c) => claimIdle(d, c, true), makeCtx(seeded(3), t0 + 4 * 3600 * 1000));
     expect(stop.s.idle.startedAt).toBeNull();
     expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
-    // 12 hours at Lv 20 ≈ 1,800 G
-    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(1800);
+    // 12 hours at Lv 20 = 18,000 G
+    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(18000);
   });
 });
