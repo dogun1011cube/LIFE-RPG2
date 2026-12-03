@@ -90,7 +90,7 @@ export function AutoHuntPanel() {
         </div>
       )}
       <div className="tiny dim" style={{ marginTop: 4 }}>
-        분당 약 {r.goldPerMin.toFixed(2)} G · EXP {r.expPerMin.toFixed(2)} (레벨이 오를수록 증가) · {IDLE.dropEveryMin}분마다 아이템 판정 · 최대 {IDLE.maxHours}시간까지 쌓이고, 게임을 꺼도 계속돼요. 기력은 들지 않아요. (공부는 분당 0.5 G + EXP + 기력)
+        분당 약 {r.goldPerMin.toFixed(2)} G · EXP {r.expPerMin.toFixed(2)} (레벨이 오를수록 증가) · {IDLE.dropEveryMin}분마다 아이템 판정 · 최대 {IDLE.maxHours}시간까지 쌓이고, 게임을 꺼도 계속돼요. 기력은 들지 않아요. (기력·능력치 훈련·연속 기록은 공부로만 얻어요)
       </div>
     </div>
   );

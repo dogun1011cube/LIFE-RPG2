@@ -1081,20 +1081,19 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
     expect(() => run(s, (d, c) => startIdle(d, c), makeCtx(seeded(1), t0))).toThrow('이미');
     const two = idleStatus(s, t0 + 2 * 3600 * 1000);
     expect(two.gold).toBeGreaterThan(0);
-    expect(two.dropRolls).toBe(4);
+    expect(two.dropRolls).toBe(8);
     const capped = idleStatus(s, t0 + 30 * 3600 * 1000);
     expect(capped.capped).toBe(true);
     expect(capped.minutes).toBe(12 * 60);
     const gold0 = s.player.gold;
     const r = run(s, (d, c) => claimIdle(d, c), makeCtx(seeded(2), t0 + 3 * 3600 * 1000));
     expect(r.s.player.gold - gold0).toBe(r.out.gold);
-    expect(r.out.gold).toBeGreaterThan(50);
+    expect(r.out.gold).toBeGreaterThan(400); // Lv 20, 3 h: (1.5 + 1.0) G/min × 180 min
     expect(r.s.idle.startedAt).toBe(t0 + 3 * 3600 * 1000); // still hunting
     const stop = run(r.s, (d, c) => claimIdle(d, c, true), makeCtx(seeded(3), t0 + 4 * 3600 * 1000));
     expect(stop.s.idle.startedAt).toBeNull();
     expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
-    // study stays the better gold source at low level
-    const lv1 = createNewGame('t');
-    expect(idleRates(lv1).goldPerMin).toBeLessThan(0.5);
+    // 12 hours at Lv 20 ≈ 1,800 G
+    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(1800);
   });
 });
