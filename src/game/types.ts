@@ -302,6 +302,8 @@ export interface GameState {
   pets: PetEntry[];
   /** Character shards collected from the character summon (character id → count). */
   charShards: Record<string, number>;
+  /** Training ground auto-hunt: when the current hunt started (null = not hunting). */
+  idle: { startedAt: number | null };
   stats: LifetimeStats;
   /** Item ids ever obtained (codex). */
   discovered: string[];

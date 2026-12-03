@@ -1,4 +1,5 @@
-import { daySummaryNow, dayElapsedHours, goToSleep, wakeUp, cancelSleep, goalSeconds } from '../game/day';
+import { useEffect, useState } from 'react';
+import { daySummaryNow, dayElapsedHours, goToSleep, wakeUp, cancelSleep, goalSeconds, DAY_MIN_HOURS, msUntilNextDay, nextDayAvailableAt } from '../game/day';
 import { claimableCount } from '../game/quests';
 import { fmtDuration } from '../game/study';
 import { act, useGame } from '../store/store';
@@ -24,10 +25,23 @@ function SubjectBars({ subjects, colorOf }: { subjects: Record<string, number>; 
   );
 }
 
+function waitText(ms: number) {
+  const m = Math.ceil(ms / 60000);
+  return `${Math.floor(m / 60)}시간 ${m % 60}분`;
+}
+
 export function DayFlow() {
   const ui = useUI();
   const s = useGame();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ui.dayFlow) return;
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [ui.dayFlow]);
   if (!ui.dayFlow) return null;
+  const wait = msUntilNextDay(s, now);
+  const nextAt = new Date(nextDayAvailableAt(s)).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const colorOf = (n: string) => s.subjects.find((x) => x.name === n)?.color || '#91a7ff';
   const close = () => setUI({ dayFlow: null });
 
@@ -70,6 +84,9 @@ export function DayFlow() {
           <div className="small muted" style={{ marginTop: 8 }}>
             RPG 하루는 자정이 아니라 <b>잠들고 일어날 때</b> 바뀝니다. 밤 12시가 넘어도 계속 같은 날로 기록돼요. (이번 하루 진행: {hours.toFixed(1)}시간)
           </div>
+          <div className={`small ${wait > 0 ? 'gold-t' : 'green-t'}`} style={{ marginTop: 4 }}>
+            {wait > 0 ? `다음 날은 하루 시작 ${DAY_MIN_HOURS}시간 뒤(${nextAt})부터 시작할 수 있어요. 지금 잠들어도 되고, 그때 일어나면 돼요. (${waitText(wait)} 남음)` : '지금 잠들고 일어나면 바로 다음 날이 시작돼요.'}
+          </div>
           <div className="modal-actions">
             <Btn variant="ghost" onClick={close} sfx="cancel">
               계속 공부하기
@@ -105,6 +122,11 @@ export function DayFlow() {
           </div>
           <p>수고했어요, {s.player.name}. 오늘의 기록은 안전하게 저장되었습니다.</p>
           <p className="small muted">충분히 자고 일어난 뒤 [일어나기]를 누르면 DAY {s.day.number + 1}이 시작됩니다. HP·MP가 모두 회복되고 일일 퀘스트가 새로 고쳐져요.</p>
+          {wait > 0 && (
+            <p className="small gold-t">
+              다음 날은 하루가 시작되고 {DAY_MIN_HOURS}시간이 지나야 시작할 수 있어요 — <b>{nextAt}</b>부터 일어날 수 있어요 ({waitText(wait)} 남음).
+            </p>
+          )}
           <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
             <Btn
               variant="ghost"
@@ -122,12 +144,14 @@ export function DayFlow() {
             <Btn
               variant="gold"
               size="lg"
+              disabled={wait > 0}
+              title={wait > 0 ? `${waitText(wait)} 뒤에 일어날 수 있어요` : undefined}
               onClick={() => {
                 const r = act((d, c) => wakeUp(d, c));
                 if (r.ok) setUI({ dayFlow: 'morning', morning: r.value });
               }}
             >
-              <PixelIcon icon="sun" tint="#ffcf4a" size={20} /> 일어나기
+              <PixelIcon icon="sun" tint="#ffcf4a" size={20} /> {wait > 0 ? `일어나기 (${waitText(wait)} 후)` : '일어나기'}
             </Btn>
           </div>
         </div>

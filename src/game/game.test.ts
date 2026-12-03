@@ -5,7 +5,7 @@ import { createNewGame, normalizeState } from './state';
 import { makeCtx } from './core';
 import type { Ctx } from './core';
 import { recordStudy, todaySeconds, totalSeconds, deleteStudyRecord, previewStudyReward, deleteSubject, addDefaultSubjects } from './study';
-import { goToSleep, wakeUp, cancelSleep } from './day';
+import { goToSleep, wakeUp, cancelSleep, DAY_MIN_HOURS, msUntilNextDay } from './day';
 import { expForLevel, levelFromExp, deriveStats, currentRank, unlockStage } from './progression';
 import { createBattle, resolveTurn, spawnMonster, activeSkills, skillState } from './battle';
 import { ATK_TYPES, CHARACTERS, affinityMult } from '../data/characters';
@@ -27,10 +27,16 @@ import { rollItemOfRarity } from './loot';
 import { addPet, charGachaPull, charShards, fusePets, lockedCharacters, mergeAllPets, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
 import { CHAR_GACHA, PET_GACHA, petPassive } from '../data/pets';
 import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
+import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
 import { seeded } from './rng';
 import type { GameState } from './types';
+
+/** Wakes up 18 hours (+1 ms) after the current RPG day started. */
+function wake(s: GameState) {
+  return run(s, (d, c) => wakeUp(d, c), makeCtx(seeded(42), s.day.startedAt + DAY_MIN_HOURS * 3600 * 1000 + 1));
+}
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
   let out!: T;
@@ -126,7 +132,7 @@ describe('study records', () => {
     expect(todaySeconds(s)).toBe(24 * 3600);
     expect(() => run(s, (d, c) => recordStudy(d, c, '국어', 60))).toThrow();
     // a new RPG day resets the allowance
-    ({ s } = run(s, (d, c) => wakeUp(d, c)));
+    ({ s } = wake(s));
     ({ s } = run(s, (d, c) => recordStudy(d, c, '국어', 3600)));
     expect(todaySeconds(s)).toBe(3600);
   });
@@ -152,7 +158,7 @@ describe('RPG day system', () => {
     expect(s.day.status).toBe('active');
     expect(s.day.number).toBe(1);
     ({ s } = run(s, (d, c) => goToSleep(d, c)));
-    ({ s } = run(s, (d, c) => wakeUp(d, c)));
+    ({ s } = wake(s));
     expect(s.day.number).toBe(2);
     expect(s.streak.current).toBe(1);
     expect(s.dayHistory.length).toBe(1);
@@ -161,7 +167,7 @@ describe('RPG day system', () => {
     expect(totalSeconds(s)).toBe(90 * 60);
     // a day without meeting the goal breaks the streak
     ({ s } = run(s, (d, c) => recordStudy(d, c, '수학', 10 * 60)));
-    ({ s } = run(s, (d, c) => wakeUp(d, c)));
+    ({ s } = wake(s));
     expect(s.streak.current).toBe(0);
     expect(s.streak.longest).toBe(1);
   });
@@ -171,7 +177,7 @@ describe('RPG day system', () => {
     ({ s } = run(s, (d, c) => recordStudy(d, c, '수학', 35 * 60)));
     expect(metricValue(s, 'dayStudyMin')).toBe(35);
     const gold = s.player.gold;
-    ({ s } = run(s, (d, c) => wakeUp(d, c)));
+    ({ s } = wake(s));
     expect(s.player.gold).toBeGreaterThan(gold);
   });
 });
@@ -1051,5 +1057,43 @@ describe('admin: max out', () => {
     // nothing removed
     expect(s.study.map((r) => r.id)).toContain('keep');
     for (const u of invBefore) expect(s.inventory.some((e) => e.uid === u)).toBe(true);
+  });
+});
+
+describe('day change cooldown (18h) and training ground auto-hunt', () => {
+  it('a new day starts only 18 hours after the current one started; sleeping is always allowed', () => {
+    let s = createNewGame('t', 1_000_000);
+    const at = (h: number) => makeCtx(seeded(1), 1_000_000 + h * 3600 * 1000);
+    ({ s } = run(s, (d, c) => goToSleep(d, c), at(15))); // bed at 15h — fine
+    expect(() => run(s, (d, c) => wakeUp(d, c), at(17.9))).toThrow('18시간');
+    expect(msUntilNextDay(s, 1_000_000 + 17 * 3600 * 1000)).toBe(3600 * 1000);
+    ({ s } = run(s, (d, c) => wakeUp(d, c), at(18)));
+    expect(s.day.number).toBe(2);
+    // the next one is again 18h after this wake-up
+    expect(() => run(s, (d, c) => wakeUp(d, c), at(30))).toThrow('18시간');
+    expect(run(s, (d, c) => wakeUp(d, c), at(36)).s.day.number).toBe(3);
+  });
+
+  it('auto-hunt builds up gold over real time, capped at 12 hours, and keeps hunting after a claim', () => {
+    const t0 = 5_000_000;
+    let s = produce(createNewGame('t', t0), (d) => void (d.player.totalExp = expForLevel(20)));
+    ({ s } = run(s, (d, c) => startIdle(d, c), makeCtx(seeded(1), t0)));
+    expect(() => run(s, (d, c) => startIdle(d, c), makeCtx(seeded(1), t0))).toThrow('이미');
+    const two = idleStatus(s, t0 + 2 * 3600 * 1000);
+    expect(two.gold).toBeGreaterThan(0);
+    expect(two.dropRolls).toBe(8);
+    const capped = idleStatus(s, t0 + 30 * 3600 * 1000);
+    expect(capped.capped).toBe(true);
+    expect(capped.minutes).toBe(12 * 60);
+    const gold0 = s.player.gold;
+    const r = run(s, (d, c) => claimIdle(d, c), makeCtx(seeded(2), t0 + 3 * 3600 * 1000));
+    expect(r.s.player.gold - gold0).toBe(r.out.gold);
+    expect(r.out.gold).toBeGreaterThan(4000); // Lv 20, 3 h: (15 + 10) G/min × 180 min
+    expect(r.s.idle.startedAt).toBe(t0 + 3 * 3600 * 1000); // still hunting
+    const stop = run(r.s, (d, c) => claimIdle(d, c, true), makeCtx(seeded(3), t0 + 4 * 3600 * 1000));
+    expect(stop.s.idle.startedAt).toBeNull();
+    expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
+    // 12 hours at Lv 20 = 18,000 G
+    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(18000);
   });
 });

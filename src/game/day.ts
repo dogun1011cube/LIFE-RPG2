@@ -53,8 +53,26 @@ export function cancelSleep(s: GameState, ctx: Ctx) {
   toast(ctx, 'info', `DAY ${s.day.number} 계속`, '아직 오늘이 끝나지 않았어요.');
 }
 
+/** A new RPG day can start only this long after the current one started. */
+export const DAY_MIN_HOURS = 18;
+
+/** Timestamp from which the next RPG day may start. */
+export function nextDayAvailableAt(s: GameState) {
+  return (s.day.startedAt || 0) + DAY_MIN_HOURS * 3600 * 1000;
+}
+
+/** "3시간 12분" until the next day may start (0 when it already may). */
+export function msUntilNextDay(s: GameState, now: number) {
+  return Math.max(0, nextDayAvailableAt(s) - now);
+}
+
 /** Wakes up → finalises the previous RPG day and starts the next one. */
 export function wakeUp(s: GameState, ctx: Ctx) {
+  const wait = msUntilNextDay(s, ctx.now);
+  if (wait > 0) {
+    const m = Math.ceil(wait / 60000);
+    throw new GameError(`아직 다음 날을 시작할 수 없어요. 하루가 시작되고 ${DAY_MIN_HOURS}시간이 지나야 해요. (${Math.floor(m / 60)}시간 ${m % 60}분 남음)`);
+  }
   if (s.day.status !== 'sleeping') {
     // starting a new day directly also counts as having slept
     s.day.sleptAt = ctx.now;
