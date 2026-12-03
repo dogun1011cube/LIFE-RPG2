@@ -1,8 +1,9 @@
-import { getItem, ITEMS } from '../data/items';
+import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { addItem, GameError, sfx, spendGold, toast } from './core';
+import { GameError, gainGold, sfx, spendGold, toast } from './core';
+import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
@@ -162,54 +163,77 @@ export function petGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): PetPullResu
   return out;
 }
 
-// ── Character summon ─────────────────────────────────────────
-/** Consolation prizes of the character banner (when no character appears). */
-export const CHAR_CONSOLATION: [string, number][] = [
-  ['p_mid', 26],
-  ['p_mana2', 18],
-  ['x_power', 10],
-  ['x_iron', 10],
-  ['s_focus', 10],
-  ['d_stamina', 14],
-  ['chest_bronze', 7],
-  ['d_tome', 5],
-];
-
+// ── Character summon (shards) ────────────────────────────────
 export interface CharPullResult {
-  itemId: string;
-  character: boolean;
-  pity?: boolean;
+  charId: string;
+  /** Shards gained by this pull. */
+  shards: number;
+  /** Shards of this character after the pull. */
+  total: number;
+  /** The character can now be unlocked (50+ shards). */
+  ready: boolean;
 }
 
+/** Characters (ids) the player does not own yet, in roster order. */
+export function lockedCharacters(s: GameState): string[] {
+  return CHARACTERS.filter((c) => !s.ownedCharacters.includes(c.id)).map((c) => c.id);
+}
+
+/** Kept for older call sites: items of characters the player does not own. */
 export function unownedCharacters(s: GameState) {
   return ITEMS.filter((i) => i.category === 'character' && i.character && !s.ownedCharacters.includes(i.character));
 }
 
+export function charShards(s: GameState, id: string) {
+  return s.charShards?.[id] ?? 0;
+}
+
+/** Grade used for the summon animation / stars of a shard roll. */
+export function shardRollRarity(n: number): Rarity {
+  return n >= 20 ? 'mythic' : n >= 10 ? 'legendary' : n >= 7 ? 'epic' : n >= 4 ? 'rare' : 'uncommon';
+}
+
 export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullResult[] {
-  if (!unownedCharacters(s).length) throw new GameError('이미 모든 캐릭터를 보유하고 있어요!');
+  if (!lockedCharacters(s).length) throw new GameError('이미 모든 캐릭터를 보유하고 있어요!');
   spendGold(s, count === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single);
+  if (!s.charShards) s.charShards = {};
   const out: CharPullResult[] = [];
   for (let i = 0; i < count; i++) {
-    const unowned = unownedCharacters(s);
-    const pity = unowned.length > 0 && s.gacha.charPity + 1 >= CHAR_GACHA.pity;
-    let itemId: string;
-    let character = false;
-    if (unowned.length && (pity || ctx.rng() * 100 < CHAR_GACHA.rate)) {
-      itemId = pick(ctx.rng, unowned).id;
-      character = true;
-      s.gacha.charPity = 0;
-    } else {
-      itemId = weighted(ctx.rng, CHAR_CONSOLATION);
-      if (unowned.length) s.gacha.charPity += 1;
-    }
-    const res = addItem(s, itemId, 1, ctx, false);
-    s.gacha.history.unshift({ at: ctx.now, itemId, rarity: getItem(itemId).rarity, converted: res.converted, banner: 'char' });
-    out.push({ itemId, character, pity: character && pity });
-    if (character) toast(ctx, 'item', 'NEW CHARACTER!', getItem(itemId).name.replace('캐릭터: ', ''));
+    // characters still short of 50 shards come first; once every locked one is ready, shards keep stacking
+    const locked = lockedCharacters(s);
+    const short = locked.filter((id) => charShards(s, id) < CHAR_GACHA.shardsToUnlock);
+    const charId = pick(ctx.rng, short.length ? short : locked);
+    let shards = weighted(ctx.rng, CHAR_GACHA.shardRolls);
+    if (count === 10 && i === count - 1 && !out.some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
+    const before = charShards(s, charId);
+    s.charShards[charId] = before + shards;
+    const total = s.charShards[charId];
+    const ready = total >= CHAR_GACHA.shardsToUnlock;
+    if (ready && before < CHAR_GACHA.shardsToUnlock) toast(ctx, 'item', '캐릭터 해금 가능!', `${getCharacter(charId).title} ${getCharacter(charId).name} 조각 ${total}/${CHAR_GACHA.shardsToUnlock}`);
+    s.gacha.history.unshift({ at: ctx.now, itemId: 'shard:' + charId, rarity: shardRollRarity(shards), banner: 'char' });
+    out.push({ charId, shards, total, ready });
   }
   s.gacha.history = s.gacha.history.slice(0, 200);
   s.gacha.charPulls += count;
   s.gacha.pulls += count;
   s.day.gachaPulls += count;
   return out;
+}
+
+/** Spends 50 shards to unlock a character; shards above 50 turn into gold. */
+export function unlockCharacter(s: GameState, ctx: Ctx, charId: string) {
+  const ch = getCharacter(charId);
+  if (s.ownedCharacters.includes(charId)) throw new GameError('이미 보유한 캐릭터입니다.');
+  const have = charShards(s, charId);
+  if (have < CHAR_GACHA.shardsToUnlock) throw new GameError(`조각이 부족해요. (${have}/${CHAR_GACHA.shardsToUnlock})`);
+  const leftover = have - CHAR_GACHA.shardsToUnlock;
+  s.charShards[charId] = 0;
+  s.ownedCharacters.push(charId);
+  const itemId = ITEMS.find((i) => i.character === charId)?.id;
+  if (itemId && !s.discovered.includes(itemId)) s.discovered.push(itemId);
+  let refund = 0;
+  if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
+  toast(ctx, 'item', 'NEW CHARACTER!', `${ch.title} ${ch.name} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : ''}`);
+  sfx(ctx, 'gachaLegend');
+  return { leftover, refund };
 }

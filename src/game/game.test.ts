@@ -24,8 +24,8 @@ import { ACC_KIND_ORDER } from '../data/accessories';
 import { ICON_ALIAS, ICONS } from '../render/sprites';
 import { rankAtLeast } from '../data/ranks';
 import { rollItemOfRarity } from './loot';
-import { addPet, charGachaPull, fusePets, mergeAllPets, mergePets, petGachaPull, setActivePet, unownedCharacters } from './pets';
-import { PET_GACHA, petPassive } from '../data/pets';
+import { addPet, charGachaPull, charShards, fusePets, lockedCharacters, mergeAllPets, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
+import { CHAR_GACHA, PET_GACHA, petPassive } from '../data/pets';
 import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
@@ -529,24 +529,46 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
     expect(() => run(s, (d, c) => setActiveCharacter(d, c, 'mage'))).toThrow();
   });
 
-  it('the character banner summons every character within the hard pity and never duplicates', () => {
+  it('the character banner gives shards; 50 shards unlock a character, never duplicates', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => void (d.player.gold = 10_000_000));
-    const seen = new Set<string>();
-    for (let i = 0; i < 9 && unownedCharacters(s).length; i++) {
-      const r = run(s, (d, c) => charGachaPull(d, c, 10));
-      s = r.s;
-      for (const x of r.out) if (x.character) seen.add(x.itemId);
+    // one pull: shards of a locked character, nothing unlocked yet
+    let r = run(s, (d, c) => charGachaPull(d, c, 1));
+    s = r.s;
+    expect(r.out[0].shards).toBeGreaterThanOrEqual(3);
+    expect(s.ownedCharacters).toEqual(['swordsman']);
+    expect(lockedCharacters(s)).not.toContain(r.out[0].charId === 'swordsman' ? 'x' : 'swordsman');
+    // 10-pull guarantee
+    r = run(s, (d, c) => charGachaPull(d, c, 10));
+    s = r.s;
+    expect(r.out.some((x) => x.shards >= CHAR_GACHA.multiGuarantee)).toBe(true);
+    // unlocking needs 50
+    const someone = r.out[0].charId;
+    if (charShards(s, someone) < CHAR_GACHA.shardsToUnlock) expect(() => run(s, (d, c) => unlockCharacter(d, c, someone))).toThrow('조각이 부족');
+    // keep pulling and unlock everyone
+    for (let i = 0; i < 40 && lockedCharacters(s).length; i++) {
+      s = run(s, (d, c) => charGachaPull(d, c, 10), makeCtx(seeded(70 + i), 1)).s;
+      for (const id of lockedCharacters(s)) if (charShards(s, id) >= CHAR_GACHA.shardsToUnlock) s = run(s, (d, c) => unlockCharacter(d, c, id)).s;
     }
-    expect([...seen].sort()).toEqual(['char_cleric', 'char_mage', 'char_pyro', 'char_toxin']);
-    expect(s.ownedCharacters.length).toBe(5);
-    // with everyone owned the banner closes
+    expect([...s.ownedCharacters].sort()).toEqual(['cleric', 'mage', 'pyro', 'swordsman', 'toxin']);
+    expect(Object.values(s.charShards).every((n) => n === 0)).toBe(true); // spent / converted on unlock
+    // with everyone owned the banner closes and owned characters never get shards
     expect(() => run(s, (d, c) => charGachaPull(d, c, 1))).toThrow('모든 캐릭터');
-    // the equipment banner never gives characters any more
+    // the equipment banner never gives characters
     const r2 = run(s, (d, c) => gachaPull(d, c, 10));
     expect(r2.out.some((x) => getItem(x.itemId).category === 'character')).toBe(false);
     const { s: s2 } = run(s, (d, c) => setActiveCharacter(d, c, 'cleric'));
     expect(s2.player.activeCharacter).toBe('cleric');
+  });
+
+  it('leftover shards above 50 turn into gold on unlock', () => {
+    const s = produce(createNewGame('t'), (d) => void (d.charShards = { mage: 57 }));
+    const gold0 = s.player.gold;
+    const { s: s1, out } = run(s, (d, c) => unlockCharacter(d, c, 'mage'));
+    expect(s1.ownedCharacters).toContain('mage');
+    expect(out.leftover).toBe(7);
+    expect(s1.player.gold).toBeGreaterThan(gold0);
+    expect(s1.charShards.mage).toBe(0);
   });
 
   it('skills cost MP, go on cooldown, and are blocked until ready', () => {

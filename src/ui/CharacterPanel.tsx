@@ -6,10 +6,12 @@ import { setActiveCharacter } from '../game/inventory';
 import type { GameState } from '../game/types';
 import { act, useGame } from '../store/store';
 import { go } from './uiStore';
+import { CHAR_GACHA } from '../data/pets';
+import { charShards, unlockCharacter } from '../game/pets';
 import { Btn, PixelIcon } from './components';
 import { spriteCanvas, toDataURL } from '../render/draw';
 
-function CharFace({ ch, size = 4 }: { ch: CharacterDef; size?: number }) {
+export function CharFace({ ch, size = 4 }: { ch: CharacterDef; size?: number }) {
   const url = toDataURL(spriteCanvas(ch.sprite, ch.palette || {}), size);
   return <img className="pixel" src={url} alt={ch.name} draggable={false} />;
 }
@@ -27,10 +29,11 @@ export function CharacterPicker({ compact }: { compact?: boolean }) {
             key={ch.id}
             className={`char-card ${on ? 'on' : ''} ${owned ? '' : 'locked'}`}
             style={{ ['--tc' as string]: ch.color } as React.CSSProperties}
-            title={owned ? `${ch.title} ${ch.name} — ${ATK_INFO[ch.type].ko} 유형` : '소환의 제단에서 만날 수 있어요'}
+            title={owned ? `${ch.title} ${ch.name} — ${ATK_INFO[ch.type].ko} 유형` : `캐릭터 소환에서 조각을 ${CHAR_GACHA.shardsToUnlock}개 모으면 해금 (${charShards(s, ch.id)}/${CHAR_GACHA.shardsToUnlock})`}
             onClick={() => {
               if (!owned) {
-                go('gacha');
+                if (charShards(s, ch.id) >= CHAR_GACHA.shardsToUnlock) act((d, c) => unlockCharacter(d, c, ch.id));
+                else go('gacha');
                 return;
               }
               if (!on) act((d, c) => setActiveCharacter(d, c, ch.id));
@@ -44,7 +47,7 @@ export function CharacterPicker({ compact }: { compact?: boolean }) {
               {ATK_INFO[ch.type].ko}
             </span>
             {on && <span className="char-on tiny">출전</span>}
-            {!owned && <span className="char-on tiny dim">소환</span>}
+            {!owned && (charShards(s, ch.id) >= CHAR_GACHA.shardsToUnlock ? <span className="char-on tiny gold-t">해금!</span> : <span className="char-on tiny dim">{charShards(s, ch.id)}/{CHAR_GACHA.shardsToUnlock}</span>)}
           </button>
         );
       })}

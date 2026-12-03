@@ -92,6 +92,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     monsters: {},
     gacha: { pulls: 0, pity: 0, charPity: 0, charPulls: 0, petPulls: 0, petPity: 0, history: [] },
     pets: [],
+    charShards: {},
     stats: defaultStats(),
     discovered: starter.map((e) => e.itemId),
     rankSeen: 'F',

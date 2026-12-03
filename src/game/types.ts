@@ -300,6 +300,8 @@ export interface GameState {
   gacha: { pulls: number; pity: number; charPity: number; charPulls: number; petPulls: number; petPity: number; history: GachaRecord[] };
   /** Owned pets. */
   pets: PetEntry[];
+  /** Character shards collected from the character summon (character id → count). */
+  charShards: Record<string, number>;
   stats: LifetimeStats;
   /** Item ids ever obtained (codex). */
   discovered: string[];

@@ -3179,3 +3179,64 @@ body.reduce-motion .gcard.open .gstar {
     grid-template-columns: 1fr;
   }
 }
+
+/* ═════════════ CHARACTER SHARDS ═════════════ */
+.shard-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 4px 6px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tc) 35%, transparent), transparent 70%);
+  clip-path: polygon(50% 0, 100% 30%, 85% 100%, 15% 100%, 0 30%);
+}
+.shard-wrap {
+  position: relative;
+  display: inline-block;
+}
+.shard-count {
+  position: absolute;
+  right: -10px;
+  bottom: -2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000;
+}
+.char-line.ready {
+  box-shadow: inset 0 0 0 2px var(--gold);
+  animation: pulseGlow 1.6s infinite;
+  --glow: rgba(255, 207, 74, 0.6);
+}
+.char-mini {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  overflow: hidden;
+}
+.char-mini.silhouette img {
+  filter: brightness(0) opacity(0.55);
+}
+.shard-bar {
+  position: relative;
+  display: block;
+  height: 12px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.shard-bar > span {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
+}
+.shard-bar > b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  text-shadow: 1px 1px 0 #000;
+}
