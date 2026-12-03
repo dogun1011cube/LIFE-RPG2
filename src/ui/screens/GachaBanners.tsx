@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
-import { ATK_INFO, CHARACTERS } from '../../data/characters';
-import { getItem, RARITY_INFO } from '../../data/items';
+import { ATK_INFO, CHARACTERS, getCharacter } from '../../data/characters';
+import { RARITY_INFO } from '../../data/items';
 import { CHAR_GACHA, ELEMENTAL_PETS, PET_GACHA, PET_RARITY_INFO, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
 import type { CharPullResult, PetPullResult } from '../../game/pets';
-import { charGachaPull, petGachaPull, unownedCharacters } from '../../game/pets';
+import { charGachaPull, charShards, lockedCharacters, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import { CharFace } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
-import { Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
+import { Btn, PixelIcon, Win } from '../components';
 import { go } from '../uiStore';
 import type { StarTier } from '../StarFall';
 import { bestTier, CardStars, StarFall } from '../StarFall';
@@ -106,27 +107,40 @@ export function PetRarityText({ rarity, children }: { rarity: PetRarity; childre
   );
 }
 
-// ── Character banner ─────────────────────────────────────────
+// ── Character banner (shards) ────────────────────────────────
 export function CharBanner() {
   const s = useGame();
   const r = useReveal();
-  const unowned = unownedCharacters(s);
-  const allOwned = unowned.length === 0;
+  const locked = lockedCharacters(s);
+  const allOwned = locked.length === 0;
+  const need = CHAR_GACHA.shardsToUnlock;
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => charGachaPull(d, c, n));
     if (!res.ok) return;
     r.start(
-      res.value.map((x: CharPullResult) => {
-        const def = getItem(x.itemId);
+      res.value.map((x: CharPullResult, i: number) => {
+        const ch = getCharacter(x.charId);
+        const tier = shardRollRarity(x.shards);
         return {
-          key: x.itemId,
-          node: <ItemIcon item={def} size={res.value.length === 1 ? 72 : 44} />,
-          name: <RarityText rarity={def.rarity}>{x.character ? def.name.replace('캐릭터: ', '') : def.name}</RarityText>,
-          color: x.character ? '#74c0fc' : RARITY_INFO[def.rarity].color,
-          label: x.character ? 'NEW CHARACTER' : RARITY_INFO[def.rarity].en,
-          note: x.pity ? <div className="tiny red-t">천장 보장!</div> : x.character ? <div className="tiny gold-t">캐릭터 획득!</div> : null,
-          tier: def.rarity,
-          level: x.character ? 2 : 0,
+          key: x.charId + i,
+          node: (
+            <span className="shard-wrap">
+              <span className="shard-art" style={{ ['--tc' as string]: ch.color } as React.CSSProperties}>
+                <CharFace ch={ch} size={res.value.length === 1 ? 4 : 3} />
+              </span>
+              <span className="shard-count">×{x.shards}</span>
+            </span>
+          ),
+          name: (
+            <span style={{ color: ch.color }}>
+              {ch.title} 조각
+            </span>
+          ),
+          color: RARITY_INFO[tier].color,
+          label: `${ch.name} · ${ATK_INFO[ch.type].ko}`,
+          note: x.ready ? <div className="tiny gold-t">해금 가능! ({x.total}/{need})</div> : <div className="tiny muted">{x.total}/{need}</div>,
+          tier,
+          level: x.shards >= 10 ? 2 : x.shards >= 5 ? 1 : 0,
         };
       }),
     );
@@ -134,8 +148,8 @@ export function CharBanner() {
   return (
     <div className="gacha">
       {r.starFall}
-      <Win className="gacha-stage" color="purple" title="HERO SUMMON" sub="캐릭터 소환">
-        <Altar phase={r.phase} color={r.bestColor} hint={allOwned ? '모든 캐릭터를 모았어요!' : '아직 만나지 못한 동료를 부른다'} />
+      <Win className="gacha-stage" color="purple" title="HERO SUMMON" sub="캐릭터 소환 · 조각">
+        <Altar phase={r.phase} color={r.bestColor} hint={allOwned ? '모든 캐릭터를 모았어요!' : `동료의 조각을 모은다 · ${need}개면 해금`} />
         <Cards r={r} />
         <div className="gacha-actions">
           {r.done && (
@@ -147,38 +161,61 @@ export function CharBanner() {
             1회 소환 · {CHAR_GACHA.single} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => pull(10)}>
-            10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G
+            10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
           </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
             보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b>
           </span>
-          <span className="muted">{allOwned ? '모든 캐릭터 보유' : <>캐릭터 확정까지 <b className="gold-t">{CHAR_GACHA.pity - s.gacha.charPity}</b>회</>}</span>
+          <span className="muted">{allOwned ? '모든 캐릭터 보유' : `조각 ${need}개 = 캐릭터 1명`}</span>
         </div>
       </Win>
-      <Win className="gacha-info" title="LINEUP" sub="소환 가능 캐릭터">
+      <Win className="gacha-info" title="CHARACTERS" sub="조각 · 해금">
         <div className="col">
           {CHARACTERS.map((c) => {
             const owned = s.ownedCharacters.includes(c.id);
+            const have = charShards(s, c.id);
+            const ready = !owned && have >= need;
             return (
-              <div key={c.id} className={`char-line ${owned ? 'owned' : ''}`}>
-                <span className="type-dot" style={{ background: ATK_INFO[c.type].color }} />
-                <b>{c.title}</b>
-                <span className="tiny muted">
-                  {c.name} · {ATK_INFO[c.type].ko}
+              <div key={c.id} className={`char-line ${owned ? 'owned' : ''} ${ready ? 'ready' : ''}`}>
+                <span className={`char-mini ${owned || have > 0 ? '' : 'silhouette'}`}>
+                  <CharFace ch={c} size={2} />
                 </span>
-                <span className="grow" />
-                {owned ? <span className="tag" style={{ background: 'var(--green)', color: '#000' }}>보유</span> : <span className="tiny gold-t">미보유</span>}
+                <span className="grow col" style={{ gap: 2 }}>
+                  <span>
+                    <b style={{ color: c.color }}>{c.title}</b> <span className="tiny muted">{c.name} · {ATK_INFO[c.type].ko}</span>
+                  </span>
+                  {!owned && (
+                    <span className="shard-bar">
+                      <span style={{ width: Math.min(100, (have / need) * 100) + '%', background: c.color }} />
+                      <b className="tiny">
+                        {have}/{need}
+                      </b>
+                    </span>
+                  )}
+                </span>
+                {owned ? (
+                  <span className="tag" style={{ background: 'var(--green)', color: '#000' }}>
+                    보유
+                  </span>
+                ) : ready ? (
+                  <Btn size="sm" variant="gold" onClick={() => act((d, cx) => unlockCharacter(d, cx, c.id))}>
+                    해금
+                  </Btn>
+                ) : (
+                  <span className="tiny dim">{need - have}개 남음</span>
+                )}
               </div>
             );
           })}
           <div className="sep" />
           <div className="tiny muted">
-            · 매 소환마다 <b>{CHAR_GACHA.rate}%</b> 확률로 아직 없는 캐릭터가 나와요.
-            <br />· {CHAR_GACHA.pity}회 동안 못 만나면 다음 소환은 캐릭터 확정 (현재 {s.gacha.charPity}/{CHAR_GACHA.pity}).
-            <br />· 캐릭터가 아니면 회복 물약·마나 물약·비약·기력 드링크·보물상자·경험의 서 중 하나를 받아요. 꽝은 없습니다.
-            <br />· 이미 가진 캐릭터는 나오지 않아요. 모두 모으면 이 소환은 닫힙니다.
+            · 매 소환마다 아직 없는 캐릭터 중 한 명의 <b>조각</b>이 나와요. (꽝 없음)
+            <br />· 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')}
+            <br />· 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정.
+            <br />· 조각 {need}개를 모으면 <b>해금</b> 버튼이 생겨요. 50개를 넘긴 조각은 해금할 때 1개당 {CHAR_GACHA.leftoverGold} G로 바꿔 드려요.
+            <br />· 이미 가진 캐릭터의 조각은 나오지 않아요.
           </div>
         </div>
       </Win>

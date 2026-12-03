@@ -130,12 +130,25 @@ export const PET_GACHA = {
   pity: 40,
 };
 
-/** Character summon (캐릭터 소환). */
+/** Character summon (캐릭터 소환): every pull gives shards of a character you don't own yet. */
 export const CHAR_GACHA = {
   single: 300,
   multi: 2700,
-  rate: 12, // % chance per pull for a character you don't own yet
-  pity: 20, // guaranteed character after this many pulls without one
+  /** Shards needed to unlock a character. */
+  shardsToUnlock: 50,
+  /** Shards per pull: [amount, weight] — about 4.7 on average (≈ 10 pulls per character). */
+  shardRolls: [
+    [3, 40],
+    [4, 25],
+    [5, 17],
+    [7, 10],
+    [10, 6],
+    [20, 2],
+  ] as [number, number][],
+  /** A 10-pull always contains at least one roll of this many shards or more. */
+  multiGuarantee: 10,
+  /** Gold per leftover shard (above 50) when a character is unlocked. */
+  leftoverGold: 30,
 };
 
 /** Passive bonus of a pet at its grade. */
