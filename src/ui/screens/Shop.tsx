@@ -6,7 +6,8 @@ import { isEquipped } from '../../game/core';
 import type { SellScope } from '../../game/inventory';
 import { sellAll, sellAllPreview, sellItem, sellPrice, toggleLock } from '../../game/inventory';
 import { buyItem, canBuy, dailyDeal, dealBought, dealPrice, shopItems } from '../../game/shop';
-import type { GameState, ItemDef, ShopTab, StatBlock } from '../../game/types';
+import type { GameState, ItemDef, Rarity, ShopTab, StatBlock } from '../../game/types';
+import { RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, Modal, PixelIcon, RarityText, Win } from '../components';
 import { confirmDialog } from '../uiStore';
@@ -50,22 +51,38 @@ export function Shop() {
   const [qty, setQty] = useState(1);
   const [confirm, setConfirm] = useState<{ def: ItemDef; qty: number; price: number; deal?: boolean } | null>(null);
   const [scope, setScope] = useState<SellScope>('equipment');
+  const [maxRarity, setMaxRarityState] = useState<Rarity>(() => {
+    try {
+      const v = localStorage.getItem('lifeRPG3.sellMax') as Rarity | null;
+      return v && RARITIES.includes(v) ? v : 'rare';
+    } catch {
+      return 'rare';
+    }
+  });
+  const setMaxRarity = (r: Rarity) => {
+    setMaxRarityState(r);
+    try {
+      localStorage.setItem('lifeRPG3.sellMax', r);
+    } catch {
+      /* ignore */
+    }
+  };
   const [fam, setFam] = useState<string>('all');
   const [slotF, setSlotF] = useState<string>('all');
 
   const doSellAll = async () => {
-    const p = sellAllPreview(s, scope);
+    const p = sellAllPreview(s, scope, maxRarity);
     if (!p.entries.length) return;
     const ok = await confirmDialog({
       title: '모두 판매',
       text:
-        `${scope === 'equipment' ? '장비' : '모든 아이템'} ${p.count}개를 판매하고 ${p.gold.toLocaleString()} G를 받습니다.\n` +
-        `장착 중 ${p.skippedEquipped}개 · 잠금 ${p.skippedLocked}개는 판매하지 않아요.` +
+        `${RARITY_INFO[maxRarity].ko} 등급 이하 ${scope === 'equipment' ? '장비' : '아이템'} ${p.count}개를 판매하고 ${p.gold.toLocaleString()} G를 받습니다.\n` +
+        `장착 중 ${p.skippedEquipped}개 · 잠금 ${p.skippedLocked}개 · ${RARITY_INFO[maxRarity].ko}보다 높은 등급 ${p.skippedHigher}개는 판매하지 않아요.` +
         (p.highRarity ? `\n주의: 영웅 등급 이상 ${p.highRarity}개가 포함돼 있어요. 지키고 싶은 아이템은 우클릭으로 잠그세요.` : ''),
       ok: '모두 판매',
       danger: true,
     });
-    if (ok) act((d, c) => sellAll(d, c, scope));
+    if (ok) act((d, c) => sellAll(d, c, scope, maxRarity));
   };
   const deal = dailyDeal(s);
   const bought = dealBought(s);
@@ -269,10 +286,17 @@ export function Shop() {
               <option value="equipment">장비만</option>
               <option value="all">전체 (소모품·특수 포함)</option>
             </select>
+            <select className="input" style={{ width: 140, color: RARITY_INFO[maxRarity].color }} value={maxRarity} onChange={(e) => setMaxRarity(e.target.value as Rarity)} title="이 등급 이하만 판매">
+              {RARITIES.map((r) => (
+                <option key={r} value={r} style={{ color: RARITY_INFO[r].color }}>
+                  {r === 'mythic' ? '모든 등급' : `${RARITY_INFO[r].ko} 이하`}
+                </option>
+              ))}
+            </select>
             <span className="small muted grow">
-              판매 예정 {sellAllPreview(s, scope).count}개 · <b className="gold-t">{sellAllPreview(s, scope).gold.toLocaleString()} G</b> (장착·잠금 제외)
+              판매 예정 {sellAllPreview(s, scope, maxRarity).count}개 · <b className="gold-t">{sellAllPreview(s, scope, maxRarity).gold.toLocaleString()} G</b> (장착·잠금·상위 등급 제외)
             </span>
-            <Btn variant="red" size="sm" disabled={!sellAllPreview(s, scope).entries.length} onClick={doSellAll} sfx={null}>
+            <Btn variant="red" size="sm" disabled={!sellAllPreview(s, scope, maxRarity).entries.length} onClick={doSellAll} sfx={null}>
               모두 판매
             </Btn>
           </div>
@@ -302,6 +326,11 @@ export function Shop() {
                   {e.qty > 1 && <span className="tiny muted"> ×{e.qty}</span>}
                   {eq && <span className="tag" style={{ marginLeft: 6, background: 'var(--gold)' }}>장착 중</span>}
                   {e.locked && <span className="tag" style={{ marginLeft: 6, background: '#ffd43b' }}>잠금</span>}
+                  {!eq && !e.locked && (scope === 'all' || def.category === 'equipment') && RARITIES.indexOf(def.rarity) > RARITIES.indexOf(maxRarity) && (
+                    <span className="tag" style={{ marginLeft: 6, background: '#3c4697', color: '#dbe4ff' }}>
+                      모두 판매 제외
+                    </span>
+                  )}
                 </span>
                 <span className="gold-t num small">{sellPrice(e)} G</span>
                 <Btn size="sm" variant="ghost" disabled={eq || !!e.locked} onClick={() => act((d, c) => sellItem(d, c, e.uid, 1))}>
