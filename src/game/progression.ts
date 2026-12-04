@@ -6,7 +6,7 @@ import { weaponPassive } from '../data/weapons';
 import { armorSetBonuses } from '../data/armor';
 import { accessoryPassive } from '../data/accessories';
 import { petPassive } from '../data/pets';
-import { runeStats } from '../data/gems';
+import { runeStats, STAR_MAX, STAR_STAT } from '../data/gems';
 import type { ItemDef } from './types';
 import type { DerivedStats, GameState, RankId, StatBlock, StatKey } from './types';
 import { EQUIP_POSITIONS, STAT_KEYS } from './types';
@@ -73,9 +73,10 @@ export function subjectTotals(state: GameState): Record<string, number> {
   return out;
 }
 
-export function scaledStats(stats: StatBlock | undefined, plus: number): StatBlock {
+/** Equipment stats at +plus and ★star (each + is +10%, each ★ is +STAR_STAT of the base). */
+export function scaledStats(stats: StatBlock | undefined, plus: number, star = 0): StatBlock {
   if (!stats) return {};
-  const mult = 1 + plus * 0.1;
+  const mult = 1 + plus * 0.1 + Math.max(0, Math.min(STAR_MAX, star || 0)) * STAR_STAT;
   const out: StatBlock = {};
   for (const [k, v] of Object.entries(stats) as [keyof StatBlock, number][]) {
     out[k] = v > 0 ? Math.round(v * mult) : v;
@@ -109,7 +110,7 @@ export function gearStats(state: GameState): StatBlock {
     if (!entry) continue;
     const def = getItem(entry.itemId);
     defs.push(def);
-    addBlock(total, scaledStats(def.stats, entry.plus));
+    addBlock(total, scaledStats(def.stats, entry.plus, entry.star));
     // weapon kind / accessory kind passives (fixed, not scaled by upgrades)
     addBlock(total, weaponPassive(def));
     addBlock(total, accessoryPassive(def));
@@ -118,9 +119,14 @@ export function gearStats(state: GameState): StatBlock {
   }
   // armor material set bonuses (2 / 4 pieces)
   for (const set of armorSetBonuses(defs)) for (const b of set.active) addBlock(total, b);
-  // the active pet's passive
-  const pet = state.pets?.find((p) => p.uid === state.player.activePet);
-  if (pet) addBlock(total, petPassive(pet.kind, pet.rarity));
+  // every deployed pet's passive (the lead pet + the extra party slots)
+  const seen = new Set<string>();
+  for (const u of [state.player.activePet, ...(state.player.subPets ?? [])]) {
+    if (!u || seen.has(u)) continue;
+    seen.add(u);
+    const pet = state.pets?.find((p) => p.uid === u);
+    if (pet) addBlock(total, petPassive(pet.kind, pet.rarity));
+  }
   return total;
 }
 

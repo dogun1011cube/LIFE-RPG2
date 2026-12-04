@@ -1,6 +1,7 @@
 import { STARTER_CHARACTER } from '../data/characters';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
+import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { unlockStage } from './progression';
 
@@ -33,6 +34,8 @@ export function defaultStats(): LifetimeStats {
     gemsBought: 0,
     gemsSpent: 0,
     runeMerges: 0,
+    transcends: 0,
+    socketsAdded: 0,
     petsAwakened: 0,
   };
 }
@@ -71,6 +74,8 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       cosmetics: { title: null, cape: null, aura: null },
       activeCharacter: STARTER_CHARACTER,
       activePet: null,
+      petSlots: 0,
+      subPets: [],
       studyBuff: { expPct: 0, goldPct: 0 },
     },
     inventory: starter,
@@ -147,6 +152,21 @@ export function normalizeState(raw: unknown): GameState {
   // pets: the active pet must exist
   if (!Array.isArray(s.pets)) s.pets = [];
   if (s.player.activePet && !s.pets.some((p) => p.uid === s.player.activePet)) s.player.activePet = null;
+  // awakening levels: old saves had `awakened: true` (= level 1)
+  for (const p of s.pets) {
+    const lv = awakenLevel(p);
+    delete p.awakened;
+    if (lv > 0) p.awaken = lv;
+    else delete p.awaken;
+  }
+  // pet party: bought slots (clamped) and the pets in them (existing, not the lead, no repeats)
+  s.player.petSlots = Math.max(0, Math.min(PET_SLOT_MAX, Math.floor(Number(s.player.petSlots)) || 0));
+  {
+    const seen = new Set<string>(s.player.activePet ? [s.player.activePet] : []);
+    const subs = Array.isArray(s.player.subPets) ? s.player.subPets : [];
+    s.player.subPets = subs.filter((u) => typeof u === 'string' && !seen.has(u) && s.pets.some((p) => p.uid === u) && (seen.add(u), true)).slice(0, s.player.petSlots);
+    if (!s.player.activePet && s.player.subPets.length) s.player.activePet = s.player.subPets.shift()!;
+  }
   // codex: saves made before it existed start with everything they currently hold / have pulled
   if (!isObj(raw) || !Array.isArray(raw.discovered)) {
     const ids = [...s.inventory.map((e) => e.itemId), ...(s.ownedCosmetics || []), ...((s.gacha?.history || []).map((h) => h.itemId))];
@@ -177,6 +197,19 @@ export function normalizeState(raw: unknown): GameState {
     const ok = Array.isArray(e.runes) ? e.runes.filter((id) => typeof id === 'string' && !!ITEM_MAP[id]?.rune) : [];
     if (ok.length) e.runes = ok;
     else delete e.runes;
+  }
+  // opened rune sockets / transcendence ★: whole numbers in range (optional fields)
+  for (const e of s.inventory) {
+    if (e.runeSlots !== undefined) {
+      const n = Math.max(0, Math.min(RUNE_EXTRA_MAX, Math.floor(Number(e.runeSlots)) || 0));
+      if (n) e.runeSlots = n;
+      else delete e.runeSlots;
+    }
+    if (e.star !== undefined) {
+      const n = Math.max(0, Math.min(STAR_MAX, Math.floor(Number(e.star)) || 0));
+      if (n) e.star = n;
+      else delete e.star;
+    }
   }
   if (!Array.isArray(s.dayHistory)) s.dayHistory = [];
   if (!Array.isArray(s.subjects)) s.subjects = DEFAULT_SUBJECTS.map((x) => ({ ...x }));

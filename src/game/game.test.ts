@@ -1116,7 +1116,7 @@ describe('pets', () => {
     const active = s.player.activePet!; // the first pet joined automatically
     const ids = s.pets.filter((p) => p.uid !== active && p.kind === 'undine').map((p) => p.uid);
     expect(ids).toHaveLength(3);
-    expect(() => run(s, (d, c) => mergePets(d, c, [active, ids[0], ids[1]]))).toThrow('함께하는 중');
+    expect(() => run(s, (d, c) => mergePets(d, c, [active, ids[0], ids[1]]))).toThrow('출전 중인 펫');
     const bell = s.pets.find((p) => p.kind === 'bell')!.uid;
     expect(() => run(s, (d, c) => mergePets(d, c, [ids[0], ids[1], bell]))).toThrow('같은 정령');
     const r = run(s, (d, c) => mergePets(d, c, ids));

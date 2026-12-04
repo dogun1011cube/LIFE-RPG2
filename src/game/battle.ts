@@ -6,7 +6,7 @@ import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp } from '../da
 import type { BgId } from '../data/world';
 import type { PetKind, PetRarity } from '../data/pets';
 import { petAction, petAwakenSkill, PETS } from '../data/pets';
-import { AWAKEN_EVERY } from '../data/gems';
+import { AWAKEN_INTERVAL, awakenLevel } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
 import type { ConsumableEffect, DerivedStats } from './types';
@@ -160,14 +160,18 @@ export interface BattlePlayer {
   mpSave?: number; // % skill MP reduction
   dodge?: number; // % extra evasion
   dmgReduce?: number; // % less damage taken
-  /** The pet fighting along (acts after each player action; awakened pets add a skill every AWAKEN_EVERY turns). */
-  pet?: BattlePet | null;
+  /**
+   * Pets fighting along, lead pet first (each acts after the player's action;
+   * awakened pets add their awakening skill every AWAKEN_INTERVAL[level] turns).
+   */
+  pets?: BattlePet[];
 }
 
 export interface BattlePet {
   kind: PetKind;
   rarity: PetRarity;
-  awakened?: boolean;
+  /** Awakening level (0 = not awakened). */
+  awaken?: number;
 }
 
 export interface BattleState {
@@ -208,9 +212,10 @@ export type BattleEvent =
   | { k: 'escape'; ok: boolean }
   | { k: 'victory' }
   | { k: 'pDot'; dmg: number; pHp: number; text: string }
-  | { k: 'petAct'; kind: PetKind; dmg: number; mHp: number; hitIndex: number; aff?: Aff }
+  /** `slot`: which deployed pet (0 = lead). */
+  | { k: 'petAct'; kind: PetKind; dmg: number; mHp: number; hitIndex: number; aff?: Aff; slot?: number }
   /** An awakened pet casts its awakening skill (before its hits). */
-  | { k: 'petSkill'; kind: PetKind; name: string }
+  | { k: 'petSkill'; kind: PetKind; name: string; slot?: number; level?: number }
   | { k: 'defeat' };
 
 export type PlayerAction =
@@ -220,7 +225,8 @@ export type PlayerAction =
   | { type: 'defend' }
   | { type: 'escape' };
 
-export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: BattlePet | null = null): BattleState {
+export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: BattlePet | BattlePet[] | null = null): BattleState {
+  const pets = (Array.isArray(pet) ? pet : pet ? [pet] : []).map((x) => ({ kind: x.kind, rarity: x.rarity, awaken: awakenLevel(x) }));
   const ch = getCharacter(charId);
   const first = setup.waves[0];
   if (setup.modifiers.doom13) first.doom = 13;
@@ -258,7 +264,7 @@ export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp
       mpSave: d.mpSave ?? 0,
       dodge: d.dodge ?? 0,
       dmgReduce: d.dmgReduce ?? 0,
-      pet: pet ? { kind: pet.kind, rarity: pet.rarity, awakened: !!pet.awakened } : null,
+      pets,
     },
     turn: 1,
     over: null,
@@ -487,12 +493,12 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
 }
 
 /** Pet hits on the monster (the training dummy only shows them). Returns the damage dealt. */
-function petHits(b: BattleState, ev: BattleEvent[], rng: Rng, kind: PetKind, coef: number, hits: number, type: AtkType, pierce: number) {
+function petHits(b: BattleState, ev: BattleEvent[], rng: Rng, kind: PetKind, coef: number, hits: number, type: AtkType, pierce: number, slot = 0) {
   const p = b.player;
   const m = b.monster;
   const stat = Math.max(playerAtk(p), playerMatk(p));
   if (isDummy(m)) {
-    for (let i = 0; i < hits; i++) ev.push({ k: 'petAct', kind, dmg: Math.max(1, Math.round(calcDamage(stat, monsterDef(m), rng, coef, pierce))), mHp: m.hp, hitIndex: i });
+    for (let i = 0; i < hits; i++) ev.push({ k: 'petAct', kind, dmg: Math.max(1, Math.round(calcDamage(stat, monsterDef(m), rng, coef, pierce))), mHp: m.hp, hitIndex: i, slot });
     return 0;
   }
   let dealt = 0;
@@ -503,7 +509,7 @@ function petHits(b: BattleState, ev: BattleEvent[], rng: Rng, kind: PetKind, coe
     dealt += dmg;
     b.stats.dmgDealt += dmg;
     b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
-    ev.push({ k: 'petAct', kind, dmg, mHp: m.hp, hitIndex: i, aff: affOf(m.defId, type) });
+    ev.push({ k: 'petAct', kind, dmg, mHp: m.hp, hitIndex: i, aff: affOf(m.defId, type), slot });
   }
   return dealt;
 }
@@ -515,29 +521,43 @@ function restoreMp(b: BattleState, ev: BattleEvent[], pct: number) {
   ev.push({ k: 'pMp', pMp: p.mp });
 }
 
-/** The pet's action: attack (vs. monster affinities), heal, MP restore, drain — plus the awakening skill. */
-function petTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
-  const pet = b.player.pet;
-  if (!pet) return;
+/** Every deployed pet acts in order (lead first) while the monster stands. */
+function petsTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
+  const pets = b.player.pets ?? [];
+  for (let i = 0; i < pets.length; i++) {
+    if (b.monster.hp <= 0) break;
+    petTurn(b, ev, rng, pets[i], i);
+  }
+}
+
+/** Whether an awakened pet casts its awakening skill this turn. */
+export function awakensThisTurn(level: number, turn: number) {
+  return level > 0 && turn % AWAKEN_INTERVAL[Math.min(AWAKEN_INTERVAL.length, level) - 1] === 0;
+}
+
+/** One pet's action: attack (vs. monster affinities), heal, MP restore, drain — plus the awakening skill. */
+function petTurn(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePet, slot: number) {
   const def = PETS[pet.kind];
   const a = petAction(pet.kind, pet.rarity);
   const p = b.player;
   ev.push({ k: 'text', text: `${def.name}의 ${def.actionText}!`, tone: 'good' });
-  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', 0.3) : 0;
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', 0.3, slot) : 0;
   if (a.drainPct && dealt > 0) healPlayer(b, ev, (dealt * a.drainPct) / 100);
   if (a.healPct) healPlayer(b, ev, (p.maxHp * a.healPct) / 100);
   if (a.mpPct) restoreMp(b, ev, a.mpPct);
-  if (pet.awakened && b.turn % AWAKEN_EVERY === 0 && b.monster.hp > 0) petAwakening(b, ev, rng, pet);
+  const lv = pet.awaken ?? 0;
+  if (awakensThisTurn(lv, b.turn) && b.monster.hp > 0) petAwakening(b, ev, rng, pet, slot);
 }
 
-/** An awakened pet's awakening skill (every AWAKEN_EVERY turns). */
-function petAwakening(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePet) {
-  const a = petAwakenSkill(pet.kind, pet.rarity);
+/** An awakened pet's awakening skill (stronger and more frequent with its awakening level). */
+function petAwakening(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePet, slot: number) {
+  const lv = pet.awaken ?? 1;
+  const a = petAwakenSkill(pet.kind, pet.rarity, lv);
   const p = b.player;
   const m = b.monster;
-  ev.push({ k: 'petSkill', kind: pet.kind, name: a.name });
-  ev.push({ k: 'text', text: `각성 스킬! ${PETS[pet.kind].name}의 ${a.name}!`, tone: 'good' });
-  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', a.pierce ?? 0.3) : 0;
+  ev.push({ k: 'petSkill', kind: pet.kind, name: a.name, slot, level: lv });
+  ev.push({ k: 'text', text: `각성 스킬${lv > 1 ? ` (${lv}단계)` : ''}! ${PETS[pet.kind].name}의 ${a.name}!`, tone: 'good' });
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', a.pierce ?? 0.3, slot) : 0;
   if (dealt > 0 && m.hp > 0) {
     if (a.burnPct) {
       const d = Math.max(1, Math.round((dealt * a.burnPct) / 100));
@@ -680,7 +700,7 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
   }
 
   // the pet acts right after the player
-  if (b.monster.hp > 0 && action.type !== 'escape') petTurn(b, ev, rng);
+  if (b.monster.hp > 0 && action.type !== 'escape') petsTurn(b, ev, rng);
 
   if (!checkMonsterDeath(b, ev)) monsterActs = false;
   if (b.over) return { state: b, events: ev };

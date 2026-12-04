@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { getItem, RARITY_INFO, SLOT_LABEL } from '../../data/items';
-import { RUNE_MERGE_COUNT, RUNE_ROMAN, RUNE_SOCKETS, RUNE_TIERS, runeId, runeStats } from '../../data/gems';
+import { RUNE_EXTRA_MAX, RUNE_MERGE_COUNT, RUNE_ROMAN, RUNE_SOCKET_STONE, RUNE_SOCKETS, RUNE_TIERS, runeId, runeStats, STAR_MAX, STAR_STAT, STAR_STONE, starCost } from '../../data/gems';
 import { pickGear, pickPool } from '../../game/gems';
-import { mergeRunes, ownedRunes, runeMergePreview, runeSockets, socketRune, unsocketRune } from '../../game/runes';
+import { addRuneSocket, extraRuneSockets, mergeRunes, ownedRunes, runeMergePreview, runeSockets, socketBlocker, socketRune, starOf, transcendBlocker, transcendItem, unsocketRune } from '../../game/runes';
+import { MAX_PLUS } from '../../game/inventory';
+import { scaledStats } from '../../game/progression';
 import type { GameState, InventoryEntry, Rarity } from '../../game/types';
 import { act } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, Modal, RarityText } from '../components';
@@ -17,19 +19,39 @@ const SOCKET_FROM = (Object.keys(RUNE_SOCKETS) as Rarity[])[0];
 /** Rune sockets of a piece of equipment: take runes out, put runes from the bag in. */
 export function RuneSockets({ s, entry }: { s: GameState; entry: InventoryEntry }) {
   const def = getItem(entry.itemId);
-  const sockets = runeSockets(def);
+  const sockets = runeSockets(def, entry);
+  const extra = extraRuneSockets(entry);
   const [picking, setPicking] = useState(false);
   const runes = entry.runes ?? [];
   const bag = useMemo(() => ownedRunes(s), [s.inventory]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stones = useMemo(() => s.inventory.find((e) => e.itemId === RUNE_SOCKET_STONE)?.qty ?? 0, [s.inventory]);
   if (def.category !== 'equipment') return null;
+  const blocker = socketBlocker(s, entry);
+  const drill = async () => {
+    const ok = await confirmDialog({ title: '룬 칸 확장', text: `룬 칸 확장석 1개로 ${def.name}에 룬 칸을 1칸 더 뚫을까요?\n(장비는 자동으로 잠겨요. 장비를 팔면 뚫은 칸은 사라져요)`, ok: '뚫기' });
+    if (ok) act((d, c) => addRuneSocket(d, c, entry.uid));
+  };
   return (
     <div className="forge rune-box">
       <div className="win-title" style={{ marginBottom: 4 }}>
-        RUNES <span className="sub">룬 각인 {sockets ? `· ${runes.length}/${sockets}칸` : ''}</span>
+        RUNES <span className="sub">룬 각인 {sockets ? `· ${runes.length}/${sockets}칸` : ''}{extra ? ` (확장 +${extra})` : ''}</span>
+      </div>
+      <div className="row wrap rune-drill">
+        <span className="tiny grow">
+          룬 칸 확장 <b>+{extra}/{RUNE_EXTRA_MAX}</b> · 확장석 보유 <b>{stones}</b>개
+        </span>
+        <Btn size="sm" variant="purple" disabled={!!blocker} onClick={drill} title={blocker ?? ''}>
+          <ItemIcon item={getItem(RUNE_SOCKET_STONE)} size={14} /> 칸 뚫기
+        </Btn>
+        {!stones && extra < RUNE_EXTRA_MAX && (
+          <button className="link-btn tiny" onClick={() => go('shop')}>
+            상점 → GEMS
+          </button>
+        )}
       </div>
       {!sockets ? (
         <div className="tiny muted">
-          {RARITY_INFO[SOCKET_FROM].ko} 등급 이상 장비에만 룬 칸이 있어요. (등급이 높을수록 칸이 많아요 — 최대 3칸)
+          {RARITY_INFO[SOCKET_FROM].ko} 등급 이상 장비에는 기본 룬 칸이 있어요. (등급이 높을수록 많아요 — 최대 3칸) 이 장비는 룬 칸 확장석으로 칸을 뚫으면 룬을 끼울 수 있어요.
         </div>
       ) : (
         <>
@@ -91,9 +113,61 @@ export function RuneSockets({ s, entry }: { s: GameState; entry: InventoryEntry 
               )}
             </div>
           )}
-          <div className="tiny dim">룬을 끼우면 장비가 자동으로 잠겨요. 빼는 건 무료이고, 장비를 팔면 끼운 룬은 가방으로 돌아와요.</div>
+          <div className="tiny dim">룬을 끼우면 장비가 자동으로 잠겨요. 빼는 건 무료이고, 장비를 팔면 끼운 룬은 가방으로 돌아와요. (확장석으로 칸을 최대 +{RUNE_EXTRA_MAX}칸 더 뚫을 수 있어요)</div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Transcendence (초월 강화): +10 gear → ★1 … ★STAR_MAX with transcend stones. */
+export function TranscendPanel({ s, entry }: { s: GameState; entry: InventoryEntry }) {
+  const def = getItem(entry.itemId);
+  const stones = useMemo(() => s.inventory.find((e) => e.itemId === STAR_STONE)?.qty ?? 0, [s.inventory]);
+  if (def.category !== 'equipment') return null;
+  const star = starOf(entry);
+  const blocker = transcendBlocker(s, entry, MAX_PLUS);
+  const need = star < STAR_MAX ? starCost(star + 1) : 0;
+  const stars = Array.from({ length: STAR_MAX }, (_, i) => (i < star ? '★' : '☆')).join('');
+  const go1 = async () => {
+    const ok = await confirmDialog({ title: '초월 강화', text: `초월석 ${need}개로 ${def.name}을(를) ★${star + 1}(으)로 초월할까요?\n실패는 없어요. (장비는 자동으로 잠겨요)`, ok: '초월' });
+    if (ok) act((d, c) => transcendItem(d, c, entry.uid, MAX_PLUS));
+  };
+  return (
+    <div className="forge trans-box">
+      <div className="win-title" style={{ marginBottom: 4 }}>
+        TRANSCEND <span className="sub">초월 강화</span>
+      </div>
+      <div className="trans-stars" aria-label={`초월 ${star}단계`}>
+        {stars} <span className="tiny muted">★{star}/{STAR_MAX}</span>
+      </div>
+      {entry.plus < MAX_PLUS ? (
+        <div className="tiny muted">+{MAX_PLUS}까지 강화하면 초월석으로 초월 강화를 할 수 있어요. ★ 1개마다 기본 능력치 +{STAR_STAT * 100}%.</div>
+      ) : star >= STAR_MAX ? (
+        <div className="gold-t small">최고 초월 단계 (★{STAR_MAX}) — 기본 능력치 +{STAR_STAT * 100 * STAR_MAX}%</div>
+      ) : (
+        <>
+          <div className="small">
+            ★{star} → <b className="star-t">★{star + 1}</b> · 초월석 <b>{need}</b>개 (보유 {stones}) · 성공 100%
+          </div>
+          {def.stats && (
+            <div className="tiny blue-t">
+              {statText(scaledStats(def.stats, entry.plus, star))} → <b>{statText(scaledStats(def.stats, entry.plus, star + 1))}</b>
+            </div>
+          )}
+          <div className="row wrap">
+            <Btn variant="gold" size="sm" disabled={!!blocker} onClick={go1} title={blocker ?? ''}>
+              <ItemIcon item={getItem(STAR_STONE)} size={14} /> 초월하기
+            </Btn>
+            {stones < need && (
+              <button className="link-btn tiny" onClick={() => go('shop')}>
+                상점 → GEMS에서 초월석 사기
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      <div className="tiny dim">★n으로 올릴 때 초월석 n개 (★{STAR_MAX}까지 총 {Array.from({ length: STAR_MAX }, (_, i) => starCost(i + 1)).reduce((a, b) => a + b, 0)}개). 초월한 장비는 합성 재료로 쓸 수 없어요.</div>
     </div>
   );
 }
@@ -128,7 +202,7 @@ export function RuneMergePanel({ s, entry }: { s: GameState; entry: InventoryEnt
       ) : (
         <div className="gold-t small">최고 단계({RUNE_ROMAN[RUNE_TIERS - 1]}) 룬이에요.</div>
       )}
-      <div className="tiny dim">룬은 전설 이상 장비를 고른 뒤 [룬 각인]에서 끼울 수 있어요.</div>
+      <div className="tiny dim">룬은 장비를 고른 뒤 [룬 각인]에서 끼울 수 있어요. (전설 이상 장비는 기본 칸이 있고, 확장석으로 칸을 더 뚫을 수 있어요)</div>
     </div>
   );
 }

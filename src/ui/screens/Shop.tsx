@@ -61,7 +61,7 @@ export function equippedFor(s: GameState, def: ItemDef): StatBlock {
   const pos = def.slot === 'accessory' ? 'acc1' : def.slot;
   const uid = s.player.equipment[pos as keyof GameState['player']['equipment']];
   const e = uid ? s.inventory.find((x) => x.uid === uid) : null;
-  return e ? scaledStats(getItem(e.itemId).stats, e.plus) : {};
+  return e ? scaledStats(getItem(e.itemId).stats, e.plus, e.star) : {};
 }
 
 export function StatCompare({ stats, compare }: { stats: StatBlock; compare?: StatBlock }) {

@@ -3656,3 +3656,88 @@ body.reduce-motion .attend-cell.next {
 body.reduce-motion .pet-portrait.awakened {
   animation: none;
 }
+
+/* ── Transcendence ★ / rune socket drilling / pet party ───── */
+.star-t {
+  color: #ffe066;
+  text-shadow: 0 0 6px rgba(255, 224, 102, 0.55);
+}
+.slot .plus .star-t {
+  margin-left: 1px;
+  font-size: 9px;
+  text-shadow: 1px 1px 0 #000;
+}
+.trans-box {
+  margin-top: 4px;
+}
+.trans-stars {
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: #ffe066;
+  text-shadow: 1px 1px 0 #000, 0 0 8px rgba(255, 224, 102, 0.45);
+}
+.rune-drill {
+  gap: 6px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  background: rgba(116, 192, 252, 0.08);
+  border: 1px dashed rgba(116, 192, 252, 0.35);
+}
+.party-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.party-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 6px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: var(--panel2);
+  border: 2px solid rgba(99, 230, 190, 0.45);
+  cursor: pointer;
+}
+.party-slot.sel {
+  border-color: var(--gold);
+}
+.party-slot.empty {
+  justify-content: center;
+  border-style: dashed;
+  cursor: default;
+}
+.party-slot.locked {
+  justify-content: center;
+  border-color: rgba(141, 148, 196, 0.4);
+  border-style: dashed;
+  opacity: 0.85;
+}
+.party-slot .awk-badge {
+  left: auto;
+  right: 2px;
+}
+.awk-levels {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.awk-levels > span:not(.tiny) {
+  width: 14px;
+  height: 8px;
+  background: rgba(229, 153, 247, 0.15);
+  border: 1px solid rgba(229, 153, 247, 0.45);
+}
+.awk-levels > span.on {
+  background: linear-gradient(135deg, #f3d9fa, #cc5de8);
+  box-shadow: 0 0 6px rgba(229, 153, 247, 0.6);
+}
+@media (max-width: 520px) {
+  .party-slots {
+    grid-template-columns: 1fr;
+  }
+}

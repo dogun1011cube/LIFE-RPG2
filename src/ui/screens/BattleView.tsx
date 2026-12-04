@@ -11,6 +11,8 @@ import { continueTower, finishBattle, startFieldBattle, startMineBattle, startTo
 import { deriveStats } from '../../game/progression';
 import { towerNextStep } from '../../game/tower';
 import { PETS } from '../../data/pets';
+import { awakenLevel } from '../../data/gems';
+import { deployedPets } from '../../game/pets';
 import { BattleScene, MELEE_FX } from '../../render/BattleScene';
 import { act, getState, useGame } from '../../store/store';
 import { Bar, Btn, ItemIcon, PixelIcon, RarityText } from '../components';
@@ -33,8 +35,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   const battleRef = useRef<BattleState | null>(null);
   const [battle, setBattle] = useState<BattleState>(() => {
     const st = getState();
-    const pet = st.pets?.find((x) => x.uid === st.player.activePet) ?? null;
-    const b = createBattle(setup, deriveStats(st), st.player.hp, st.player.mp, st.player.gold, st.player.activeCharacter, pet);
+    const b = createBattle(setup, deriveStats(st), st.player.hp, st.player.mp, st.player.gold, st.player.activeCharacter, deployedPets(st));
     battleRef.current = b;
     return b;
   });
@@ -69,10 +70,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.speed = speed;
     scene.setBackground(setup.bg);
     scene.setHero(heroSprite(st), heroPalette(st), heroAura(st));
-    {
-      const pet = st.pets?.find((x) => x.uid === st.player.activePet);
-      scene.setPet(pet ? pet.kind : null, pet?.rarity === 'secret', !!pet?.awakened);
-    }
+    scene.setPets(deployedPets(st).map((p) => ({ kind: p.kind, secret: p.rarity === 'secret', awaken: awakenLevel(p) })));
     scene.setMonster(battle.monster, true);
     playSfx('door');
     const first = battle.monster;

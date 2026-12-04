@@ -5,6 +5,7 @@ import { addItem, clampVitals, grantCache, GameError, gainExp, gainGold, goldSca
 import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
+import { isInvested } from './runes';
 import type { AccessoryKind, ArmorMaterial, ChestTier, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
 import { RARITIES, TOP_RARITY } from './types';
 
@@ -323,7 +324,7 @@ export function equippedUids(s: GameState): Set<string> {
 
 function isSynthMaterial(e: InventoryEntry, equipped: Set<string>, rarity?: Rarity) {
   const d = getItem(e.itemId);
-  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && !e.runes?.length && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
+  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && !isInvested(e) && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
 }
 
 /** Equipment entries that can be used as synthesis material. */
@@ -402,7 +403,7 @@ function checkSynthEntries(entries: (InventoryEntry | undefined)[], equipped: Se
   if (defs.some((d) => d.category !== 'equipment')) return { ok: false, reason: '장비만 합성할 수 있습니다.' };
   if (entries.some((e) => equipped.has(e!.uid))) return { ok: false, reason: '장착 중인 장비는 합성 재료로 쓸 수 없습니다.' };
   if (entries.some((e) => e!.locked)) return { ok: false, reason: '잠긴 장비는 합성 재료로 쓸 수 없습니다.' };
-  if (entries.some((e) => e!.runes?.length)) return { ok: false, reason: '룬을 끼운 장비는 합성 재료로 쓸 수 없어요. 먼저 룬을 빼 주세요.' };
+  if (entries.some((e) => isInvested(e!))) return { ok: false, reason: '룬을 끼웠거나 룬 칸을 뚫었거나 초월한 장비는 합성 재료로 쓸 수 없어요.' };
   const rarity = defs[0].rarity;
   if (defs.some((d) => d.rarity !== rarity)) return { ok: false, reason: '재료는 모두 같은 등급이어야 합니다.' };
   const target = nextRarity(rarity);

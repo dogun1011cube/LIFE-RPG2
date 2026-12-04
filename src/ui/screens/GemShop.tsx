@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { RARITY_INFO } from '../../data/items';
-import { GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, RUNE_SOCKETS } from '../../data/gems';
+import { AWAKEN_MAX, GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_SOCKET_STONE, RUNE_SOCKETS, STAR_MAX } from '../../data/gems';
 import { buyWithGems, exchangeGems, gemShopItems, maxGemExchange, pickPool } from '../../game/gems';
 import { countItem } from '../../game/core';
 import type { ItemDef } from '../../game/types';
@@ -13,10 +13,15 @@ function gemUseHint(def: ItemDef) {
   const sec = gemSection(def);
   if (sec === 'rune') {
     const grades = (Object.entries(RUNE_SOCKETS) as [keyof typeof RARITY_INFO, number][]).map(([r, n]) => `${RARITY_INFO[r].ko} ${n}`).join(' · ');
-    return `가방에서 전설 이상 장비를 고르고 [룬 각인]에서 끼워요. 빼는 건 무료예요. 룬 칸: ${grades}칸.`;
+    return `가방에서 장비를 고르고 [룬 각인]에서 끼워요. 빼는 건 무료예요. 기본 룬 칸: ${grades}칸 (확장석으로 +${RUNE_EXTRA_MAX}칸까지).`;
   }
+  if (sec === 'forge')
+    return def.id === RUNE_SOCKET_STONE
+      ? `가방에서 장비를 고르고 [룬 각인 → 칸 뚫기]를 눌러요. 장비당 최대 +${RUNE_EXTRA_MAX}칸, 전설 미만 장비도 돼요.`
+      : `가방에서 +10 장비를 고르고 [초월 강화]를 눌러요. ★${STAR_MAX}까지, 실패 없음.`;
+  if (def.unlock === 'petSlot') return `사는 즉시 열려요. 펫 화면에서 [함께 출전]으로 펫을 더 내보내세요. 최대 +${PET_SLOT_MAX}칸.`;
   if (sec === 'pick') return `가방(특수)에서 [사용]을 누르면 ${RARITY_INFO[def.use?.type === 'pickGear' ? def.use.rarity : def.rarity].ko} 장비 ${pickPool(def.use?.type === 'pickGear' ? def.use.rarity : def.rarity).length}종 중 하나를 직접 골라 받아요.`;
-  return '펫 화면에서 전설 이상 펫을 고르고 [각성]을 눌러요.';
+  return `펫 화면에서 전설 이상 펫을 고르고 [각성]을 눌러요. ${AWAKEN_MAX}단계까지 겹쳐서 올릴 수 있어요.`;
 }
 
 export const GEM_TINT = '#4dd8ff';
@@ -39,9 +44,13 @@ export function GemShop() {
   const [sel, setSel] = useState<string>(items[0].id);
   const [qty, setQty] = useState(1);
   const def = items.find((i) => i.id === sel) ?? items[0];
-  const n = Math.max(1, Math.min(GEM_BUY_MAX, qty));
+  const isSlot = def.unlock === 'petSlot';
+  const slots = s.player.petSlots || 0;
+  const slotLeft = Math.max(0, PET_SLOT_MAX - slots);
+  const n = isSlot ? Math.max(1, Math.min(qty, slotLeft || 1)) : Math.max(1, Math.min(GEM_BUY_MAX, qty));
   const cost = def.gemPrice! * n;
-  const have = countItem(s, def.id);
+  const have = isSlot ? slots : countItem(s, def.id);
+  const soldOut = isSlot && slotLeft <= 0;
   const wantN = Math.max(1, Math.floor(want) || 1);
 
   const exchange = async () => {
@@ -84,7 +93,7 @@ export function GemShop() {
           </Btn>
         </div>
         <div className="tiny dim" style={{ marginTop: 4 }}>
-          골드는 보석으로 바꿀 수 있지만, 보석은 골드로 되돌릴 수 없어요. 아래 상품(룬·장비 선택권·각성석)은 골드로는 살 수 없고 소환·드롭으로도 나오지 않아요.
+          골드는 보석으로 바꿀 수 있지만, 보석은 골드로 되돌릴 수 없어요. 아래 보석 상품은 골드로는 살 수 없고 소환·드롭으로도 나오지 않아요.
         </div>
       </Win>
 
@@ -111,7 +120,7 @@ export function GemShop() {
                       <RarityText rarity={it.rarity}>{it.name}</RarityText>
                       <span className="tiny dim"> {it.desc.split(/\.(?:\s|$)/)[0]}</span>
                     </span>
-                    <GemAmount n={it.gemPrice!} className={s.player.gems >= it.gemPrice! ? '' : 'red-t'} />
+                    {it.unlock === 'petSlot' && slots >= PET_SLOT_MAX ? <span className="tiny green-t">모두 열림</span> : <GemAmount n={it.gemPrice!} className={s.player.gems >= it.gemPrice! ? '' : 'red-t'} />}
                   </button>
                 ))}
             </Fragment>
@@ -132,6 +141,23 @@ export function GemShop() {
             </div>
             <p className="small">{def.desc}</p>
             <div className="tiny blue-t">{gemUseHint(def)}</div>
+            {isSlot ? (
+              <div className="row wrap" style={{ gap: 6 }}>
+                <span className="small">
+                  열린 칸 <b>{slots}</b>/{PET_SLOT_MAX} · 지금 최대 <b className="green-t">{slots + 1}마리</b> 동시 출전
+                </span>
+                {slotLeft > 1 && (
+                  <>
+                    <Btn size="sm" variant="ghost" onClick={() => setQty(1)}>
+                      1칸
+                    </Btn>
+                    <Btn size="sm" variant="ghost" onClick={() => setQty(slotLeft)}>
+                      남은 {slotLeft}칸 모두
+                    </Btn>
+                  </>
+                )}
+              </div>
+            ) : (
             <div className="row wrap" style={{ gap: 6 }}>
               <span className="small muted">수량</span>
               <input className="input num" type="number" min={1} max={GEM_BUY_MAX} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(GEM_BUY_MAX, Math.floor(+e.target.value) || 1)))} style={{ width: 90 }} aria-label="구매 수량" />
@@ -144,14 +170,17 @@ export function GemShop() {
                 최대
               </Btn>
             </div>
+            )}
             <div className="row between">
-              <span className="muted small">가격{have ? <span className="tiny"> · 보유 {have.toLocaleString()}개</span> : null}</span>
+              <span className="muted small">
+                가격{isSlot ? <span className="tiny"> · {n}칸</span> : have ? <span className="tiny"> · 보유 {have.toLocaleString()}개</span> : null}
+              </span>
               <GemAmount n={cost} size={16} className={s.player.gems >= cost ? '' : 'red-t'} />
             </div>
-            <Btn variant="purple" size="lg" block disabled={s.player.gems < cost} onClick={() => act((d, c) => buyWithGems(d, c, def.id, n))}>
-              <PixelIcon icon="gem" tint="#e5dbff" size={16} /> 보석으로 구매
+            <Btn variant="purple" size="lg" block disabled={soldOut || s.player.gems < cost} onClick={() => act((d, c) => buyWithGems(d, c, def.id, n))}>
+              <PixelIcon icon="gem" tint="#e5dbff" size={16} /> {soldOut ? '모두 열었어요' : isSlot ? '보석으로 칸 열기' : '보석으로 구매'}
             </Btn>
-            {s.player.gems < cost && <div className="tiny red-t">보석이 {(cost - s.player.gems).toLocaleString()}개 부족해요 — 위에서 골드를 보석으로 바꿀 수 있어요.</div>}
+            {!soldOut && s.player.gems < cost && <div className="tiny red-t">보석이 {(cost - s.player.gems).toLocaleString()}개 부족해요 — 위에서 골드를 보석으로 바꿀 수 있어요.</div>}
             {have > 0 && (
               <Btn variant="ghost" size="sm" onClick={() => go(gemSection(def) === 'pet' ? 'pets' : 'inventory')}>
                 {gemSection(def) === 'pet' ? '펫 화면으로 →' : '가방으로 →'}

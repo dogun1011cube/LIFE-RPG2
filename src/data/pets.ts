@@ -2,6 +2,7 @@ import type { AtkType } from './characters';
 import type { Rarity, StatBlock } from '../game/types';
 import { RARITIES, TOP_RARITY } from '../game/types';
 import { RARITY_INFO } from './items';
+import { AWAKEN_POWER } from './gems';
 
 // ─────────────────────────────────────────────────────────────
 // PETS — six elemental spirits + two Secret-grade fusions.
@@ -223,9 +224,11 @@ export function petAction(kind: PetKind, rarity: PetRarity): PetAction {
 }
 
 /** Awakening skill of a pet at its grade. */
-export function petAwakenSkill(kind: PetKind, rarity: PetRarity): PetAwakenSkill {
+/** Awakening skill at this grade and awakening level (attack / heal / MP × AWAKEN_POWER). */
+export function petAwakenSkill(kind: PetKind, rarity: PetRarity, level = 1): PetAwakenSkill {
   const a = PETS[kind].awaken;
-  const m = PET_GRADE_MULT[rarity];
+  const lv = Math.max(1, Math.min(AWAKEN_POWER.length, Math.floor(level) || 1));
+  const m = PET_GRADE_MULT[rarity] * AWAKEN_POWER[lv - 1];
   return {
     ...a,
     attack: a.attack ? a.attack * m : undefined,
