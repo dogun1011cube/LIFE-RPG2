@@ -1,7 +1,7 @@
 import { getMonster } from '../data/monsters';
 import type { MSkill } from '../data/monsterSkills';
 import { monsterSkills } from '../data/monsterSkills';
-import type { AtkType, CSkill, CSkillFx } from '../data/characters';
+import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
 import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp } from '../data/characters';
 import type { BgId } from '../data/world';
 import type { PetKind, PetRarity } from '../data/pets';
@@ -30,7 +30,7 @@ export function monsterBase(level: number) {
     atk: (t.atkBase + t.atkPerLv * level) * g,
     def: (t.defBase + t.defPerLv * level) * g,
     exp: 6 + 2.2 * level,
-    gold: 4 + 1.8 * level,
+    gold: (12 + 6 * level) * (1 + level / 50),
   };
 }
 
@@ -187,6 +187,8 @@ export type BattleEvent =
   | { k: 'mDot'; kind: 'burn' | 'poison'; dmg: number; mHp: number }
   | { k: 'pHeal'; hp: number; mp: number; pHp: number; pMp: number }
   | { k: 'pBuff'; text: string }
+  /** A skill is cast (before its hits) — drives the cast / ultimate cut-in animation. */
+  | { k: 'pSkill'; id: string; name: string; key: SkillKey; fx: CSkillFx; ult: boolean }
   | { k: 'pDefend'; pMp: number }
   | { k: 'pMp'; pMp: number }
   | { k: 'mCharge'; text: string; charge?: boolean }
@@ -417,6 +419,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   p.mp -= skillMp(p.maxMp, skill, p.mpSave ?? 0);
   p.cooldowns[skill.id] = skill.cd;
   ev.push({ k: 'pMp', pMp: p.mp });
+  ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R' });
   ev.push({ k: 'text', text: `[${skill.key}] ${skill.name}!`, tone: 'info' });
   let total = 0;
   if (skill.power) {

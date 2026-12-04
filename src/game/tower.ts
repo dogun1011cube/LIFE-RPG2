@@ -4,7 +4,7 @@ import { ITEMS } from '../data/items';
 import type { BgId, QuizQ, SlotSymbol } from '../data/world';
 import { QUIZ, SLOT_SYMBOLS, SLOT_WEIGHTS } from '../data/world';
 import type { Ctx } from './core';
-import { addItem, GameError, gainExp, gainGold, sfx, toast } from './core';
+import { addItem, GameError, gainExp, gainGold, goldScale, sfx, toast } from './core';
 import { deriveStats, unlockStage } from './progression';
 import { pickBalanced } from './loot';
 import { hashStr, pick, seeded, weighted } from './rng';
@@ -81,7 +81,7 @@ export function floorInfo(f: number): FloorInfo {
   const level = monsterLevelForFloor(f);
   const rng = seeded(hashStr('floor' + f));
   const zone = zoneName(f);
-  const base: FloorReward = { exp: 10 + 6 * f, gold: 20 + 10 * f, items: [] };
+  const base: FloorReward = { exp: 10 + 6 * f, gold: Math.round((60 + 30 * f) * (1 + f / 50)), items: [] };
   const info: FloorInfo = {
     floor: f,
     type,
@@ -463,7 +463,7 @@ export function spinSlots(s: GameState, ctx: Ctx): SlotResult {
     items.push('p_small');
     text = '꽝… 위로의 물약을 받았다.';
   }
-  const g = gold ? gainGold(s, gold) : 0;
+  const g = gold ? gainGold(s, gold * 10 * goldScale(s)) : 0;
   for (const id of items) addItem(s, id, 1, ctx, false);
   sfx(ctx, gold >= 300 || count('seven') === 3 ? 'gachaLegend' : 'coin');
   return { reels, text, gold: g, items };

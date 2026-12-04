@@ -332,6 +332,8 @@ export interface GameState {
   charShards: Record<string, number>;
   /** Training ground auto-hunt: when the current hunt started (null = not hunting). */
   idle: { startedAt: number | null };
+  /** Daily attendance (출석 보상): one claim per RPG day, 7-day cycle. */
+  attendance: { lastDay: number; streak: number; total: number };
   stats: LifetimeStats;
   /** Item ids ever obtained (codex). */
   discovered: string[];
@@ -389,4 +391,5 @@ export type SfxName =
   | 'monsterAttack' | 'playerHurt' | 'defeatMonster' | 'victory' | 'defeat'
   | 'levelUp' | 'rankUp' | 'item' | 'coin' | 'study' | 'quest'
   | 'gachaCharge' | 'gachaReveal' | 'gachaRare' | 'gachaLegend'
-  | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest';
+  | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest'
+  | 'skill' | 'ultimate' | 'explode' | 'zap';

@@ -1,6 +1,6 @@
 import { getItem, RARITY_INFO } from '../data/items';
 import { getRank } from '../data/ranks';
-import { deriveStats, unlockStage } from './progression';
+import { deriveStats, levelFromExp, unlockStage } from './progression';
 import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
@@ -38,6 +38,19 @@ export function gainExp(s: GameState, amount: number, source: ExpSource) {
   else if (source === 'quest') s.stats.expFromQuests += amount;
   else s.stats.expFromOther += amount;
   return amount;
+}
+
+/**
+ * Level scaling for fixed gold rewards (chests, quests, the slot machine,
+ * attendance): rewards grow with the player so they stay worth collecting.
+ */
+export function goldScale(s: GameState) {
+  return 1 + levelFromExp(s.player.totalExp) / 20;
+}
+
+/** Gold for reaching level `L` (paid for every level gained). */
+export function levelUpGold(L: number) {
+  return 200 * L + 5 * L * L;
 }
 
 /** Adds gold. `applyBonus` applies the LUK/equipment gold bonus. Returns gold actually gained. */

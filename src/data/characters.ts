@@ -34,9 +34,9 @@ export const SKILL_KEYS: SkillKey[] = ['Q', 'W', 'E', 'R'];
 
 export type CSkillFx =
   | 'slash' | 'cleave' | 'insight' | 'gravity'
-  | 'orb' | 'chain' | 'nova'
-  | 'fire' | 'firepillar' | 'meteor'
-  | 'poison' | 'mist' | 'plague'
+  | 'orb' | 'formula' | 'chain' | 'nova'
+  | 'fire' | 'firepillar' | 'blaze' | 'meteor'
+  | 'poison' | 'venom' | 'mist' | 'plague'
   | 'holy' | 'holypillar' | 'judge'
   | 'heal' | 'buff';
 
@@ -118,7 +118,7 @@ export const CHARACTERS: CharacterDef[] = [
     mods: { hp: 1.0, def: 0.95, atk: 1, matk: 1.2, crit: 0 },
     skills: [
       { id: 'mg_q', key: 'Q', name: '마력탄', desc: '압축한 마력을 쏜다. (마법 ×1.5)', mpPct: 6, cd: 0, power: 1.5, fx: 'orb' },
-      { id: 'mg_w', key: 'W', name: '공식 폭발', desc: '외운 공식을 터뜨린다. (마법 ×2.0, 방어 추가 20% 무시)', mpPct: 10, cd: 2, power: 2.0, pierce: 0.2, fx: 'orb' },
+      { id: 'mg_w', key: 'W', name: '공식 폭발', desc: '외운 공식을 터뜨린다. (마법 ×2.0, 방어 추가 20% 무시)', mpPct: 10, cd: 2, power: 2.0, pierce: 0.2, fx: 'formula' },
       { id: 'mg_e', key: 'E', name: '연쇄 반응', desc: '연속으로 폭발한다. (마법 ×0.95 × 3회)', mpPct: 16, cd: 3, power: 0.95, hits: 3, fx: 'chain' },
       { id: 'mg_r', key: 'R', name: '유레카', desc: '깨달음의 빛이 폭발한다. (마법 ×3.7, 방어 추가 25% 무시)', mpPct: 28, cd: 5, power: 3.7, pierce: 0.25, fx: 'nova' },
     ],
@@ -137,7 +137,7 @@ export const CHARACTERS: CharacterDef[] = [
     skills: [
       { id: 'pf_q', key: 'Q', name: '화염구', desc: '불덩이를 던진다. (화염 ×1.3, 3턴 화상)', mpPct: 6, cd: 0, power: 1.3, burn: { coef: 0.34, turns: 3 }, fx: 'fire' },
       { id: 'pf_w', key: 'W', name: '불기둥', desc: '땅에서 불기둥이 솟는다. (화염 ×1.7, 4턴 강한 화상)', mpPct: 10, cd: 2, power: 1.7, burn: { coef: 0.48, turns: 4 }, fx: 'firepillar' },
-      { id: 'pf_e', key: 'E', name: '폭염 폭발', desc: '쌓인 화상을 한꺼번에 터뜨린다. (화염 ×1.0 + 남은 화상 피해 ×1.3 즉시 폭발)', mpPct: 16, cd: 3, power: 1.0, burst: 1.3, fx: 'nova' },
+      { id: 'pf_e', key: 'E', name: '폭염 폭발', desc: '쌓인 화상을 한꺼번에 터뜨린다. (화염 ×1.0 + 남은 화상 피해 ×1.3 즉시 폭발)', mpPct: 16, cd: 3, power: 1.0, burst: 1.3, fx: 'blaze' },
       { id: 'pf_r', key: 'R', name: '태양 낙하', desc: '작은 태양을 떨어뜨린다. (화염 ×3.3, 5턴 맹렬한 화상)', mpPct: 28, cd: 5, power: 3.3, burn: { coef: 0.66, turns: 5 }, fx: 'meteor' },
     ],
   },
@@ -154,7 +154,7 @@ export const CHARACTERS: CharacterDef[] = [
     mods: { hp: 1.0, def: 1.0, atk: 1, matk: 1.25, crit: 6 },
     skills: [
       { id: 'px_q', key: 'Q', name: '독침', desc: '독을 바른 침을 쏜다. (독 ×0.9, 4턴 중독)', mpPct: 6, cd: 0, power: 0.9, poison: { coef: 0.4, turns: 4 }, fx: 'poison' },
-      { id: 'px_w', key: 'W', name: '맹독 도포', desc: '강한 독을 퍼붓는다. (독 ×1.0, 4턴 맹독)', mpPct: 10, cd: 2, power: 1.0, poison: { coef: 0.6, turns: 4 }, fx: 'poison' },
+      { id: 'px_w', key: 'W', name: '맹독 도포', desc: '강한 독을 퍼붓는다. (독 ×1.0, 4턴 맹독)', mpPct: 10, cd: 2, power: 1.0, poison: { coef: 0.6, turns: 4 }, fx: 'venom' },
       { id: 'px_e', key: 'E', name: '부식 안개', desc: '갑옷을 녹이는 안개. (독 ×0.8, 3턴간 적 방어 −35%, 4턴 중독)', mpPct: 16, cd: 3, power: 0.8, defDown: { pct: 35, turns: 3 }, poison: { coef: 0.42, turns: 4 }, fx: 'mist' },
       { id: 'px_r', key: 'R', name: '팬데믹', desc: '독이 폭발적으로 번진다. (독 ×1.2 + 남은 독 피해 ×1.6 즉시 폭발 + 6턴 맹독)', mpPct: 28, cd: 5, power: 1.2, burst: 1.6, poison: { coef: 0.72, turns: 6 }, fx: 'plague' },
     ],

@@ -65,6 +65,10 @@ export const MONSTER_SKILLS: Record<string, MonsterSkillSet> = {
     { name: '급소 찌르기', desc: '방어의 틈을 노린다. (1.3배, 방어 40% 무시)', power: 1.3, pierce: 0.4, fx: 'melee' },
     { name: '도적의 연격', desc: '눈에 보이지 않는 연속 공격 후 골드를 훔친다. (0.6 × 4회)', power: 0.6, hits: 4, steal: true, charge: true, fx: 'melee' },
   ),
+  goblin_gold: S(
+    { name: '금화 던지기', desc: '자루에서 금화를 한 움큼 꺼내 던진다. (1.1배)', power: 1.1, fx: 'gold' },
+    { name: '돈벼락', desc: '금화 자루를 통째로 쏟아붓는다. (0.5 × 4회)', power: 0.5, hits: 4, charge: true, fx: 'gold' },
+  ),
   goblin_archer: S(
     { name: '독화살', desc: '독을 바른 화살. 3턴간 중독(5%).', power: 0.9, poison: { pct: 5, turns: 3 }, fx: 'melee' },
     { name: '화살비', desc: '하늘에서 화살이 쏟아진다. (0.55 × 5회)', power: 0.55, hits: 5, charge: true, fx: 'melee' },

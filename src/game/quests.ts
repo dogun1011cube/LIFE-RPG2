@@ -2,7 +2,7 @@ import { getItem } from '../data/items';
 import type { QuestDef, QuestMetric, QuestReward } from '../data/quests';
 import { QUESTS } from '../data/quests';
 import type { Ctx } from './core';
-import { addItem, GameError, gainExp, gainGold, gainStamina, sfx, toast } from './core';
+import { addItem, GameError, gainExp, gainGold, gainStamina, goldScale, sfx, toast } from './core';
 import { levelFromExp, bossCount } from './progression';
 import { todayRecords, todaySeconds, todaySubjects, totalSeconds } from './study';
 import type { GameState } from './types';
@@ -67,10 +67,17 @@ export function claimableCount(s: GameState) {
   return allQuestStatus(s).filter((q) => q.done && !q.claimed).length;
 }
 
-export function rewardText(r: QuestReward) {
+/** Quest gold is paid ×5 and grows with level (see goldScale). */
+export const QUEST_GOLD_MULT = 5;
+
+export function questGold(s: GameState, r: QuestReward) {
+  return r.gold ? Math.floor(r.gold * QUEST_GOLD_MULT * goldScale(s)) : 0;
+}
+
+export function rewardText(r: QuestReward, s?: GameState) {
   const parts: string[] = [];
   if (r.exp) parts.push(`EXP ${r.exp}`);
-  if (r.gold) parts.push(`${r.gold} G`);
+  if (r.gold) parts.push(`${(s ? questGold(s, r) : r.gold * QUEST_GOLD_MULT).toLocaleString()} G`);
   if (r.stamina) parts.push(`기력 ${r.stamina}`);
   for (const [id, q] of r.items || []) parts.push(`${getItem(id).name}${q > 1 ? ' ×' + q : ''}`);
   return parts.join(' · ');
@@ -78,7 +85,7 @@ export function rewardText(r: QuestReward) {
 
 function grant(s: GameState, ctx: Ctx, r: QuestReward) {
   if (r.exp) gainExp(s, r.exp, 'quest');
-  if (r.gold) gainGold(s, r.gold);
+  if (r.gold) gainGold(s, questGold(s, r));
   if (r.stamina) gainStamina(s, r.stamina, false);
   for (const [id, q] of r.items || []) addItem(s, id, q, ctx, false);
 }
@@ -93,7 +100,7 @@ export function claimQuest(s: GameState, ctx: Ctx, id: string, silent = false) {
   else s.quests.achievementsClaimed.push(id);
   grant(s, ctx, def.reward);
   if (!silent) {
-    toast(ctx, 'quest', 'REWARD CLAIMED', `${def.title} — ${rewardText(def.reward)}`);
+    toast(ctx, 'quest', 'REWARD CLAIMED', `${def.title} — ${rewardText(def.reward, s)}`);
     sfx(ctx, 'coin');
   }
 }

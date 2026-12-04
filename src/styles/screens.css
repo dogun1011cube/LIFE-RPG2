@@ -3363,3 +3363,54 @@ body.reduce-motion .gcard.open .gstar {
 body.reduce-motion .autohunt-stage * {
   animation: none !important;
 }
+
+/* ═════════════ ATTENDANCE ═════════════ */
+.attend-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.attend-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 3px;
+  background: #0a0e26;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.attend-cell.big {
+  background: radial-gradient(circle at 50% 30%, rgba(255, 212, 59, 0.22), transparent 70%), #0a0e26;
+  box-shadow: inset 0 0 0 1px #8a6d1d;
+}
+.attend-cell.done {
+  opacity: 0.55;
+}
+.attend-cell.next {
+  box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px rgba(255, 207, 74, 0.55);
+  animation: pulseGlow 1.4s infinite;
+  --glow: rgba(255, 207, 74, 0.8);
+}
+.attend-day {
+  font-size: 10px;
+  color: var(--muted, #8d94c4);
+}
+.attend-g {
+  font-size: 10px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.attend-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  color: #69db7c;
+  text-shadow: 1px 1px 0 #000;
+}
+body.reduce-motion .attend-cell.next {
+  animation: none;
+}

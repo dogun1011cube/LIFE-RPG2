@@ -23,6 +23,11 @@ interface Particle {
   color: string;
   size: number;
   grav: number;
+  /** Additive glow with a soft halo. */
+  glow?: boolean;
+  shape?: 'sq' | 'plus' | 'spark' | 'ring';
+  /** Velocity damping per second (0 = none). */
+  drag?: number;
 }
 
 interface FloatText {
@@ -45,7 +50,33 @@ interface Fx {
   x2?: number;
   y2?: number;
   color?: string;
+  color2?: string;
   crit?: boolean;
+  /** Radius / start-end radius, angles, width, vertical squash, variant seed. */
+  r?: number;
+  r2?: number;
+  a?: number;
+  a2?: number;
+  w?: number;
+  squash?: number;
+  seed?: number;
+  layer?: 'back';
+}
+
+interface SkillCtx {
+  fx: string;
+  ult: boolean;
+  color: string;
+  /** pAttack events already played for this cast. */
+  n: number;
+}
+
+interface CutIn {
+  t0: number;
+  dur: number;
+  name: string;
+  key: string;
+  color: string;
 }
 
 interface SceneMonster {
@@ -70,8 +101,19 @@ interface SceneMonster {
 }
 
 export const FX_COLOR: Record<string, string> = {
-  orb: '#74c0fc', chain: '#69db7c', nova: '#ffe066', fire: '#ff922b', firepillar: '#ff922b', meteor: '#ff6b35',
-  poison: '#94d82d', mist: '#82c91e', plague: '#b2f542', holy: '#ffe066', holypillar: '#fff3bf', judge: '#ffd43b',
+  slash: '#a5d8ff', gravity: '#b197fc', cleave: '#ff8787', insight: '#ffe066',
+  orb: '#74c0fc', formula: '#9775fa', chain: '#66f0ff', nova: '#ffe066',
+  fire: '#ff922b', firepillar: '#ff922b', blaze: '#ff5a1f', meteor: '#ff6b35',
+  poison: '#94d82d', venom: '#82c91e', mist: '#a9e34b', plague: '#b2f542',
+  holy: '#ffe066', holypillar: '#fff3bf', heal: '#8ce99a', judge: '#ffd43b',
+};
+/** Second colour of each skill (rings, sparks, cut-in banner). */
+export const FX_COLOR2: Record<string, string> = {
+  slash: '#ffffff', gravity: '#5f3dc4', cleave: '#ffe3e3', insight: '#ffffff',
+  orb: '#d0ebff', formula: '#4dabf7', chain: '#ffffff', nova: '#ffffff',
+  fire: '#ffe066', firepillar: '#ffe066', blaze: '#ffd43b', meteor: '#ffe066',
+  poison: '#d8f5a2', venom: '#9c36b5', mist: '#e9fac8', plague: '#9c36b5',
+  holy: '#ffffff', holypillar: '#ffe066', heal: '#ffffff', judge: '#ffffff',
 };
 export const MELEE_FX: string[] = ['slash', 'cleave', 'insight', 'gravity', 'melee'];
 
@@ -90,7 +132,15 @@ export class BattleScene {
   petKind: PetKind | null = null;
   petSecret = false;
   pet = { offX: 0, offY: 0 };
-  hero = { x: 72, y: GROUND_Y + 8, offX: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false };
+  hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
+  /** The skill being cast (between its pSkill event and the monster's turn). */
+  skill: SkillCtx | null = null;
+  /** Darkens the background behind the fighters while a skill plays. */
+  dimAlpha = 0;
+  private dimTarget = 0;
+  cutin: CutIn | null = null;
+  /** Called at the moment a skill hit lands (sound + HP bar in the UI). */
+  onImpact: ((big: boolean) => void) | null = null;
   monster: SceneMonster | null = null;
   particles: Particle[] = [];
   texts: FloatText[] = [];
@@ -189,7 +239,7 @@ export class BattleScene {
   }
 
   // ── particles & texts ──
-  burst(x: number, y: number, color: string | string[], n: number, speed = 60, grav = 80, size = 2, life = 0.7) {
+  burst(x: number, y: number, color: string | string[], n: number, speed = 60, grav = 80, size = 2, life = 0.7, glow = false, shape: Particle['shape'] = 'sq', drag = 0) {
     if (this.reduceMotion) n = Math.ceil(n / 3);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -204,8 +254,36 @@ export class BattleScene {
         color: Array.isArray(color) ? color[i % color.length] : color,
         size,
         grav,
+        glow,
+        shape,
+        drag,
       });
     }
+  }
+
+  /** Glowing sparks flying out in all directions (streaks). */
+  sparks(x: number, y: number, colors: string[], n: number, speed = 140, life = 0.45) {
+    this.burst(x, y, colors, n, speed, 60, 1, life, true, 'spark', 2.5);
+  }
+
+  /** Particles pulled in toward (x, y) from a ring around it. */
+  converge(x: number, y: number, colors: string[], n: number, radius = 50, ms = 350) {
+    if (this.reduceMotion) n = Math.ceil(n / 3);
+    const t = ms / 1000 / this.speed;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = radius * (0.6 + Math.random() * 0.5);
+      this.particles.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.8, vx: (-Math.cos(a) * r) / t, vy: (-Math.sin(a) * r * 0.8) / t, life: t, max: t, color: colors[i % colors.length], size: 2, grav: 0, glow: true });
+    }
+  }
+
+  dimTo(alpha: number) {
+    this.dimTarget = alpha;
+  }
+
+  endSkill() {
+    this.skill = null;
+    this.dimTo(0);
   }
 
   text(text: string, x: number, y: number, color: string, size = 12, label?: string, dur = 950) {
@@ -282,8 +360,19 @@ export class BattleScene {
   // ── main entry ──
   async play(ev: BattleEvent): Promise<void> {
     const m = this.monster;
+    if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill') this.endSkill();
     switch (ev.k) {
+      case 'pSkill': {
+        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult);
+        break;
+      }
       case 'pAttack': {
+        if (this.skill) {
+          const sk = this.skill;
+          await this.skillHit(ev, sk);
+          sk.n++;
+          break;
+        }
         const c = this.monsterCenter();
         const melee = MELEE_FX.includes(ev.fx);
         const dies = ev.mHp <= 0;
@@ -356,6 +445,9 @@ export class BattleScene {
       case 'pHeal': {
         const h = this.heroCenter();
         this.addFx({ kind: 'heal', dur: 700, x: h.x, y: h.y });
+        this.addFx({ kind: 'glow', dur: 600, x: h.x, y: h.y, r: 30, color: '#69db7c' });
+        for (let i = 0; i < (this.reduceMotion ? 4 : 12); i++)
+          this.particles.push({ x: h.x + (Math.random() - 0.5) * 34, y: h.y + 18 - Math.random() * 10, vx: 0, vy: -26 - Math.random() * 30, life: 0.9, max: 0.9, color: i % 3 ? '#8ce99a' : '#ffffff', size: 2, grav: 0, glow: true, shape: 'plus' });
         if (ev.hp > 0) this.text('+' + ev.hp, h.x, h.y - 28, '#69db7c', 13);
         if (ev.mp > 0) this.text('+' + ev.mp + ' MP', h.x + 4, h.y - 16, '#74c0fc', 10);
         await this.wait(560);
@@ -506,6 +598,362 @@ export class BattleScene {
     }
   }
 
+  // ── skills ─────────────────────────────────────────────────
+  /** Cast animation: a name pop-up (or a full cut-in for R ultimates), dimmed background, glowing hero. */
+  async castSkill(fx: string, name: string, key: string, ult: boolean) {
+    const col = FX_COLOR[fx] || '#74c0fc';
+    const col2 = FX_COLOR2[fx] || '#ffffff';
+    this.skill = { fx, ult, color: col, n: 0 };
+    const h = this.heroCenter();
+    const melee = MELEE_FX.includes(fx);
+    this.hero.castUntil = this.now() + (ult ? 1500 : 700) / this.speed;
+    this.hero.castColor = col;
+    if (ult) {
+      this.dimTo(0.62);
+      this.cutin = { t0: this.now(), dur: 1050 / this.speed, name, key, color: col };
+      this.converge(h.x, h.y, [col, col2, '#ffffff'], 36, 56, 600);
+      this.addFx({ kind: 'circle', dur: 1300, x: h.x, y: this.hero.y - 1, r: 30, squash: 0.32, color: col, color2: col2, layer: 'back' });
+      this.shake(900, 1.5);
+      await this.wait(1000);
+      this.burst(h.x, h.y, [col, col2, '#ffffff'], 26, 120, 0, 2, 0.6, true, 'sq', 2);
+    } else {
+      this.dimTo(0.3);
+      this.text(name, h.x + 8, h.y - 44, col, 10, `[${key}]`, 900);
+      if (!melee || fx === 'gravity') this.addFx({ kind: 'circle', dur: 750, x: h.x, y: this.hero.y - 1, r: 22, squash: 0.32, color: col, color2: col2, layer: 'back' });
+      for (let i = 0; i < (this.reduceMotion ? 4 : 14); i++)
+        this.particles.push({ x: h.x + (Math.random() - 0.5) * 30, y: this.hero.y - Math.random() * 6, vx: 0, vy: -40 - Math.random() * 50, life: 0.6, max: 0.6, color: i % 2 ? col : col2, size: 1, grav: 0, glow: true });
+      if (fx === 'heal') {
+        this.addFx({ kind: 'beam', dur: 900, x: h.x, y: this.hero.y, w: 26, color: '#b2f2bb', color2: '#ffffff' });
+        await this.wait(380);
+      } else await this.wait(240);
+    }
+  }
+
+  /** Damage text / monster reaction shared by every skill hit. */
+  private async impact(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx, opts: { big?: boolean; hold?: number } = {}) {
+    const c = this.monsterCenter();
+    const m = this.monster;
+    const cb = this.onImpact;
+    this.onImpact = null;
+    cb?.(!!(opts.big || sk.ult));
+    if (ev.miss) {
+      this.text('MISS', c.x, c.y - c.h / 2, '#adb5bd', 11);
+      this.monsterDodge();
+      await this.wait(220);
+      return;
+    }
+    this.monsterHit(ev.crit, ev.mHp <= 0);
+    if (opts.big || sk.ult) {
+      this.shake(380, ev.crit ? 7 : 5);
+      this.sparks(c.x, c.y, [sk.color, '#ffffff', FX_COLOR2[sk.fx] || '#ffffff'], 26, 170);
+    }
+    const label = ev.crit ? 'CRITICAL!' : ev.aff === 'weak' ? 'WEAK!' : ev.aff === 'resist' ? 'RESIST' : ev.aff === 'immune' ? 'IMMUNE' : sk.ult ? 'ULTIMATE' : undefined;
+    const color = ev.crit ? '#ffe066' : ev.aff === 'weak' ? '#ffa94d' : ev.aff === 'resist' || ev.aff === 'immune' ? '#adb5bd' : sk.ult ? sk.color : '#ffffff';
+    const size = sk.ult ? (ev.crit ? 22 : 19) : ev.crit ? 18 : 14;
+    this.text(String(ev.dmg), c.x + (ev.hitIndex - 1) * 10, c.y - c.h / 2 + 4, color, size, label, sk.ult ? 1300 : 1000);
+    await this.wait(opts.hold ?? (m?.slime ? 360 : 240));
+  }
+
+  /** Hero afterimages between two x offsets. */
+  private ghosts(fromX: number, toX: number, n: number, color: string) {
+    for (let i = 0; i < n; i++) {
+      const k = (i + 1) / (n + 1);
+      this.fx.push({ kind: 'ghost', t0: this.now() + i * 18, dur: 320, x: this.hero.x + fromX + (toX - fromX) * k, y: this.hero.y, color });
+    }
+  }
+
+  private async skillHit(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx) {
+    const c = this.monsterCenter();
+    const h = this.heroCenter();
+    const col = sk.color;
+    const col2 = FX_COLOR2[sk.fx] || '#ffffff';
+    const first = sk.n === 0;
+    const back = { layer: 'back' as const };
+    switch (sk.fx) {
+      // ── Swordsman ──
+      case 'slash': {
+        if (first) {
+          this.ghosts(0, 48, 3, col);
+          await this.heroDash(48);
+        }
+        this.addFx({ kind: 'arc', dur: 300, x: c.x, y: c.y, r: 30, a: -2.6, a2: 0.7, w: 7, color: col, color2: col2 });
+        this.addFx({ kind: 'glow', dur: 260, x: c.x, y: c.y, r: 34, color: col });
+        await this.wait(110);
+        this.sparks(c.x, c.y, [col, '#ffffff'], 16);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'gravity': {
+        if (first) {
+          this.ghosts(0, 40, 2, col);
+          await this.heroDash(40);
+          await this.tween(170, (k) => (this.hero.offY = -Math.sin(k * Math.PI * 0.5) * 34));
+        }
+        this.addFx({ kind: 'arc', dur: 280, x: c.x, y: c.y - 6, r: 34, a: -1.9, a2: 1.4, w: 8, color: col, color2: '#ffffff' });
+        await this.tween(90, (k) => (this.hero.offY = -34 * (1 - k)));
+        this.hero.offY = 0;
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 2;
+        this.addFx({ kind: 'crack', dur: 900, x: c.x, y: gy, r: 46, color: col, seed: Math.random() * 1000, ...back });
+        this.addFx({ kind: 'shock', dur: 500, x: c.x, y: gy, r: 6, r2: 70, w: 4, squash: 0.3, color: col, color2: col2, ...back });
+        this.burst(c.x, gy - 4, ['#ced4da', '#868e96', col], 22, 120, 260, 2, 0.8);
+        this.screenFlash('rgba(151,117,250,0.35)', 160);
+        await this.impact(ev, sk, { big: true });
+        break;
+      }
+      case 'cleave': {
+        if (first) {
+          this.ghosts(0, 48, 3, col);
+          await this.heroDash(48);
+        }
+        const dirs = [
+          { a: -2.6, a2: 0.6 },
+          { a: 2.5, a2: -0.7 },
+          { a: -3.1, a2: 0.1 },
+        ][sk.n % 3];
+        this.hero.offX += sk.n % 2 ? -6 : 6;
+        this.addFx({ kind: 'arc', dur: 240, x: c.x, y: c.y, r: 28 + sk.n * 3, a: dirs.a, a2: dirs.a2, w: 6, color: sk.n === 2 ? '#ffd43b' : col, color2: col2 });
+        if (sk.n === 2) this.addFx({ kind: 'arc', dur: 260, x: c.x, y: c.y, r: 22, a: dirs.a2 + Math.PI, a2: dirs.a + Math.PI, w: 4, color: col, color2: '#ffffff' });
+        await this.wait(80);
+        this.sparks(c.x, c.y, [col, '#ffffff', '#ffd43b'], 12);
+        await this.impact(ev, sk, { hold: 150 });
+        break;
+      }
+      case 'insight': {
+        // 일섬: vanish, a single line across the screen, then everything is cut
+        const behind = (this.monster?.x ?? 228) + 46 - this.hero.x;
+        this.ghosts(0, behind, 7, col);
+        await this.tween(70, (k) => (this.hero.alpha = 1 - k));
+        this.hero.offX = behind;
+        this.addFx({ kind: 'line', dur: 820, x: c.x, y: c.y, color: col, color2: '#ffffff' });
+        await this.tween(70, (k) => (this.hero.alpha = k));
+        await this.wait(420);
+        this.screenFlash('rgba(255,255,255,0.6)', 220);
+        this.addFx({ kind: 'glow', dur: 500, x: c.x, y: c.y, r: 70, color: col });
+        this.addFx({ kind: 'shock', dur: 600, x: c.x, y: c.y, r: 8, r2: 110, w: 3, color: '#ffffff', color2: col });
+        this.addFx({ kind: 'shock', dur: 700, x: c.x, y: c.y, r: 4, r2: 70, w: 5, color: col, color2: '#ffffff' });
+        await this.impact(ev, sk, { big: true, hold: 420 });
+        await this.tween(80, (k) => (this.hero.alpha = 1 - k));
+        this.hero.offX = 0;
+        await this.tween(120, (k) => (this.hero.alpha = k));
+        break;
+      }
+      // ── Mage ──
+      case 'orb': {
+        this.addFx({ kind: 'proj', dur: 300, x: h.x + 10, y: h.y, x2: c.x, y2: c.y, r: 5, color: col, color2: col2, seed: 1 });
+        await this.wait(290);
+        this.addFx({ kind: 'glow', dur: 380, x: c.x, y: c.y, r: 36, color: col });
+        this.addFx({ kind: 'shock', dur: 420, x: c.x, y: c.y, r: 4, r2: 44, w: 3, color: col, color2: '#ffffff' });
+        this.burst(c.x, c.y, [col, '#ffffff'], 20, 110, 0, 2, 0.5, true, 'sq', 3);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'formula': {
+        this.addFx({ kind: 'circle', dur: 900, x: c.x, y: c.y, r: 30, squash: 1, color: col, color2: col2 });
+        this.converge(c.x, c.y, [col, col2, '#ffffff'], 26, 54, 420);
+        await this.wait(440);
+        this.addFx({ kind: 'glow', dur: 450, x: c.x, y: c.y, r: 56, color: '#d0bfff' });
+        this.addFx({ kind: 'shock', dur: 480, x: c.x, y: c.y, r: 6, r2: 74, w: 4, color: col, color2: col2 });
+        this.screenFlash('rgba(208,191,255,0.45)', 180);
+        this.burst(c.x, c.y, [col, col2, '#ffffff'], 30, 150, 0, 2, 0.6, true, 'sq', 3);
+        await this.impact(ev, sk, { big: true });
+        break;
+      }
+      case 'chain': {
+        const ox = (Math.random() - 0.5) * c.w * 0.6;
+        const oy = (Math.random() - 0.5) * c.h * 0.6;
+        const from = first ? { x: h.x + 10, y: h.y - 4 } : { x: c.x + (Math.random() - 0.5) * 60, y: c.y - 60 };
+        this.addFx({ kind: 'bolt', dur: 240, x: from.x, y: from.y, x2: c.x + ox, y2: c.y + oy, color: col, color2: '#ffffff' });
+        await this.wait(70);
+        this.screenFlash('rgba(160,240,255,0.3)', 90);
+        this.addFx({ kind: 'glow', dur: 300, x: c.x + ox, y: c.y + oy, r: 30, color: col });
+        this.addFx({ kind: 'shock', dur: 320, x: c.x + ox, y: c.y + oy, r: 3, r2: 34, w: 2, color: '#ffffff', color2: col });
+        this.sparks(c.x + ox, c.y + oy, [col, '#ffffff'], 14, 150);
+        await this.impact(ev, sk, { hold: 170 });
+        break;
+      }
+      case 'nova': {
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 1;
+        this.addFx({ kind: 'circle', dur: 1300, x: c.x, y: gy, r: 54, squash: 0.32, color: col, color2: '#ffffff', ...back });
+        this.addFx({ kind: 'rays', dur: 1100, x: c.x, y: c.y, r: 120, color: col, seed: Math.random() * 10 });
+        this.converge(c.x, c.y, [col, '#ffffff', '#fff3bf'], 40, 80, 520);
+        await this.wait(560);
+        this.screenFlash('rgba(255,252,230,0.7)', 320);
+        this.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: 110, color: '#fff3bf' });
+        for (let i = 0; i < 3; i++) this.fx.push({ kind: 'shock', t0: this.now() + i * 110, dur: 650, x: c.x, y: c.y, r: 6, r2: 120 + i * 20, w: 5 - i, color: i === 1 ? '#ffffff' : col, color2: '#ffffff' });
+        this.burst(c.x, c.y, [col, '#ffffff', '#fff3bf'], 50, 200, 0, 2, 0.9, true, 'sq', 2);
+        await this.impact(ev, sk, { big: true, hold: 480 });
+        break;
+      }
+      // ── Pyromancer ──
+      case 'fire': {
+        this.addFx({ kind: 'proj', dur: 330, x: h.x + 10, y: h.y, x2: c.x, y2: c.y, r: 6, color: col, color2: col2, seed: 2 });
+        await this.wait(320);
+        this.addFx({ kind: 'glow', dur: 420, x: c.x, y: c.y, r: 42, color: '#ff922b' });
+        this.addFx({ kind: 'shock', dur: 420, x: c.x, y: c.y, r: 4, r2: 46, w: 4, color: '#ff922b', color2: '#ffe066' });
+        this.burst(c.x, c.y, ['#ff922b', '#ffe066', '#e03131', '#ffffff'], 26, 110, -60, 2, 0.8, true);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'firepillar': {
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 1;
+        this.addFx({ kind: 'circle', dur: 900, x: c.x, y: gy, r: 26, squash: 0.32, color: '#ff4500', color2: '#ffe066', ...back });
+        await this.wait(260);
+        this.addFx({ kind: 'flame', dur: 800, x: c.x, y: gy, w: 30, color: '#ff6b35', color2: '#ffe066' });
+        this.screenFlash('rgba(255,140,60,0.35)', 200);
+        await this.wait(200);
+        this.addFx({ kind: 'shock', dur: 500, x: c.x, y: gy, r: 6, r2: 60, w: 4, squash: 0.3, color: '#ff922b', color2: '#ffe066', ...back });
+        await this.impact(ev, sk, { big: true });
+        break;
+      }
+      case 'blaze': {
+        if (first) {
+          this.converge(c.x, c.y, ['#ff922b', '#ffe066', '#e03131'], 40, 64, 380);
+          this.addFx({ kind: 'circle', dur: 700, x: c.x, y: c.y, r: 34, squash: 1, color: '#ff4500', color2: '#ffd43b' });
+          await this.wait(400);
+          this.addFx({ kind: 'glow', dur: 450, x: c.x, y: c.y, r: 60, color: '#ff922b' });
+          this.addFx({ kind: 'shock', dur: 500, x: c.x, y: c.y, r: 6, r2: 70, w: 5, color: '#ff4500', color2: '#ffe066' });
+          this.burst(c.x, c.y, ['#ff922b', '#ffe066', '#e03131'], 34, 150, -40, 2, 0.8, true);
+          await this.impact(ev, sk, { big: true });
+        } else {
+          // detonating every burn on the monster: a chain of explosions
+          for (let i = 0; i < 4; i++) {
+            const ex = c.x + (Math.random() - 0.5) * c.w * 0.9;
+            const ey = c.y + (Math.random() - 0.5) * c.h * 0.8;
+            this.addFx({ kind: 'glow', dur: 380, x: ex, y: ey, r: 34, color: '#ff922b' });
+            this.addFx({ kind: 'shock', dur: 380, x: ex, y: ey, r: 3, r2: 38, w: 3, color: '#ffe066', color2: '#ff4500' });
+            this.burst(ex, ey, ['#ff922b', '#ffe066', '#e03131'], 14, 120, -40, 2, 0.6, true);
+            this.shake(120, 3);
+            await this.wait(90);
+          }
+          this.screenFlash('rgba(255,120,40,0.55)', 240);
+          await this.impact(ev, sk, { big: true });
+        }
+        break;
+      }
+      case 'meteor': {
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 1;
+        this.addFx({ kind: 'circle', dur: 1100, x: c.x, y: gy, r: 40, squash: 0.32, color: '#ff4500', color2: '#ffe066', ...back });
+        this.addFx({ kind: 'meteor', dur: 650, x: c.x + 150, y: -50, x2: c.x, y2: c.y, r: 15, color: '#ff6b35', color2: '#fff3bf' });
+        await this.wait(640);
+        this.screenFlash('rgba(255,200,120,0.7)', 380);
+        this.addFx({ kind: 'glow', dur: 900, x: c.x, y: c.y, r: 130, color: '#ff922b' });
+        this.addFx({ kind: 'flame', dur: 900, x: c.x, y: gy, w: 54, color: '#ff4500', color2: '#ffe066' });
+        for (let i = 0; i < 3; i++) this.fx.push({ kind: 'shock', t0: this.now() + i * 120, dur: 700, x: c.x, y: gy, r: 8, r2: 150 + i * 20, w: 6 - i * 1.5, squash: 0.35, color: i ? '#ffe066' : '#ff4500', color2: '#ffffff', layer: 'back' });
+        this.addFx({ kind: 'embers', dur: 1400, x: VW / 2, y: -10 });
+        this.burst(c.x, c.y, ['#ff922b', '#ffe066', '#e03131', '#ffffff'], 60, 230, 120, 3, 1.0, true);
+        await this.impact(ev, sk, { big: true, hold: 520 });
+        break;
+      }
+      // ── Toxicologist ──
+      case 'poison': {
+        this.addFx({ kind: 'proj', dur: 200, x: h.x + 10, y: h.y, x2: c.x, y2: c.y, r: 2, color: col, color2: col2, seed: 3 });
+        await this.wait(190);
+        this.addFx({ kind: 'glow', dur: 320, x: c.x, y: c.y, r: 26, color: col });
+        this.burst(c.x, c.y, ['#94d82d', '#d8f5a2', '#5c940d'], 16, 90, 160, 2, 0.7);
+        this.bubbles(c.x, c.y, 8);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'venom': {
+        this.addFx({ kind: 'proj', dur: 300, x: c.x + 6, y: -16, x2: c.x, y2: c.y - 6, r: 7, color: '#82c91e', color2: '#9c36b5', seed: 4 });
+        await this.wait(290);
+        this.addFx({ kind: 'splat', dur: 900, x: c.x, y: c.y, r: 30, color: '#82c91e', color2: '#9c36b5', seed: Math.random() * 100 });
+        this.burst(c.x, c.y, ['#82c91e', '#a9e34b', '#9c36b5', '#5c940d'], 30, 140, 260, 2, 0.9);
+        this.bubbles(c.x, c.y, 14);
+        this.screenFlash('rgba(130,201,30,0.3)', 160);
+        await this.impact(ev, sk, { big: true });
+        break;
+      }
+      case 'mist': {
+        this.addFx({ kind: 'cloud', dur: 1300, x: c.x, y: c.y + 6, r: 40, color: '#a9e34b', color2: '#5c940d', seed: Math.random() * 100 });
+        this.bubbles(c.x, c.y, 16);
+        await this.wait(380);
+        this.sparks(c.x, c.y, ['#e9fac8', '#a9e34b'], 12, 80);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'plague': {
+        if (first) {
+          this.addFx({ kind: 'skull', dur: 1100, x: c.x, y: c.y - c.h / 2 - 22, color: '#b2f542', color2: '#9c36b5' });
+          this.addFx({ kind: 'cloud', dur: 1500, x: c.x, y: c.y + 8, r: 60, color: '#b2f542', color2: '#9c36b5', seed: Math.random() * 100 });
+          await this.wait(560);
+          this.screenFlash('rgba(150,230,40,0.5)', 300);
+          for (let i = 0; i < 3; i++) this.fx.push({ kind: 'shock', t0: this.now() + i * 120, dur: 650, x: c.x, y: c.y, r: 6, r2: 110 + i * 15, w: 4, color: i % 2 ? '#9c36b5' : '#b2f542', color2: '#ffffff' });
+          this.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: 90, color: '#b2f542' });
+          this.bubbles(c.x, c.y, 30);
+          this.burst(c.x, c.y, ['#b2f542', '#9c36b5', '#d8f5a2'], 40, 180, 60, 2, 0.9, true);
+          await this.impact(ev, sk, { big: true, hold: 420 });
+        } else {
+          for (let i = 0; i < 5; i++) {
+            const ex = c.x + (Math.random() - 0.5) * c.w;
+            const ey = c.y + (Math.random() - 0.5) * c.h * 0.9;
+            this.addFx({ kind: 'glow', dur: 380, x: ex, y: ey, r: 30, color: i % 2 ? '#9c36b5' : '#b2f542' });
+            this.addFx({ kind: 'shock', dur: 380, x: ex, y: ey, r: 3, r2: 34, w: 3, color: '#b2f542', color2: '#9c36b5' });
+            this.bubbles(ex, ey, 6);
+            await this.wait(80);
+          }
+          await this.impact(ev, sk, { big: true });
+        }
+        break;
+      }
+      // ── Cleric ──
+      case 'holy': {
+        this.addFx({ kind: 'proj', dur: 260, x: h.x + 10, y: h.y, x2: c.x, y2: c.y, r: 4, color: col, color2: '#ffffff', seed: 5 });
+        await this.wait(250);
+        this.addFx({ kind: 'cross', dur: 450, x: c.x, y: c.y, r: 34, color: col });
+        this.addFx({ kind: 'glow', dur: 380, x: c.x, y: c.y, r: 36, color: '#fff3bf' });
+        this.burst(c.x, c.y, ['#ffe066', '#ffffff'], 18, 100, 0, 2, 0.6, true, 'plus', 3);
+        await this.impact(ev, sk);
+        break;
+      }
+      case 'holypillar': {
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 1;
+        this.addFx({ kind: 'circle', dur: 1000, x: c.x, y: gy, r: 30, squash: 0.32, color: '#ffd43b', color2: '#ffffff', ...back });
+        await this.wait(200);
+        this.addFx({ kind: 'beam', dur: 750, x: c.x, y: gy, w: 30, color: '#fff3bf', color2: '#ffffff' });
+        this.screenFlash('rgba(255,250,220,0.55)', 220);
+        await this.wait(180);
+        this.addFx({ kind: 'shock', dur: 520, x: c.x, y: gy, r: 6, r2: 64, w: 3, squash: 0.3, color: '#ffe066', color2: '#ffffff', ...back });
+        this.burst(c.x, c.y, ['#ffe066', '#ffffff'], 24, 90, -30, 2, 0.8, true, 'plus', 2);
+        await this.impact(ev, sk, { big: true });
+        break;
+      }
+      case 'judge': {
+        const gy = (this.monster?.y ?? GROUND_Y + 10) - 1;
+        this.addFx({ kind: 'rays', dur: 1300, x: c.x, y: -20, r: 200, color: '#fff3bf', seed: Math.random() * 10 });
+        this.addFx({ kind: 'circle', dur: 1300, x: c.x, y: gy, r: 46, squash: 0.32, color: '#ffd43b', color2: '#ffffff', ...back });
+        this.addFx({ kind: 'sword', dur: 560, x: c.x, y: -80, y2: c.y + 6, color: '#ffd43b', color2: '#ffffff' });
+        await this.wait(540);
+        this.screenFlash('rgba(255,255,240,0.7)', 380);
+        this.addFx({ kind: 'cross', dur: 800, x: c.x, y: c.y, r: 90, color: '#ffe066' });
+        this.addFx({ kind: 'glow', dur: 800, x: c.x, y: c.y, r: 120, color: '#fff3bf' });
+        for (let i = 0; i < 3; i++) this.fx.push({ kind: 'shock', t0: this.now() + i * 110, dur: 650, x: c.x, y: gy, r: 6, r2: 140 + i * 18, w: 5 - i, squash: 0.35, color: '#ffe066', color2: '#ffffff', layer: 'back' });
+        this.burst(c.x, c.y, ['#ffe066', '#ffffff', '#fff3bf'], 50, 200, 30, 2, 1.0, true, 'plus', 2);
+        await this.impact(ev, sk, { big: true, hold: 500 });
+        break;
+      }
+      default: {
+        this.addFx({ kind: 'glow', dur: 300, x: c.x, y: c.y, r: 30, color: col });
+        await this.impact(ev, sk);
+      }
+    }
+    if (this.hero.offX !== 0 && sk.fx !== 'insight') {
+      // multi-hit melee skills come back after the last hit (next event is not a hit) — return now if this was the last
+      const last = ev.mHp <= 0 || sk.fx !== 'cleave' || ev.hitIndex >= 2;
+      if (last) {
+        this.ghosts(this.hero.offX, 0, 2, col);
+        await this.heroBack();
+      }
+    }
+  }
+
+  /** Rising poison bubbles. */
+  bubbles(x: number, y: number, n: number) {
+    if (this.reduceMotion) n = Math.ceil(n / 3);
+    for (let i = 0; i < n; i++)
+      this.particles.push({ x: x + (Math.random() - 0.5) * 40, y: y + (Math.random() - 0.3) * 30, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 26, life: 0.8 + Math.random() * 0.6, max: 1.2, color: i % 3 ? '#a9e34b' : '#cc5de8', size: 2 + Math.round(Math.random() * 2), grav: 0, shape: 'ring' });
+  }
+
   monsterDodge() {
     const m = this.monster;
     if (!m) return;
@@ -567,6 +1015,13 @@ export class BattleScene {
     }
     ctx.drawImage(getBackground(this.bg), 0, 0);
     drawAmbient(ctx, this.bg, t);
+    // skill dimming (eases toward its target)
+    this.dimAlpha += (this.dimTarget - this.dimAlpha) * Math.min(1, dt * 9);
+    if (this.dimAlpha > 0.01) {
+      ctx.fillStyle = `rgba(4,3,14,${this.dimAlpha.toFixed(3)})`;
+      ctx.fillRect(-10, -10, VW + 20, VH + 20);
+    }
+    this.drawFx(ctx, now, 'back');
 
     // shadows
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -579,17 +1034,47 @@ export class BattleScene {
     this.drawMonster(ctx, now, t);
     this.drawHero(ctx, now, t);
     this.drawPet(ctx, t);
-    this.drawFx(ctx, now);
+    this.drawFx(ctx, now, 'front');
 
     // particles
     for (const p of this.particles) {
       p.life -= dt;
       p.vy += p.grav * dt;
+      if (p.drag) {
+        const f = Math.max(0, 1 - p.drag * dt);
+        p.vx *= f;
+        p.vy *= f;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      ctx.globalAlpha = Math.max(0, Math.min(1, p.life / (p.max * 0.5)));
+      const a = Math.max(0, Math.min(1, p.life / (p.max * 0.5)));
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
       ctx.fillStyle = p.color;
-      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      if (p.glow) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = a * 0.3;
+        ctx.fillRect(x - p.size, y - p.size, p.size * 3, p.size * 3);
+      }
+      ctx.globalAlpha = a;
+      if (p.shape === 'plus') {
+        ctx.fillRect(x - p.size, y, p.size * 3, p.size);
+        ctx.fillRect(x, y - p.size, p.size, p.size * 3);
+      } else if (p.shape === 'spark') {
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        const len = Math.min(10, 2 + sp * 0.04);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - (p.vx / sp) * len, p.y - (p.vy / sp) * len);
+        ctx.stroke();
+      } else if (p.shape === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, p.size, p.size);
+      } else ctx.fillRect(x, y, p.size, p.size);
+      ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
     this.particles = this.particles.filter((p) => p.life > 0);
@@ -628,6 +1113,7 @@ export class BattleScene {
       ctx.fillRect(-10, -10, VW + 20, VH + 20);
       ctx.globalAlpha = 1;
     }
+    if (this.cutin) this.drawCutIn(ctx, now, t);
     ctx.restore();
 
     if (now < this.glitchUntil) this.applyGlitch();
@@ -666,9 +1152,19 @@ export class BattleScene {
     const hh = img.height * scale;
     const bob = Math.round(Math.sin(t * 3) * 1);
     const x = Math.round(h.x + h.offX - w / 2);
-    const y = Math.round(h.y - hh + (h.down ? 0 : bob));
+    const y = Math.round(h.y - hh + (h.down ? 0 : bob) + h.offY);
     ctx.globalAlpha = h.alpha;
     if (this.heroAura) this.drawAura(ctx, h.x + h.offX, h.y - hh / 2, t);
+    if (now < h.castUntil && !h.down) {
+      // casting: a pulsing glow outline in the skill's colour
+      const pulse = 0.45 + 0.3 * Math.sin(t * 16);
+      const sil = silhouette(img, h.castColor);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = pulse * h.alpha;
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) ctx.drawImage(sil, x + dx, y + dy, w, hh);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = h.alpha;
+    }
     if (h.down) {
       ctx.save();
       ctx.translate(x + w / 2, h.y - 6);
@@ -842,11 +1338,555 @@ export class BattleScene {
     ctx.globalAlpha = 1;
   }
 
-  private drawFx(ctx: CanvasRenderingContext2D, now: number) {
+  /** The ultimate cut-in: a banner across the screen with the hero and the skill's name. */
+  private drawCutIn(ctx: CanvasRenderingContext2D, now: number, t: number) {
+    const ci = this.cutin!;
+    const k = (now - ci.t0) / ci.dur;
+    if (k >= 1) {
+      this.cutin = null;
+      return;
+    }
+    const open = ease(Math.min(1, k * 5));
+    const close = k > 0.82 ? 1 - (k - 0.82) / 0.18 : 1;
+    const bandH = Math.round(50 * open * close);
+    if (bandH < 2) return;
+    const cy = 64;
+    const top = cy - bandH / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, VW, bandH);
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, top, VW, top + bandH);
+    g.addColorStop(0, 'rgba(8,6,24,0.94)');
+    g.addColorStop(0.5, 'rgba(20,14,48,0.94)');
+    g.addColorStop(1, 'rgba(8,6,24,0.94)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, top, VW, bandH);
+    // speed lines
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 18; i++) {
+      const ly = top + ((i * 37) % Math.max(1, bandH));
+      const lx = VW - ((now * 0.9 + i * 71) % (VW + 80));
+      ctx.globalAlpha = 0.25 + (i % 3) * 0.15;
+      ctx.fillStyle = i % 2 ? ci.color : '#ffffff';
+      ctx.fillRect(Math.round(lx), Math.round(ly), 30 + (i % 4) * 14, 1);
+    }
+    // the hero, big, sliding in from the left
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    const hs = 5;
+    const img = this.heroImg;
+    const hx = Math.round(-60 + ease(Math.min(1, k * 4)) * 74 + k * 10);
+    const sil = silhouette(img, ci.color);
+    ctx.globalAlpha = 0.7;
+    ctx.drawImage(sil, hx - 3, Math.round(cy - (img.height * hs) / 2 + 14), img.width * hs, img.height * hs);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(img, hx, Math.round(cy - (img.height * hs) / 2 + 12), img.width * hs, img.height * hs);
+    ctx.restore();
+    // edge lines
+    ctx.fillStyle = ci.color;
+    ctx.fillRect(0, Math.round(top) - 2, VW, 2);
+    ctx.fillRect(0, Math.round(top + bandH), VW, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, Math.round(top) - 3, Math.round(VW * open), 1);
+    // name text sliding in from the right
+    const tk = ease(Math.min(1, Math.max(0, (k - 0.06) * 4)));
+    const tx = Math.round(VW + 120 - tk * (VW + 120 - 206));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = close;
+    ctx.font = 'bold 8px Galmuri11, monospace';
+    ctx.fillStyle = ci.color;
+    ctx.fillText(`ULTIMATE · ${ci.key}`, tx, cy - 13);
+    ctx.font = 'bold 20px Galmuri11, monospace';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#0b0b14';
+    ctx.strokeText(ci.name, tx, cy + 5);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = ci.color;
+    ctx.globalAlpha = close * (0.5 + 0.3 * Math.sin(t * 20));
+    ctx.fillText(ci.name, tx + 1, cy + 6);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = close;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(ci.name, tx, cy + 5);
+    ctx.globalAlpha = 1;
+  }
+
+  private glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
+    if (r <= 0 || alpha <= 0) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.25, color);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  /** A rotating magic circle (squash < 1 lays it on the ground). */
+  private magicCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number, squash: number, c1: string, c2: string, alpha: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, squash);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = c1;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+    ctx.stroke();
+    // hexagram
+    ctx.strokeStyle = c2;
+    for (const off of [0, Math.PI / 3]) {
+      ctx.beginPath();
+      for (let i = 0; i <= 3; i++) {
+        const a = rot + off + (i * Math.PI * 2) / 3;
+        const px = Math.cos(a) * r * 0.78;
+        const py = Math.sin(a) * r * 0.78;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    // rune ticks spinning the other way
+    ctx.fillStyle = c1;
+    for (let i = 0; i < 16; i++) {
+      const a = -rot * 1.5 + (i * Math.PI * 2) / 16;
+      ctx.fillRect(Math.round(Math.cos(a) * r * 0.89) - 1, Math.round(Math.sin(a) * r * 0.89) - 1, i % 2 ? 2 : 3, 2);
+    }
+    ctx.globalAlpha = alpha * 0.18;
+    ctx.fillStyle = c1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  private drawFx(ctx: CanvasRenderingContext2D, now: number, layer: 'back' | 'front' = 'front') {
     for (const f of this.fx) {
+      if ((f.layer === 'back') !== (layer === 'back')) continue;
       const k = (now - f.t0) / f.dur;
       if (k < 0 || k >= 1) continue;
       switch (f.kind) {
+        case 'glow': {
+          this.glow(ctx, f.x, f.y, f.r! * (0.6 + 0.4 * ease(k * 2)), f.color!, (1 - k) * 0.9);
+          break;
+        }
+        case 'shock': {
+          const r = f.r! + (f.r2! - f.r!) * ease(k);
+          const sq = f.squash ?? 1;
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.scale(1, sq);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = (1 - k) * 0.9;
+          ctx.strokeStyle = f.color!;
+          ctx.lineWidth = Math.max(1, (f.w ?? 3) * (1 - k * 0.6));
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = f.color2 || '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'circle': {
+          const grow = ease(Math.min(1, k * 4));
+          const fade = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
+          this.magicCircle(ctx, f.x, f.y, f.r! * grow, k * 5, f.squash ?? 1, f.color!, f.color2 || '#ffffff', fade * 0.95);
+          break;
+        }
+        case 'arc': {
+          // crescent slash with a fading afterimage tail
+          const head = Math.min(1, k * 2.2);
+          const fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+          const a0 = f.a!;
+          const a1 = f.a2!;
+          const dir = a1 > a0 ? 1 : -1;
+          const span = Math.abs(a1 - a0);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const segs = 10;
+          for (let i = 0; i < segs; i++) {
+            const s0 = Math.max(0, head - 0.55 + (i / segs) * 0.55);
+            const s1 = Math.max(0, head - 0.55 + ((i + 1) / segs) * 0.55);
+            if (s1 <= 0) continue;
+            const w = (f.w ?? 6) * (i / segs) * fade;
+            ctx.globalAlpha = (0.25 + (0.75 * i) / segs) * fade;
+            ctx.strokeStyle = f.color!;
+            ctx.lineWidth = Math.max(1, w);
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.r!, a0 + dir * span * s0, a0 + dir * span * s1, dir < 0);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = fade;
+          ctx.strokeStyle = f.color2 || '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r! - 1, a0 + dir * span * Math.max(0, head - 0.3), a0 + dir * span * head, dir < 0);
+          ctx.stroke();
+          ctx.restore();
+          ctx.globalAlpha = 1;
+          if (k < 0.45 && Math.random() < 0.7) {
+            const a = a0 + dir * span * head;
+            this.particles.push({ x: f.x + Math.cos(a) * f.r!, y: f.y + Math.sin(a) * f.r!, vx: Math.cos(a) * 60, vy: Math.sin(a) * 60, life: 0.3, max: 0.3, color: f.color!, size: 1, grav: 0, glow: true });
+          }
+          break;
+        }
+        case 'line': {
+          // 일섬: a thin line across the screen that tears open
+          const grow = Math.min(1, k * 8);
+          const open = k < 0.45 ? 0 : ease((k - 0.45) / 0.3);
+          const fade = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+          const x0 = -10;
+          const x1 = x0 + (VW + 20) * grow;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = fade * 0.5;
+          ctx.fillStyle = f.color!;
+          ctx.fillRect(x0, Math.round(f.y - 2 - open * 6), x1 - x0, Math.round(4 + open * 12));
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x0, Math.round(f.y - 0.5 - open * 2), x1 - x0, Math.max(1, Math.round(1 + open * 4)));
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'ghost': {
+          ctx.globalAlpha = (1 - k) * 0.55;
+          const img = this.heroImg;
+          const w = img.width * 3;
+          const hh = img.height * 3;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.drawImage(silhouette(img, f.color!), Math.round(f.x - w / 2), Math.round(f.y - hh), w, hh);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'proj': {
+          // glowing projectile with a comet tail; seed picks the style
+          const p = f.seed === 3 ? k : ease(k);
+          const arc = f.seed === 3 || f.seed === 4 ? 0 : Math.sin(p * Math.PI) * 14;
+          const px = f.x + (f.x2! - f.x) * p;
+          const py = f.y + (f.y2! - f.y) * p - arc;
+          for (let i = 6; i >= 1; i--) {
+            const q = Math.max(0, p - i * 0.045);
+            const tx = f.x + (f.x2! - f.x) * q;
+            const ty = f.y + (f.y2! - f.y) * q - (arc ? Math.sin(q * Math.PI) * 14 : 0);
+            this.glow(ctx, tx, ty, f.r! * (1.6 - i * 0.18), f.color!, 0.5 - i * 0.07);
+          }
+          this.glow(ctx, px, py, f.r! * 3, f.color!, 0.9);
+          if (f.seed === 3) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - (f.x2! - f.x) * 0.12, py - (f.y2! - f.y) * 0.12);
+            ctx.stroke();
+          } else if (f.seed === 5) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(Math.round(px - 10), Math.round(py), 12, 1);
+            ctx.beginPath();
+            ctx.moveTo(px + 5, py + 0.5);
+            ctx.lineTo(px, py - 3);
+            ctx.lineTo(px, py + 4);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.fillStyle = f.color2 || '#ffffff';
+            ctx.fillRect(Math.round(px - f.r! / 2), Math.round(py - f.r! / 2), Math.max(2, f.r!), Math.max(2, f.r!));
+          }
+          if (Math.random() < 0.9) {
+            const fire = f.seed === 2;
+            this.particles.push({ x: px, y: py, vx: (Math.random() - 0.5) * 24, vy: fire ? -20 - Math.random() * 30 : (Math.random() - 0.5) * 24, life: 0.35, max: 0.35, color: Math.random() < 0.5 ? f.color! : f.color2 || '#ffffff', size: fire ? 2 : 1, grav: 0, glow: true });
+          }
+          if (f.seed === 1 && !this.reduceMotion) {
+            // magic orb: two sparkles spiralling around it
+            for (const o of [0, Math.PI]) {
+              const a = now / 50 + o;
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(Math.round(px + Math.cos(a) * 7), Math.round(py + Math.sin(a) * 7), 2, 2);
+            }
+          }
+          break;
+        }
+        case 'bolt': {
+          const fade = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+          const n = 9;
+          const pts: [number, number][] = [];
+          for (let i = 0; i <= n; i++) {
+            const q = i / n;
+            const j = i === 0 || i === n ? 0 : (Math.random() - 0.5) * 18;
+            const dx = f.x2! - f.x;
+            const dy = f.y2! - f.y;
+            const len = Math.hypot(dx, dy) || 1;
+            pts.push([f.x + dx * q + (-dy / len) * j, f.y + dy * q + (dx / len) * j]);
+          }
+          ctx.globalCompositeOperation = 'lighter';
+          for (const [w, col, al] of [[5, f.color!, 0.35], [2, f.color!, 0.9], [1, '#ffffff', 1]] as [number, string, number][]) {
+            ctx.globalAlpha = al * fade;
+            ctx.strokeStyle = col;
+            ctx.lineWidth = w;
+            ctx.beginPath();
+            pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            ctx.stroke();
+          }
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'rays': {
+          const fade = Math.sin(Math.min(1, k) * Math.PI);
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.globalCompositeOperation = 'lighter';
+          const n = 12;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + k * 0.8 + (f.seed ?? 0);
+            const wid = 0.07 + 0.04 * Math.sin(i * 1.7 + k * 6);
+            ctx.globalAlpha = fade * (i % 2 ? 0.22 : 0.35);
+            ctx.fillStyle = f.color!;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a - wid) * f.r!, Math.sin(a - wid) * f.r!);
+            ctx.lineTo(Math.cos(a + wid) * f.r!, Math.sin(a + wid) * f.r!);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'beam': {
+          const w = (f.w ?? 24) * Math.sin(Math.min(1, k * 1.25) * Math.PI);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.35 * (1 - k * 0.5);
+          ctx.fillStyle = f.color!;
+          ctx.fillRect(Math.round(f.x - w), 0, Math.round(w * 2), Math.round(f.y));
+          ctx.globalAlpha = 0.85 * (1 - k * 0.5);
+          ctx.fillRect(Math.round(f.x - w / 2), 0, Math.round(w), Math.round(f.y));
+          ctx.fillStyle = f.color2 || '#ffffff';
+          ctx.fillRect(Math.round(f.x - w / 6), 0, Math.max(1, Math.round(w / 3)), Math.round(f.y));
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          for (let i = 0; i < 2; i++) {
+            const ry = ((now / 3 + i * 60) % f.y);
+            this.glow(ctx, f.x, ry, w * 0.9, f.color!, 0.25);
+          }
+          if (Math.random() < 0.8) this.particles.push({ x: f.x + (Math.random() - 0.5) * w * 1.6, y: f.y - Math.random() * 30, vx: 0, vy: -50 - Math.random() * 60, life: 0.6, max: 0.6, color: Math.random() < 0.5 ? f.color! : '#ffffff', size: 1, grav: 0, glow: true });
+          break;
+        }
+        case 'flame': {
+          // a column of pixel fire with a flickering edge
+          const w = (f.w ?? 30) * Math.sin(Math.min(1, k * 1.2) * Math.PI);
+          const top = f.y - 170 * ease(Math.min(1, k * 3));
+          ctx.globalCompositeOperation = 'lighter';
+          for (let y = Math.max(0, Math.floor(top)); y < f.y; y += 3) {
+            const q = (f.y - y) / 170;
+            const flick = Math.sin(y * 0.35 + now / 40) * 3 + Math.sin(y * 0.11 - now / 70) * 4;
+            const ww = w * (1 - q * 0.45) + flick;
+            ctx.globalAlpha = 0.55 * (1 - k * 0.6);
+            ctx.fillStyle = f.color!;
+            ctx.fillRect(Math.round(f.x - ww / 2 + flick * 0.5), y, Math.round(ww), 3);
+            ctx.globalAlpha = 0.8 * (1 - k * 0.6);
+            ctx.fillStyle = f.color2!;
+            ctx.fillRect(Math.round(f.x - ww / 4 + flick * 0.3), y, Math.round(ww / 2), 3);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(Math.round(f.x - ww / 10), y, Math.max(1, Math.round(ww / 5)), 3);
+          }
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          for (let i = 0; i < 2; i++)
+            if (Math.random() < 0.9) this.particles.push({ x: f.x + (Math.random() - 0.5) * w, y: f.y - Math.random() * 60, vx: (Math.random() - 0.5) * 30, vy: -60 - Math.random() * 70, life: 0.6, max: 0.6, color: Math.random() < 0.5 ? f.color! : f.color2!, size: 2, grav: 0, glow: true });
+          break;
+        }
+        case 'meteor': {
+          const p = k * k;
+          const px = f.x + (f.x2! - f.x) * p;
+          const py = f.y + (f.y2! - f.y) * p;
+          for (let i = 10; i >= 1; i--) {
+            const q = Math.max(0, p - i * 0.035);
+            this.glow(ctx, f.x + (f.x2! - f.x) * q, f.y + (f.y2! - f.y) * q, f.r! * (1.5 - i * 0.09), i % 2 ? '#ff4500' : '#ffd43b', 0.55 - i * 0.04);
+          }
+          this.glow(ctx, px, py, f.r! * 3.2, f.color!, 1);
+          ctx.fillStyle = '#fff3bf';
+          ctx.beginPath();
+          ctx.arc(px, py, f.r! * 0.75, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(px - 2, py - 2, f.r! * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          for (let i = 0; i < 3; i++) this.particles.push({ x: px + (Math.random() - 0.5) * f.r!, y: py + (Math.random() - 0.5) * f.r!, vx: 40 + Math.random() * 40, vy: -30 - Math.random() * 40, life: 0.5, max: 0.5, color: ['#ff4500', '#ffd43b', '#ff922b'][i], size: 2, grav: 0, glow: true });
+          break;
+        }
+        case 'embers': {
+          if (!this.reduceMotion)
+            for (let i = 0; i < 3; i++) this.particles.push({ x: Math.random() * VW, y: -4, vx: -20 + Math.random() * 10, vy: 50 + Math.random() * 60, life: 1.6, max: 1.6, color: ['#ff922b', '#ffd43b', '#ff4500'][i], size: 2, grav: 10, glow: true });
+          break;
+        }
+        case 'crack': {
+          const grow = ease(Math.min(1, k * 4));
+          const fade = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
+          ctx.globalAlpha = fade;
+          let seed = f.seed ?? 1;
+          const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+          for (let b = 0; b < 7; b++) {
+            const a = Math.PI + (b / 6) * Math.PI + (rnd() - 0.5) * 0.3;
+            let x = f.x;
+            let y = f.y;
+            const steps = 5;
+            for (let i = 0; i < steps * grow; i++) {
+              const len = (f.r! / steps) * (0.6 + rnd() * 0.6);
+              const aa = a + (rnd() - 0.5) * 0.7;
+              const nx = x + Math.cos(aa) * len;
+              const ny = y - Math.abs(Math.sin(aa)) * len * 0.22;
+              ctx.strokeStyle = '#120a24';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.lineTo(nx, ny);
+              ctx.stroke();
+              ctx.strokeStyle = f.color!;
+              ctx.lineWidth = 1;
+              ctx.globalCompositeOperation = 'lighter';
+              ctx.beginPath();
+              ctx.moveTo(x, y - 1);
+              ctx.lineTo(nx, ny - 1);
+              ctx.stroke();
+              ctx.globalCompositeOperation = 'source-over';
+              x = nx;
+              y = ny;
+            }
+          }
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'splat': {
+          const grow = ease(Math.min(1, k * 5));
+          const fade = k > 0.5 ? 1 - (k - 0.5) / 0.5 : 1;
+          let seed = f.seed ?? 1;
+          const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+          ctx.globalAlpha = fade * 0.85;
+          for (let i = 0; i < 9; i++) {
+            const a = rnd() * Math.PI * 2;
+            const d = f.r! * grow * (0.3 + rnd() * 0.7);
+            const rr = 3 + rnd() * 7;
+            ctx.fillStyle = i % 3 ? f.color! : f.color2!;
+            ctx.beginPath();
+            ctx.arc(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d * 0.7 + k * 10, rr * grow, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          this.glow(ctx, f.x, f.y, f.r! * 1.3, f.color!, fade * 0.5);
+          break;
+        }
+        case 'cloud': {
+          let seed = f.seed ?? 1;
+          const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+          const fade = Math.sin(Math.min(1, k) * Math.PI);
+          for (let i = 0; i < 10; i++) {
+            const a = rnd() * Math.PI * 2;
+            const d = f.r! * (0.2 + rnd() * 0.8) * (0.5 + 0.5 * ease(k * 2));
+            const wob = Math.sin(now / 300 + i) * 4;
+            const rr = (10 + rnd() * 12) * (0.6 + 0.4 * ease(k * 2));
+            const x = f.x + Math.cos(a) * d + wob;
+            const y = f.y + Math.sin(a) * d * 0.55;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+            g.addColorStop(0, i % 3 ? f.color! : f.color2!);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = fade * 0.45;
+            ctx.fillStyle = g;
+            ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+          }
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'skull': {
+          const SK = ['..XXXXX..', '.XXXXXXX.', 'XXXXXXXXX', 'XX..X..XX', 'XX..X..XX', 'XXXXXXXXX', '.XXX.XXX.', '..X.X.X..', '..XXXXX..'];
+          const sc = 3;
+          const appear = ease(Math.min(1, k * 3));
+          const fade = k > 0.65 ? 1 - (k - 0.65) / 0.35 : 1;
+          const bob = Math.sin(now / 120) * 2;
+          const x0 = Math.round(f.x - (SK[0].length * sc) / 2);
+          const y0 = Math.round(f.y - (SK.length * sc) / 2 + bob - (1 - appear) * 10);
+          this.glow(ctx, f.x, f.y + bob, 34, f.color!, fade * 0.7);
+          ctx.globalAlpha = fade * appear;
+          SK.forEach((row, ry) =>
+            [...row].forEach((ch, rx) => {
+              if (ch !== 'X') return;
+              ctx.fillStyle = ry >= 6 ? f.color2! : f.color!;
+              ctx.fillRect(x0 + rx * sc, y0 + ry * sc, sc, sc);
+            }),
+          );
+          ctx.fillStyle = '#ff6b6b';
+          ctx.fillRect(x0 + 2 * sc, y0 + 3 * sc, sc * 2, sc);
+          ctx.fillRect(x0 + 5 * sc, y0 + 3 * sc, sc * 2, sc);
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'cross': {
+          const r = f.r! * ease(Math.min(1, k * 2.5));
+          const fade = 1 - k;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = fade * 0.5;
+          ctx.fillStyle = f.color!;
+          ctx.fillRect(Math.round(f.x - r), Math.round(f.y - 3), Math.round(r * 2), 6);
+          ctx.fillRect(Math.round(f.x - 3), Math.round(f.y - r * 1.2), 6, Math.round(r * 2.2));
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(f.x - r), Math.round(f.y - 1), Math.round(r * 2), 2);
+          ctx.fillRect(Math.round(f.x - 1), Math.round(f.y - r * 1.2), 2, Math.round(r * 2.2));
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'sword': {
+          // a giant holy sword plunging from the sky
+          const p = ease(Math.min(1, k * 1.05));
+          const tipY = f.y + (f.y2! - f.y) * p;
+          const x = f.x;
+          const L = 84;
+          this.glow(ctx, x, tipY - L / 2, 46, f.color!, 0.6);
+          ctx.fillStyle = '#5c3d00';
+          ctx.fillRect(x - 6, tipY - L - 1, 12, 3);
+          ctx.fillStyle = f.color2!;
+          ctx.beginPath();
+          ctx.moveTo(x, tipY);
+          ctx.lineTo(x - 6, tipY - 12);
+          ctx.lineTo(x - 6, tipY - L + 18);
+          ctx.lineTo(x + 6, tipY - L + 18);
+          ctx.lineTo(x + 6, tipY - 12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fff3bf';
+          ctx.fillRect(x - 1, tipY - L + 18, 2, L - 26);
+          ctx.fillStyle = f.color!;
+          ctx.fillRect(x - 16, tipY - L + 12, 32, 6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x - 16, tipY - L + 12, 32, 1);
+          ctx.fillStyle = '#c99700';
+          ctx.fillRect(x - 3, tipY - L - 2, 6, 14);
+          ctx.fillStyle = f.color!;
+          ctx.fillRect(x - 4, tipY - L - 6, 8, 5);
+          if (Math.random() < 0.9) this.particles.push({ x: x + (Math.random() - 0.5) * 14, y: tipY - Math.random() * L, vx: (Math.random() - 0.5) * 20, vy: -30, life: 0.4, max: 0.4, color: Math.random() < 0.5 ? f.color! : '#ffffff', size: 1, grav: 0, glow: true });
+          break;
+        }
         case 'slash': {
           const len = 34;
           const grow = Math.min(1, k * 3);

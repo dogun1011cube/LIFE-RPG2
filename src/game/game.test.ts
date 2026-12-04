@@ -29,6 +29,14 @@ import { addPet, charGachaPull, charShards, checkPetMerge, fusePets, lockedChara
 import { CHAR_GACHA, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
 import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
 import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
+import { attendanceGold, attendanceStatus, claimAttendance } from './attendance';
+import { goldScale, levelUpGold } from './core';
+import { questGold, QUEST_GOLD_MULT } from './quests';
+import { monsterBase } from './battle';
+import { sellPrice, SELL_RATE } from './inventory';
+import { itemValue } from '../data/items';
+import { GOLD_GOBLIN_CHANCE } from './encounters';
+import { QUESTS } from '../data/quests';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
 import { seeded } from './rng';
@@ -105,15 +113,15 @@ describe('study records', () => {
     expect(s.study[0].subject).toBe('화학Ⅱ');
   });
 
-  it('calculates rewards: 1 min = 1 EXP, 0.5 G, 10 min = 1 stamina', () => {
+  it('calculates rewards: 1 min = 1 EXP, (30 + 1.5×Lv) G, 10 min = 1 stamina', () => {
     const s0 = createNewGame('t');
     const p = previewStudyReward(s0, 60 * 60);
     expect(p.exp).toBe(60);
     expect(p.stamina).toBe(6);
     const { s } = run(s0, (d, c) => recordStudy(d, c, '수학', 3600));
     expect(s.player.totalExp).toBe(60);
-    // base gold 30 × (1 + LUK 5 × 0.5%) = 30.75 → 30
-    expect(s.player.gold - s0.player.gold).toBe(30);
+    // Lv 1: 60 min × 31.5 G = 1890 G, × (1 + LUK 5 × 0.3%) = 1918.35 → 1918
+    expect(s.player.gold - s0.player.gold).toBe(1918);
     expect(s.player.stamina - s0.player.stamina).toBe(6);
   });
 
@@ -740,6 +748,22 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
     expect(skillState(r1.state, q).ready).toBe(true);
   });
 
+  it('every skill announces itself (pSkill) before its hits, R flagged as ultimate', () => {
+    for (const c of CHARACTERS) {
+      for (const sk of activeSkills(c.id)) {
+        const { b } = mkBattle(c.id);
+        const r = resolveTurn({ ...b, player: { ...b.player, mp: 1e6, maxMp: 1e6 } }, { type: 'skill', skillId: sk.id }, seeded(5));
+        const i = r.events.findIndex((e) => e.k === 'pSkill');
+        expect(i, `${c.id} ${sk.key}`).toBeGreaterThanOrEqual(0);
+        const ev = r.events[i];
+        expect(ev.k === 'pSkill' && ev.ult).toBe(sk.key === 'R');
+        expect(ev.k === 'pSkill' && ev.fx).toBe(sk.fx);
+        const firstEffect = r.events.findIndex((e) => e.k === 'pAttack' || e.k === 'pHeal' || e.k === 'pBuff');
+        if (firstEffect >= 0) expect(firstEffect).toBeGreaterThan(i);
+      }
+    }
+  });
+
   it('weaknesses / resistances change damage', () => {
     // slime: weak to fire, immune to poison
     const dmgOf = (charId: string, skillIdx: number) => {
@@ -1266,13 +1290,13 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
     const gold0 = s.player.gold;
     const r = run(s, (d, c) => claimIdle(d, c), makeCtx(seeded(2), t0 + 3 * 3600 * 1000));
     expect(r.s.player.gold - gold0).toBe(r.out.gold);
-    expect(r.out.gold).toBeGreaterThan(4000); // Lv 20, 3 h: (15 + 10) G/min × 180 min
+    expect(r.out.gold).toBeGreaterThan(7000); // Lv 20, 3 h: (20 + 20) G/min × 180 min
     expect(r.s.idle.startedAt).toBe(t0 + 3 * 3600 * 1000); // still hunting
     const stop = run(r.s, (d, c) => claimIdle(d, c, true), makeCtx(seeded(3), t0 + 4 * 3600 * 1000));
     expect(stop.s.idle.startedAt).toBeNull();
     expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
-    // 12 hours at Lv 20 = 18,000 G
-    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(18000);
+    // 12 hours at Lv 20 = 28,800 G
+    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(28800);
   });
 });
 
@@ -1294,5 +1318,74 @@ describe('sell all: grade limit', () => {
     expect(s1.inventory.some((e) => e.uid === 'c1' || e.uid === 'u1')).toBe(false);
     // default = every grade
     expect(sellAllPreview(s1, 'equipment').entries.map((e) => e.uid).sort()).toEqual(['e1', 'r1']);
+  });
+});
+
+describe('gold income round', () => {
+  const atDay = (s: GameState, n: number) => produce(s, (d) => void (d.day.number = n));
+
+  it('attendance: one claim per RPG day, 7-day cycle with growing gold and chests, resets after a missed day', () => {
+    let s = createNewGame('t');
+    expect(attendanceStatus(s)).toMatchObject({ canClaim: true, next: 1 });
+    const g0 = s.player.gold;
+    let r = run(s, (d, c) => claimAttendance(d, c));
+    expect(r.out.day).toBe(1);
+    expect(r.s.player.gold - g0).toBe(attendanceGold(1, 1));
+    expect(() => run(r.s, (d, c) => claimAttendance(d, c))).toThrow('이미');
+    s = r.s;
+    for (let day = 2; day <= 7; day++) {
+      s = atDay(s, day);
+      r = run(s, (d, c) => claimAttendance(d, c));
+      expect(r.out.day).toBe(day);
+      s = r.s;
+    }
+    expect(s.inventory.some((e) => e.itemId === 'chest_gold')).toBe(true);
+    expect(s.inventory.some((e) => e.itemId === 'chest_silver')).toBe(true);
+    expect(attendanceGold(1, 7)).toBe(attendanceGold(1, 1) * 6);
+    // after day 7 the cycle starts over
+    s = atDay(s, 8);
+    expect(attendanceStatus(s).next).toBe(1);
+    s = run(s, (d, c) => claimAttendance(d, c)).s;
+    // skipping a day resets the streak
+    s = atDay(s, 10);
+    expect(attendanceStatus(s).next).toBe(1);
+    expect(s.attendance.total).toBe(8);
+  });
+
+  it('old saves get the attendance record', () => {
+    const raw = JSON.parse(JSON.stringify(createNewGame('old'))) as Record<string, unknown>;
+    delete raw.attendance;
+    const s = normalizeState(raw);
+    expect(s.attendance).toEqual({ lastDay: 0, streak: 0, total: 0 });
+  });
+
+  it('gold sources pay far more and grow with level', () => {
+    expect(monsterBase(50).gold).toBeGreaterThan(6 * (4 + 1.8 * 50));
+    expect(levelUpGold(50)).toBe(22500);
+    expect(SELL_RATE).toBe(0.6);
+    expect(sellPrice({ uid: 'x', itemId: 'w_wood', qty: 1, plus: 0, obtainedAt: 0 })).toBe(Math.floor(itemValue(getItem('w_wood'), 0) * 0.6));
+    const lv1 = createNewGame('t');
+    const lv40 = produce(lv1, (d) => void (d.player.totalExp = expForLevel(40)));
+    expect(goldScale(lv40)).toBe(3);
+    const q = QUESTS.find((x) => x.id === 'd_study30')!;
+    expect(questGold(lv1, q.reward)).toBe(Math.floor(q.reward.gold! * QUEST_GOLD_MULT * goldScale(lv1)));
+    expect(questGold(lv40, q.reward)).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
+    const g0 = lv40.player.gold;
+    const done = produce(lv40, (d) => void (d.study = [{ id: 'r', subject: '수학', seconds: 1800, day: d.day.number, at: 0, exp: 0, gold: 0, stamina: 0, bonusPct: 0 }]));
+    const r = run(done, (d, c) => claimQuest(d, c, 'd_study30'));
+    expect(r.s.player.gold - g0).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
+  });
+
+  it('Treasure Goblins show up in hunting grounds and drop ×25 gold', () => {
+    const s = produce(createNewGame('t'), (d) => void (d.player.stamina = 9999));
+    let goblins = 0;
+    const N = 600;
+    for (let i = 0; i < N; i++) {
+      const setup = run(s, (d, c) => startFieldBattle(d, c, 'forest'), makeCtx(seeded(1000 + i), 1_700_000_000_000)).out;
+      if (setup.waves[0].defId === 'goblin_gold') goblins++;
+    }
+    expect(goblins).toBeGreaterThan(N * GOLD_GOBLIN_CHANCE * 0.5);
+    expect(goblins).toBeLessThan(N * GOLD_GOBLIN_CHANCE * 1.6);
+    expect(spawnMonster('goblin_gold', 10).gold).toBeGreaterThanOrEqual(spawnMonster('goblin', 10).gold * 20);
   });
 });

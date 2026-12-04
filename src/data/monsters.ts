@@ -42,6 +42,7 @@ export const MONSTERS: MonsterDef[] = [
 
   // ── Goblins ──
   M({ id: 'goblin', name: '고블린', nameEn: 'Goblin', family: 'goblin', sprite: 'goblin', rarity: 'common', hp: 0.9, atk: 1.0, def: 0.8, skills: ['ambush', 'steal'], skillRate: 0.3, desc: '반짝이는 것을 좋아하는 교활한 고블린. 골드를 훔친다.' }),
+  M({ id: 'goblin_gold', name: '황금 고블린', nameEn: 'Treasure Goblin', family: 'goblin', sprite: 'goblin', colors: { s: '#f08c00', t: '#fcc419', c: '#fff3bf' }, rarity: 'epic', hp: 0.75, atk: 0.6, def: 1.2, skills: ['goldrain'], skillRate: 0.3, exp: 1.5, gold: 25, desc: '금화 자루를 메고 다니는 고블린. 사냥터에서 가끔 나타나며, 쓰러뜨리면 금화가 쏟아진다!' }),
   M({ id: 'goblin_archer', name: '고블린 궁수', nameEn: 'Goblin Archer', family: 'goblin', sprite: 'goblin', colors: { s: '#5c940d', t: '#82c91e', c: '#495057' }, rarity: 'common', hp: 0.8, atk: 1.1, def: 0.7, skills: ['arrow'], skillRate: 0.4, desc: '멀리서 화살을 쏘아대는 귀찮은 고블린.' }),
   M({ id: 'hobgoblin', name: '홉고블린', nameEn: 'Hobgoblin', family: 'goblin', sprite: 'goblin', colors: { s: '#c2410c', t: '#ea580c', c: '#7c2d12' }, rarity: 'uncommon', hp: 1.25, atk: 1.1, def: 1.0, skills: ['ambush', 'heavy'], skillRate: 0.35, scale: 1.15, exp: 1.2, gold: 1.2, desc: '고블린보다 머리 하나는 큰 근육질 전사.' }),
   M({ id: 'goblin_king', name: '고블린 킹', nameEn: 'Goblin King', family: 'boss', sprite: 'goblin', crown: true, colors: { s: '#2b8a3e', t: '#40c057', c: '#862e9c' }, rarity: 'epic', hp: 2.6, atk: 1.1, def: 1.0, skills: ['ambush', 'warcry', 'heavy', 'steal'], skillRate: 0.45, boss: true, scale: 1.5, exp: 3, gold: 3, desc: '10층을 지배하는 고블린들의 왕. 훔친 보물로 왕관을 만들었다.' }),

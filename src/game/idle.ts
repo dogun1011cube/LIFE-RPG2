@@ -20,7 +20,7 @@ export const IDLE = {
 export function idleRates(s: GameState) {
   const level = levelFromExp(s.player.totalExp);
   return {
-    goldPerMin: 15 + level * 0.5,
+    goldPerMin: 20 + level * 1,
     expPerMin: 5 + level * 0.1,
     monsterLevel: Math.max(1, level - 2),
   };

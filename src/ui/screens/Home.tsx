@@ -3,6 +3,8 @@ import { GameError, spendGold, staminaMax, fullHeal, sfx, toast } from '../../ga
 import { goalSeconds } from '../../game/day';
 import { currentRank, deriveStats, levelProgress, unlockStage } from '../../game/progression';
 import { allQuestStatus } from '../../game/quests';
+import { ATTENDANCE_CYCLE, ATTENDANCE_ITEMS, attendanceGold, attendanceStatus, claimAttendance } from '../../game/attendance';
+import { levelFromExp } from '../../game/progression';
 import { fmtClock, fmtDuration, todaySeconds, todaySubjects, totalSeconds } from '../../game/study';
 import { floorInfo } from '../../game/tower';
 import { act, useGame } from '../../store/store';
@@ -158,7 +160,7 @@ export function Home() {
               <b className="gold-t big">
                 <Ticker value={s.player.gold} />
               </b>
-              <span className="tiny muted">오늘 +{s.day.goldEarned}</span>
+              <span className="tiny muted">오늘 +{s.day.goldEarned.toLocaleString()}</span>
             </div>
             <div>
               <PixelIcon icon="hourglass" tint="#ffd8a8" size={20} />
@@ -180,6 +182,8 @@ export function Home() {
             </Btn>
           </div>
         </Win>
+
+        <AttendanceCard />
 
         <Win title="TOWER" sub="시련의 탑" right={<span className="chip">최고 {s.tower.highestCleared}F</span>}>
           <div className="row">
@@ -220,5 +224,41 @@ export function Home() {
         </div>
       </div>
     </div>
+  );
+}
+
+function fmtGold(n: number) {
+  return n >= 1_000_000 ? (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + 'M' : n >= 10_000 ? Math.round(n / 1000) + 'K' : n.toLocaleString();
+}
+
+/** Daily attendance: a 7-day cycle of growing gold rewards (+ chests on days 3·5·7). */
+function AttendanceCard() {
+  const s = useGame();
+  const st = attendanceStatus(s);
+  const level = levelFromExp(s.player.totalExp);
+  return (
+    <Win title="ATTENDANCE" sub="출석 보상" color={st.canClaim ? 'gold' : undefined} right={<span className="chip">누적 {s.attendance.total}일</span>}>
+      <div className="attend-row">
+        {ATTENDANCE_CYCLE.map((_, i) => {
+          const k = i + 1;
+          const done = k <= st.done || (st.claimedToday && k <= st.next);
+          const next = st.canClaim && k === st.next;
+          return (
+            <div key={k} className={`attend-cell ${done ? 'done' : ''} ${next ? 'next' : ''} ${k === 7 ? 'big' : ''}`}>
+              <span className="attend-day">{k}일</span>
+              <PixelIcon icon={ATTENDANCE_ITEMS[k] ? 'chest' : 'coin'} tint={ATTENDANCE_ITEMS[k] === 'chest_gold' ? '#ffd43b' : ATTENDANCE_ITEMS[k] === 'chest_silver' ? '#dee2e6' : ATTENDANCE_ITEMS[k] ? '#e8590c' : '#ffcf4a'} size={18} />
+              <span className="attend-g">{fmtGold(attendanceGold(level, k))}</span>
+              {done && <span className="attend-check">✓</span>}
+            </div>
+          );
+        })}
+      </div>
+      <Btn block variant={st.canClaim ? 'gold' : 'ghost'} disabled={!st.canClaim} onClick={() => act((d, c) => claimAttendance(d, c))} sfx={null}>
+        {st.canClaim ? `${st.next}일차 출석 보상 받기 · +${st.gold.toLocaleString()} G` : '오늘 출석 완료 — 새 RPG 하루에 다시 받아요'}
+      </Btn>
+      <div className="tiny dim" style={{ marginTop: 4 }}>
+        RPG 하루마다 1번. 이어서 받으면 보상이 커지고, 3·5·7일차엔 보물상자! 하루를 건너뛰면 1일차부터 다시 시작해요.
+      </div>
+    </Win>
   );
 }

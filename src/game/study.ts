@@ -1,14 +1,17 @@
 import { canonicalSubject, defaultSubjectDef, DEFAULT_SUBJECTS, guessStat, pickCustomColor, STUDY_SECONDS_PER_TRAINING_POINT, STAT_LABEL, subjectKey } from '../data/subjects';
 import type { Ctx } from './core';
 import { GameError, gainExp, gainGold, gainStamina, healPct, sfx } from './core';
-import { deriveStats, subjectTotals } from './progression';
+import { deriveStats, levelFromExp, subjectTotals } from './progression';
 import { uid } from './rng';
 import type { GameState, StatKey, StudyRecord } from './types';
 
 /** Maximum study time per RPG day (all records of the day combined). */
 export const MAX_DAY_SECONDS = 24 * 3600;
 export const MAX_RECORD_SECONDS = MAX_DAY_SECONDS;
-export const GOLD_PER_MINUTE = 0.5;
+/** Gold per minute of study — the best gold source per minute, rising with level. */
+export function studyGoldPerMinute(level: number) {
+  return 30 + 1.5 * level;
+}
 export const SECONDS_PER_STAMINA = 600; // 10 minutes of study = 1 stamina
 export const HEAL_PCT_PER_MINUTE = 1;
 
@@ -29,7 +32,7 @@ export function previewStudyReward(s: GameState, seconds: number): StudyRewardPr
   const expBonusPct = d.expBonus + s.player.studyBuff.expPct;
   const goldBonusPct = d.goldBonus + s.player.studyBuff.goldPct;
   const exp = Math.floor(minutes * (1 + expBonusPct / 100));
-  const gold = Math.floor(minutes * GOLD_PER_MINUTE * (1 + goldBonusPct / 100));
+  const gold = Math.floor(minutes * studyGoldPerMinute(levelFromExp(s.player.totalExp)) * (1 + goldBonusPct / 100));
   const before = todaySeconds(s);
   const stamina = Math.floor((before + seconds) / SECONDS_PER_STAMINA) - Math.floor(before / SECONDS_PER_STAMINA);
   return { minutes, exp, gold, stamina, expBonusPct, goldBonusPct, healPct: Math.min(100, Math.floor(minutes * HEAL_PCT_PER_MINUTE)) };

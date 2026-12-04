@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { getItem } from '../data/items';
 import { rankIndex, RANKS } from '../data/ranks';
 import type { Ctx } from '../game/core';
-import { addItem, clampVitals, fullHeal, GameError, gainGold, makeCtx } from '../game/core';
+import { addItem, clampVitals, fullHeal, GameError, gainGold, levelUpGold, makeCtx } from '../game/core';
 import { currentRank, deriveStats, levelFromExp, unlockStage } from '../game/progression';
 import { detectQuestCompletion } from '../game/quests';
 import type { GameEvent, GameState } from '../game/types';
@@ -133,7 +133,7 @@ function postProcess(before: GameState, d: GameState, ctx: Ctx) {
     const rewards: string[] = [];
     let gold = 0;
     for (let L = lvB + 1; L <= lvA; L++) {
-      gold += 20 * L;
+      gold += levelUpGold(L);
       if (L % 10 === 0) {
         addItem(d, 'chest_silver', 1, ctx, false);
         rewards.push(`Lv ${L} 달성 보상: 은 보물상자`);

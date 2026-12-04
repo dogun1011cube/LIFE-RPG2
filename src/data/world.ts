@@ -50,9 +50,9 @@ export const GACHA = {
 
 // ── Treasure chests ─────────────────────────────────────────
 export const CHESTS: Record<'bronze' | 'silver' | 'gold', { gold: [number, number]; items: number; weights: [Rarity, number][]; guarantee?: Rarity[] }> = {
-  bronze: { gold: [30, 90], items: 1, weights: [['common', 50], ['uncommon', 35], ['rare', 13], ['epic', 2]] },
-  silver: { gold: [100, 260], items: 2, weights: [['uncommon', 40], ['rare', 40], ['epic', 17], ['legendary', 3]] },
-  gold: { gold: [300, 650], items: 2, weights: [['rare', 45], ['epic', 40], ['legendary', 13], ['mythic', 2]], guarantee: ['epic', 'legendary', 'mythic'] },
+  bronze: { gold: [150, 450], items: 1, weights: [['common', 50], ['uncommon', 35], ['rare', 13], ['epic', 2]] },
+  silver: { gold: [500, 1300], items: 2, weights: [['uncommon', 40], ['rare', 40], ['epic', 17], ['legendary', 3]] },
+  gold: { gold: [1500, 3250], items: 2, weights: [['rare', 45], ['epic', 40], ['legendary', 13], ['mythic', 2]], guarantee: ['epic', 'legendary', 'mythic'] },
 };
 
 // ── Floor-7 slot machine ────────────────────────────────────

@@ -94,6 +94,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     pets: [],
     charShards: {},
     idle: { startedAt: null },
+    attendance: { lastDay: 0, streak: 0, total: 0 },
     stats: defaultStats(),
     discovered: starter.map((e) => e.itemId),
     rankSeen: 'F',

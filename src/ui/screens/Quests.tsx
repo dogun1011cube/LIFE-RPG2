@@ -44,7 +44,7 @@ export function Quests() {
                 <div className="small muted">{q.def.desc}</div>
                 <Bar kind={q.done ? 'exp' : 'st'} value={Math.min(q.value, q.def.target)} max={q.def.target} size="thin" />
                 <div className="tiny gold-t" style={{ marginTop: 3 }}>
-                  보상: {rewardText(q.def.reward)}
+                  보상: {rewardText(q.def.reward, s)}
                 </div>
               </div>
               <div className="quest-act">

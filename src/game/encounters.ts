@@ -66,6 +66,9 @@ export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seal
   };
 }
 
+/** Chance that a hunting-ground battle is a Treasure Goblin (×25 gold). */
+export const GOLD_GOBLIN_CHANCE = 0.06;
+
 export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): BattleSetup {
   requireAwake(s);
   const loc = getLocation(locationId);
@@ -77,7 +80,7 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
     waves = [spawnMonster('dummy', d.level)];
   } else if (loc.kind === 'arena') {
     payStamina(s, loc.stamina);
-    const pool = MONSTERS.filter((m) => !m.boss && m.family !== 'dummy' && !m.elite);
+    const pool = MONSTERS.filter((m) => !m.boss && m.family !== 'dummy' && !m.elite && m.id !== 'goblin_gold');
     const lv = d.level + 1;
     waves = [spawnMonster(pick(ctx.rng, pool).id, lv, { elite: true })];
   } else {
@@ -88,6 +91,7 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
     if (locationId === 'forest' && lv < 5) pool = pool.filter((id) => id !== 'slime_red');
     let id = pick(ctx.rng, pool);
     if (locationId === 'forest' && ctx.rng() < 0.03) id = 'slime_king';
+    else if (ctx.rng() < GOLD_GOBLIN_CHANCE) id = 'goblin_gold';
     waves = [spawnMonster(id, lv)];
     if (getMonster(id).elite) canEscape = true;
   }

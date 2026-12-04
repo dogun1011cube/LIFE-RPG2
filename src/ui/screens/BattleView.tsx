@@ -108,7 +108,15 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pAttack': {
         const melee = MELEE_FX.includes(ev.fx);
-        later(melee ? (ev.hitIndex === 0 ? 150 : 0) : 260, () => {
+        if (scene.skill) {
+          // skill hits: sound and HP bar follow the animation's moment of impact
+          scene.onImpact = (big) => {
+            if (ev.miss) return playSfx('miss');
+            playSfx(big ? 'explode' : ev.crit ? 'crit' : ev.fx === 'chain' ? 'zap' : melee ? 'sword' : ev.type === 'holy' ? 'heal' : 'magic');
+            setTimeout(() => playSfx(getMonster(battleRef.current!.monster.defId).family === 'slime' ? 'slime' : 'hit'), 60);
+            setMHp(ev.mHp);
+          };
+        } else later(melee ? (ev.hitIndex === 0 ? 150 : 0) : 260, () => {
           if (ev.miss) playSfx('miss');
           else {
             playSfx(ev.crit ? 'crit' : melee ? 'sword' : ev.type === 'holy' ? 'heal' : 'magic');
@@ -141,6 +149,10 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         setPMp(ev.pMp);
         if (ev.hp) pushLog(`HP ${ev.hp} 회복!`, 'good');
         if (ev.mp) pushLog(`MP ${ev.mp} 회복!`, 'good');
+        await scene.play(ev);
+        return;
+      case 'pSkill':
+        playSfx(ev.ult ? 'ultimate' : 'skill');
         await scene.play(ev);
         return;
       case 'pBuff':

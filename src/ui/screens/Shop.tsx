@@ -280,7 +280,7 @@ export function Shop() {
           </Win>
         </div>
       ) : (
-        <Win className="sell-list" title="SELL" sub="판매 — 가격의 40% · 우클릭으로 잠금">
+        <Win className="sell-list" title="SELL" sub="판매 — 가격의 60% · 우클릭으로 잠금">
           <div className="sell-all-bar">
             <select className="input" style={{ width: 150 }} value={scope} onChange={(e) => setScope(e.target.value as SellScope)}>
               <option value="equipment">장비만</option>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { canonicalSubject, STAT_LABEL, STUDY_SECONDS_PER_TRAINING_POINT } from '../../data/subjects';
 import { goalSeconds } from '../../game/day';
-import { subjectTotals } from '../../game/progression';
+import { levelFromExp, subjectTotals } from '../../game/progression';
 import {
   addCustomSubject,
   addDefaultSubjects,
@@ -16,6 +16,7 @@ import {
   previewStudyReward,
   recordStudy,
   startTimer,
+  studyGoldPerMinute,
   timerElapsedMs,
   todayRecords,
   todaySeconds,
@@ -214,7 +215,7 @@ export function Study() {
             <PixelIcon icon="book" tint="#2a1a00" size={20} /> RECORD STUDY {seconds >= 60 ? `· ${resolved} ${fmtDuration(seconds, showSec)}` : ''}
           </Btn>
           <div className="tiny dim" style={{ marginTop: 6 }}>
-            1분 = 1 EXP · 0.5 G · 10분마다 기력 1 · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
+            1분 = 1 EXP · {Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp))).toLocaleString()} G (레벨이 오를수록 증가) · 10분마다 기력 1 · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
           </div>
         </Win>
 
