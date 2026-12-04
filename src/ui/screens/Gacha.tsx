@@ -8,11 +8,14 @@ import type { Rarity } from '../../game/types';
 import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { AscendedLayers, Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
-import { CharBanner, PetBanner } from './GachaBanners';
+import { CharBanner, gridPick, gridRevealStep, PetBanner } from './GachaBanners';
 import { bestTier, CardStars, StarFall } from '../StarFall';
 import { confirmDialog, useHotkey } from '../uiStore';
 
-const AUTO_TARGETS: Rarity[] = ['rare', 'epic', 'legendary', 'mythic', 's', 'ss'];
+/** Auto-summon stop targets; 'none' = never stop early (pull the full count). */
+type AutoTarget = Rarity | 'none';
+const AUTO_TARGETS: AutoTarget[] = ['rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'none'];
+const targetLabel = (t: AutoTarget) => (t === 'none' ? '끝까지 (멈추지 않음)' : `${RARITY_INFO[t].ko} 이상`);
 const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
   target: '목표 등급 획득! 자동 소환을 멈췄습니다.',
   max: '설정한 최대 횟수에 도달했습니다.',
@@ -20,12 +23,7 @@ const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
 };
 
 type Phase = 'idle' | 'charge' | 'reveal';
-type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: Rarity; max: number };
-
-/** Cells revealed per tick in an auto-summon result, so even 1000 pulls finish in ~2.5 s. */
-function autoRevealStep(total: number) {
-  return Math.max(1, Math.ceil(total / 70));
-}
+type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: AutoTarget; max: number };
 
 /** One cell of the auto-summon result grid; memoised so each reveal tick renders only the new cells. */
 const AutoCell = memo(function AutoCell({ itemId, rarity, best }: { itemId: string; rarity: Rarity; best: boolean }) {
@@ -44,7 +42,7 @@ function EquipBanner() {
   const [flipped, setFlipped] = useState(0);
   const [tab, setTab] = useState<'rates' | 'history'>('rates');
   const [auto, setAuto] = useState<AutoGachaResult | null>(null);
-  const [autoTarget, setAutoTarget] = useState<Rarity>('legendary');
+  const [autoTarget, setAutoTarget] = useState<AutoTarget>('legendary');
   const [autoMax, setAutoMax] = useState<number>(30);
   const [last, setLast] = useState<LastPull | null>(null);
 
@@ -62,8 +60,8 @@ function EquipBanner() {
   };
 
 
-  const runAuto = (target: Rarity, max: number) => {
-    const r = act((d, c) => autoGacha(d, c, { stopAt: target, maxPulls: max }));
+  const runAuto = (target: AutoTarget, max: number) => {
+    const r = act((d, c) => autoGacha(d, c, { stopAt: target === 'none' ? null : target, maxPulls: max }));
     if (!r.ok) return;
     setLast({ kind: 'auto', target, max });
     setAuto(r.value);
@@ -76,36 +74,35 @@ function EquipBanner() {
     const maxCost = autoGachaMaxCost(autoMax);
     const ok = await confirmDialog({
       title: '자동 소환',
-      text: `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax}회 자동으로 소환합니다.\n1회 ${GACHA.auto} G (일반 소환 ${GACHA.single} G보다 비쌈) · 최대 ${maxCost.toLocaleString()} G\n목표 등급이 나오거나 골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${GACHA.auto} G (일반 소환 ${GACHA.single} G보다 비쌈) · 최대 ${maxCost.toLocaleString()} G\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
       ok: '자동 소환 시작',
     });
     if (!ok) return;
     runAuto(autoTarget, autoMax);
   };
 
+  // what the reveal walks through: every card, or the auto-summon grid (the best GRID_MAX when there are more)
+  const cells = useMemo(() => (auto ? gridPick(results, (r) => RARITIES.indexOf(r.rarity)) : results.map((v, i) => ({ v, i }))), [results, auto]);
   useEffect(() => {
-    if (phase !== 'reveal' || flipped >= results.length) return;
+    if (phase !== 'reveal' || flipped >= cells.length) return;
     const isAuto = !!auto;
     const t = setTimeout(
       () => {
-        const r = results[flipped];
-        const ri = RARITIES.indexOf(r.rarity);
-        const step = isAuto ? autoRevealStep(results.length) : 1;
-        const batch = results.slice(flipped, flipped + step);
-        const top = Math.max(ri, ...batch.map((x) => RARITIES.indexOf(x.rarity)));
-        const end = Math.min(results.length, flipped + step);
-        if (!isAuto || top >= 2 || end === results.length) playSfx(top >= 4 ? 'gachaLegend' : top >= 2 ? 'gachaRare' : 'gachaReveal');
+        const step = isAuto ? gridRevealStep(cells.length) : 1;
+        const end = Math.min(cells.length, flipped + step);
+        const top = cells.slice(flipped, end).reduce((a, c) => Math.max(a, RARITIES.indexOf(c.v.rarity)), 0);
+        if (!isAuto || top >= 2 || end === cells.length) playSfx(top >= 4 ? 'gachaLegend' : top >= 2 ? 'gachaRare' : 'gachaReveal');
         setFlipped(end);
       },
-      isAuto ? (results.length > 40 ? 35 : 70) : flipped === 0 ? 150 : 230,
+      isAuto ? (cells.length > 40 ? 35 : 70) : flipped === 0 ? 150 : 230,
     );
     return () => clearTimeout(t);
-  }, [phase, flipped, results, auto]);
+  }, [phase, flipped, cells, auto]);
 
-  const done = phase === 'reveal' && flipped >= results.length;
+  const done = phase === 'reveal' && flipped >= cells.length;
   const busy = phase === 'charge' || (phase === 'reveal' && !done);
   const lastCost = !last ? GACHA.single : last.kind === 'auto' ? GACHA.auto : last.n === 10 ? GACHA.multi : GACHA.single;
-  const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max}회 · ${RARITY_INFO[last.target].ko} 이상` : `${last.n}회`;
+  const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max.toLocaleString()}회${last.target === 'none' ? '' : ` · ${RARITY_INFO[last.target].ko} 이상`}` : `${last.n}회`;
   const repeat = () => {
     if (!last || last.kind === 'pull') pull(last?.kind === 'pull' ? last.n : 1);
     else runAuto(last.target, last.max);
@@ -115,7 +112,7 @@ function EquipBanner() {
   useHotkey('g', () => {
     if (phase === 'charge') return;
     if (phase === 'reveal' && !done) {
-      setFlipped(results.length);
+      setFlipped(cells.length);
       return;
     }
     if (s.player.gold < lastCost) return;
@@ -146,8 +143,8 @@ function EquipBanner() {
         {phase === 'reveal' && auto && (
           <div className="auto-reveal">
             <div className="auto-grid">
-              {results.slice(0, flipped).map((r, i) => (
-                <AutoCell key={i} itemId={r.itemId} rarity={r.rarity} best={i === auto.bestIndex && flipped >= results.length} />
+              {cells.slice(0, flipped).map(({ v: r, i }) => (
+                <AutoCell key={i} itemId={r.itemId} rarity={r.rarity} best={i === auto.bestIndex && done} />
               ))}
             </div>
             {done && (
@@ -155,7 +152,7 @@ function EquipBanner() {
                 <div className="small gold-t">{STOP_TEXT[auto.stopReason]}</div>
                 <div className="row wrap small" style={{ gap: 10, justifyContent: 'center' }}>
                   <span>
-                    소환 <b>{results.length}</b>회
+                    소환 <b>{results.length.toLocaleString()}</b>회
                   </span>
                   <span>
                     사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b>
@@ -164,11 +161,16 @@ function EquipBanner() {
                     const n = rarityCounts.get(r) || 0;
                     return n ? (
                       <span key={r}>
-                        <RarityText rarity={r}>{RARITY_INFO[r].ko}</RarityText> {n}
+                        <RarityText rarity={r}>{RARITY_INFO[r].ko}</RarityText> {n.toLocaleString()}
                       </span>
                     ) : null;
                   })}
                 </div>
+                {results.length > cells.length && (
+                  <div className="tiny muted">
+                    등급이 높은 {cells.length.toLocaleString()}개만 보여줘요. (전체 {results.length.toLocaleString()}개)
+                  </div>
+                )}
                 <div className="auto-best">
                   <span className="tiny muted">최고 등급</span>
                   <ItemIcon item={results[auto.bestIndex].itemId} size={40} />
@@ -234,20 +236,20 @@ function EquipBanner() {
           <div className="row wrap" style={{ gap: 8 }}>
             <label className="small row" style={{ gap: 6 }}>
               목표
-              <select className="input" style={{ width: 120 }} value={autoTarget} onChange={(e) => setAutoTarget(e.target.value as Rarity)}>
+              <select className="input" style={{ width: 150 }} value={autoTarget} onChange={(e) => setAutoTarget(e.target.value as AutoTarget)}>
                 {AUTO_TARGETS.map((r) => (
                   <option key={r} value={r}>
-                    {RARITY_INFO[r].ko} 이상
+                    {targetLabel(r)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="small row" style={{ gap: 6 }}>
               최대
-              <select className="input" style={{ width: 90 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
+              <select className="input" style={{ width: 110 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
                 {GACHA.autoMaxPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n}회
+                    {n.toLocaleString()}회
                   </option>
                 ))}
               </select>
@@ -258,7 +260,7 @@ function EquipBanner() {
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요. 편한 대신 일반 소환보다 1회당 {GACHA.auto - GACHA.single} G 비쌉니다.
+            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환보다 1회당 {GACHA.auto - GACHA.single} G 비쌉니다.
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>

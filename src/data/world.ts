@@ -67,9 +67,9 @@ export const GACHA = {
   single: 150,
   multi: 1350,
   auto: 250, // per pull — auto summon is a premium convenience (single 150, 10-pull 135)
-  autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000] as const,
+  autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000] as const,
   /** Hard cap for one auto-summon run. */
-  autoMaxCap: 1000,
+  autoMaxCap: 10000,
   pity: 60, // guaranteed Legendary+ after this many pulls without one
   rates: [
     ['common', 45],

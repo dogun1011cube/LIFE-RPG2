@@ -238,6 +238,9 @@ export const PET_GACHA = {
   ] as [Rarity, number][],
   /** Guaranteed Epic+ after this many pulls without one. */
   pity: 40,
+  /** Bulk summon (연속 소환): pull counts offered (whole 10-pulls) and the cap for one run. */
+  bulkPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000] as const,
+  bulkMax: 10000,
 };
 
 /** Character summon (캐릭터 소환): every pull gives shards of a character you don't own yet. */
