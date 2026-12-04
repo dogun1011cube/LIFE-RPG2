@@ -1,15 +1,23 @@
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { WEAPON_KINDS } from '../../data/weapons';
 import { ARMOR_MATERIALS } from '../../data/armor';
 import { ACC_KINDS } from '../../data/accessories';
 import { getItem, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import type { BatchSynthResult, SynthResult } from '../../game/inventory';
-import { autoPickSynth, batchSynthesize, batchSynthPreview, checkSynthesis, nextRarity, SYNTH_COST, SYNTH_COUNT, SYNTH_GREAT_CHANCE, synthCandidates, synthesize } from '../../game/inventory';
-import type { Rarity } from '../../game/types';
+import { autoPickSynth, batchSynthesize, batchSynthPreview, checkSynthesis, nextRarity, SYNTH_COST, SYNTH_COUNT, SYNTH_GREAT_CHANCE, synthCandidateCounts, synthCandidates, synthesize } from '../../game/inventory';
+import type { InventoryEntry, Rarity } from '../../game/types';
 import { isMythicPlus, RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, ItemSlot, Modal, PixelIcon, RarityText } from '../components';
+import { Btn, calmClass, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged } from '../components';
 import { confirmDialog } from '../uiStore';
+
+/** Candidate slots per page. */
+const SYNTH_PAGE = 120;
+
+const CandSlot = memo(function CandSlot(props: { e: InventoryEntry; selected: boolean; onToggle: (uid: string) => void }) {
+  const { e } = props;
+  return <ItemSlot item={e.itemId} plus={e.plus} selected={props.selected} onClick={() => props.onToggle(e.uid)} />;
+});
 
 /** 합성소 — 같은 등급 장비 3개 + 골드 → 다음 등급 장비 1개. */
 export function SynthesisPanel() {
@@ -18,20 +26,29 @@ export function SynthesisPanel() {
   const [sel, setSel] = useState<string[]>([]);
   const [result, setResult] = useState<SynthResult | null>(null);
 
-  const cands = synthCandidates(s, rarity);
-  const chosen = sel.filter((u) => cands.some((c) => c.uid === u));
+  // one pass for the tab counts, one for this tab's materials — only when the bag changes
+  const counts = useMemo(() => synthCandidateCounts(s), [s.inventory, s.player.equipment]);
+  const cands = useMemo(() => synthCandidates(s, rarity), [s.inventory, s.player.equipment, rarity]);
+  const candById = useMemo(() => new Map(cands.map((e) => [e.uid, e])), [cands]);
+  const chosen = sel.filter((u) => candById.has(u));
   const chk = checkSynthesis(s, chosen);
+  const paged = usePaged(cands, SYNTH_PAGE, rarity);
   const target = nextRarity(rarity)!;
   const cost = SYNTH_COST[rarity];
   const slotHint = chosen.length === SYNTH_COUNT ? chk.slot : undefined;
 
-  const toggle = (u: string) => {
-    if (chosen.includes(u)) setSel(chosen.filter((x) => x !== u));
-    else if (chosen.length < SYNTH_COUNT) setSel([...chosen, u]);
-  };
+  const toggle = useCallback(
+    (u: string) =>
+      setSel((prev) => {
+        const cur = prev.filter((x) => candById.has(x));
+        if (cur.includes(u)) return cur.filter((x) => x !== u);
+        return cur.length < SYNTH_COUNT ? [...cur, u] : cur;
+      }),
+    [candById],
+  );
 
   const run = async () => {
-    const risky = chosen.map((u) => s.inventory.find((e) => e.uid === u)!).filter((e) => e.plus >= 3 || getItem(e.itemId).unique);
+    const risky = chosen.map((u) => candById.get(u)!).filter((e) => e.plus >= 3 || getItem(e.itemId).unique);
     if (risky.length) {
       const ok = await confirmDialog({
         title: '합성 확인',
@@ -54,7 +71,7 @@ export function SynthesisPanel() {
         같은 등급 장비 <b>{SYNTH_COUNT}개</b>와 골드를 넣으면 <b>한 단계 높은 등급</b>의 장비가 무작위로 나와요. 신화 위로는 <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span> → <span className="r-secret">시크릿</span> → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>까지 올라가요. 세 재료의 부위가 모두 같으면 같은 부위가, 같은 계열 무기·같은 소재 방어구·같은 종류 장신구 3개면 그 계열/소재/종류가 유지되고, {Math.round(SYNTH_GREAT_CHANCE * 100)}% 확률로 <span className="gold-t">대성공</span>(+1~+3 강화된 상태)!
       </div>
       <div className="tabs" style={{ marginTop: 8 }}>
-        {RARITIES.filter((r) => r !== TOP_RARITY && (!isMythicPlus(r) || r === 'mythic' || r === rarity || synthCandidates(s, r).length > 0)).map((r) => (
+        {RARITIES.filter((r) => r !== TOP_RARITY && (!isMythicPlus(r) || r === 'mythic' || r === rarity || (counts[r] || 0) > 0)).map((r) => (
           <button
             key={r}
             className={`tab ${rarity === r ? 'on' : ''}`}
@@ -63,7 +80,7 @@ export function SynthesisPanel() {
               setSel([]);
             }}
           >
-            <span className={rarity === r ? '' : `r-${r}`}>{RARITY_INFO[r].ko}</span> {synthCandidates(s, r).length}
+            <span className={rarity === r ? '' : `r-${r}`}>{RARITY_INFO[r].ko}</span> {counts[r] || 0}
           </button>
         ))}
       </div>
@@ -72,7 +89,7 @@ export function SynthesisPanel() {
         <div className="synth-mats">
           {Array.from({ length: SYNTH_COUNT }, (_, i) => {
             const u = chosen[i];
-            const e = u ? s.inventory.find((x) => x.uid === u) : null;
+            const e = u ? candById.get(u) : null;
             return e ? (
               <ItemSlot key={u} item={e.itemId} plus={e.plus} onClick={() => toggle(u)} />
             ) : (
@@ -115,11 +132,15 @@ export function SynthesisPanel() {
       {cands.length === 0 ? (
         <div className="empty-state small">이 등급의 남는 장비가 없어요. 전투 전리품·보물상자·소환으로 모아 보세요.</div>
       ) : (
-        <div className="inv-grid" style={{ marginTop: 6 }}>
-          {cands.map((e) => (
-            <ItemSlot key={e.uid} item={e.itemId} plus={e.plus} selected={chosen.includes(e.uid)} onClick={() => toggle(e.uid)} />
-          ))}
-        </div>
+        <>
+          <Pager {...paged} />
+          <div className={'inv-grid' + calmClass(paged.items.map((e) => getItem(e.itemId).rarity))} style={{ marginTop: 6 }}>
+            {paged.items.map((e) => (
+              <CandSlot key={e.uid} e={e} selected={chosen.includes(e.uid)} onToggle={toggle} />
+            ))}
+          </div>
+          <Pager {...paged} />
+        </>
       )}
 
       {result && (
@@ -159,8 +180,9 @@ function BatchSynthBox({ rarity, onDone }: { rarity: Rarity; onDone: () => void 
   const [done, setDone] = useState<BatchSynthResult | null>(null);
   const tgt = RARITIES.indexOf(target) > RARITIES.indexOf(rarity) ? target : next;
   const targets = RARITIES.filter((r) => RARITIES.indexOf(r) > RARITIES.indexOf(rarity));
-  const opts = { target: tgt, includeUpgraded, sameSlotOnly };
-  const pv = batchSynthPreview(s, rarity, opts);
+  const opts = useMemo(() => ({ target: tgt, includeUpgraded, sameSlotOnly }), [tgt, includeUpgraded, sameSlotOnly]);
+  // the preview plans every trio — recompute only when its inputs change
+  const pv = useMemo(() => batchSynthPreview(s, rarity, opts), [s.inventory, s.player.equipment, s.player.gold, rarity, opts]);
   const stepText = pv.steps
     .filter((x) => x.trios > 0)
     .map((x) => `${RARITY_INFO[x.rarity].ko}→${RARITY_INFO[nextRarity(x.rarity)!].ko} ${x.trios}회`)
@@ -186,9 +208,12 @@ function BatchSynthBox({ rarity, onDone }: { rarity: Rarity; onDone: () => void 
     }
   };
 
-  const finalSorted = done ? done.final.slice().sort((a, b) => RARITIES.indexOf(getItem(b.itemId).rarity) - RARITIES.indexOf(getItem(a.itemId).rarity) || b.plus - a.plus) : [];
-  const counts = new Map<Rarity, number>();
-  for (const r of finalSorted) counts.set(getItem(r.itemId).rarity, (counts.get(getItem(r.itemId).rarity) || 0) + 1);
+  const { finalSorted, counts } = useMemo(() => {
+    const finalSorted = done ? done.final.slice().sort((a, b) => RARITIES.indexOf(getItem(b.itemId).rarity) - RARITIES.indexOf(getItem(a.itemId).rarity) || b.plus - a.plus) : [];
+    const counts = new Map<Rarity, number>();
+    for (const r of finalSorted) counts.set(getItem(r.itemId).rarity, (counts.get(getItem(r.itemId).rarity) || 0) + 1);
+    return { finalSorted, counts };
+  }, [done]);
 
   return (
     <div className="batch-synth">

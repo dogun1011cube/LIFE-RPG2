@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { getItem, ITEMS, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import { isEquipped } from '../../game/core';
 import type { ChestResult } from '../../game/inventory';
@@ -7,7 +7,7 @@ import { scaledStats } from '../../game/progression';
 import { RARITIES } from '../../game/types';
 import type { EquipPosition, InventoryEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, HeroSprite, ItemIcon, ItemSlot, Modal, PixelIcon, RarityText, Win } from '../components';
+import { Btn, calmClass, HeroSprite, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
 import { equippedFor, StatCompare } from './Shop';
 import { SynthesisPanel } from './SynthesisPanel';
@@ -15,24 +15,47 @@ import { familyLabel, GearCodex, GearFamilyLine, SetBonusSummary } from '../Gear
 
 type Filter = 'all' | 'equipment' | 'consumable' | 'special' | 'cosmetic' | 'synth' | 'codex';
 
+/** Slots per inventory page. */
+const INV_PAGE = 120;
+
+/** One inventory slot; memoised so selecting an item re-renders only two slots. */
+const InvSlot = memo(function InvSlot(props: { e: InventoryEntry; equipped: boolean; selected: boolean; onSelect: (uid: string) => void; onLock: (uid: string) => void }) {
+  const { e } = props;
+  return (
+    <ItemSlot
+      item={e.itemId}
+      qty={e.qty}
+      plus={e.plus}
+      equipped={props.equipped}
+      locked={!!e.locked}
+      selected={props.selected}
+      onClick={() => props.onSelect(e.uid)}
+      onRightClick={() => props.onLock(e.uid)}
+    />
+  );
+});
+
 export function Inventory() {
   const s = useGame();
   const [filter, setFilter] = useState<Filter>('all');
   const [sel, setSel] = useState<string | null>(null);
   const [chest, setChest] = useState<ChestResult | null>(null);
 
-  const entries = s.inventory
-    .filter((e) => filter === 'all' || filter === 'cosmetic' || filter === 'synth' || filter === 'codex' || getItem(e.itemId).category === filter)
-    .slice()
-    .sort((a, b) => {
-      const da = getItem(a.itemId);
-      const db = getItem(b.itemId);
-      const ea = isEquipped(s, a.uid) ? 1 : 0;
-      const eb = isEquipped(s, b.uid) ? 1 : 0;
-      if (ea !== eb) return eb - ea;
-      if (da.category !== db.category) return da.category.localeCompare(db.category);
-      return RARITIES.indexOf(db.rarity) - RARITIES.indexOf(da.rarity);
-    });
+  const equippedSet = useMemo(() => new Set(Object.values(s.player.equipment).filter(Boolean) as string[]), [s.player.equipment]);
+  // sorted once per change (keys precomputed — the comparator used to look everything up again)
+  const entries = useMemo(() => {
+    const keyed = s.inventory
+      .filter((e) => filter === 'all' || filter === 'cosmetic' || filter === 'synth' || filter === 'codex' || getItem(e.itemId).category === filter)
+      .map((e, i) => {
+        const d = getItem(e.itemId);
+        return { e, i, eq: equippedSet.has(e.uid) ? 1 : 0, cat: d.category, r: RARITIES.indexOf(d.rarity) };
+      });
+    keyed.sort((a, b) => b.eq - a.eq || (a.cat !== b.cat ? a.cat.localeCompare(b.cat) : 0) || b.r - a.r || a.i - b.i);
+    return keyed.map((k) => k.e);
+  }, [s.inventory, equippedSet, filter]);
+  const paged = usePaged(entries, INV_PAGE, filter);
+  const onSelect = useCallback((u: string) => setSel(u), []);
+  const onLock = useCallback((u: string) => act((d, c) => toggleLock(d, c, u)), []);
   const selEntry: InventoryEntry | undefined = s.inventory.find((e) => e.uid === sel) ?? (filter !== 'cosmetic' && filter !== 'synth' && filter !== 'codex' ? entries[0] : undefined);
   const def = selEntry ? getItem(selEntry.itemId) : null;
   const eq = selEntry ? isEquipped(s, selEntry.uid) : false;
@@ -45,7 +68,7 @@ export function Inventory() {
   };
 
   const cosmetics = ITEMS.filter((i) => i.category === 'cosmetic');
-  const totalSlots = Math.max(30, Math.ceil((entries.length + 1) / 6) * 6);
+  const totalSlots = paged.pages > 1 ? paged.items.length : Math.max(30, Math.ceil((paged.items.length + 1) / 6) * 6);
 
   return (
     <div className="inventory">
@@ -73,24 +96,18 @@ export function Inventory() {
           ) : filter === 'codex' ? (
             <GearCodex s={s} />
           ) : filter !== 'cosmetic' ? (
-            <div className="inv-grid">
-              {entries.map((e) => (
-                <ItemSlot
-                  key={e.uid}
-                  item={e.itemId}
-                  qty={e.qty}
-                  plus={e.plus}
-                  equipped={isEquipped(s, e.uid)}
-                  locked={!!e.locked}
-                  selected={selEntry?.uid === e.uid}
-                  onClick={() => setSel(e.uid)}
-                  onRightClick={() => act((d, c) => toggleLock(d, c, e.uid))}
-                />
-              ))}
-              {Array.from({ length: totalSlots - entries.length }, (_, i) => (
-                <div key={'e' + i} className="slot empty" />
-              ))}
-            </div>
+            <>
+              <Pager {...paged} />
+              <div className={'inv-grid' + calmClass(paged.items.map((e) => getItem(e.itemId).rarity))}>
+                {paged.items.map((e) => (
+                  <InvSlot key={e.uid} e={e} equipped={equippedSet.has(e.uid)} selected={selEntry?.uid === e.uid} onSelect={onSelect} onLock={onLock} />
+                ))}
+                {Array.from({ length: totalSlots - paged.items.length }, (_, i) => (
+                  <div key={'e' + i} className="slot empty" />
+                ))}
+              </div>
+              <Pager {...paged} />
+            </>
           ) : (
             <div className="cos-list">
               {(['title', 'cape', 'aura'] as const).map((kind) => (

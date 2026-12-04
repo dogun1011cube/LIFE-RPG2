@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
 import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
@@ -337,7 +337,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   const ch = getCharacter(battle.player.charId);
   const skills = ch.skills;
   const aff = affinityOf(mon.defId);
-  const items = s.inventory.filter((e) => getItem(e.itemId).battle);
+  const items = useMemo(() => s.inventory.filter((e) => getItem(e.itemId).battle), [s.inventory]);
   const isBoss = mon.boss;
   const p = battle.player;
 

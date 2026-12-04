@@ -1,19 +1,59 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { getItem, RARITY_INFO, SHOP_TABS } from '../../data/items';
 import { stageReqText } from '../../data/ranks';
 import { scaledStats } from '../../game/progression';
-import { isEquipped } from '../../game/core';
 import type { SellScope } from '../../game/inventory';
 import { sellAll, sellAllPreview, sellItem, sellPrice, toggleLock } from '../../game/inventory';
 import { buyItem, canBuy, dailyDeal, dealBought, dealPrice, shopItems } from '../../game/shop';
-import type { GameState, ItemDef, Rarity, ShopTab, StatBlock } from '../../game/types';
+import type { GameState, InventoryEntry, ItemDef, Rarity, ShopTab, StatBlock } from '../../game/types';
 import { RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, ItemIcon, ItemSlot, Modal, PixelIcon, RarityText, Win } from '../components';
+import { Btn, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
 import { FamilyBadge, familiesFor, familyLabel, FilterChips, GearFamilyLine, SLOT_OPTS, STAT_NAMES } from '../GearInfo';
 
 export { STAT_NAMES };
+
+/** Rows per page in the sell list. */
+const SELL_PAGE = 60;
+
+/** One row of the sell list (memoised: a lock/sell re-renders only that row). */
+const SellRow = memo(function SellRow({ e, eq, excluded }: { e: InventoryEntry; eq: boolean; excluded: boolean }) {
+  const def = getItem(e.itemId);
+  return (
+    <div
+      className={`shop-row ${e.locked ? 'locked-row' : ''}`}
+      onContextMenu={(ev) => {
+        ev.preventDefault();
+        act((d, c) => toggleLock(d, c, e.uid));
+      }}
+      title="우클릭: 잠금 / 잠금 해제"
+    >
+      <button className={`lock-btn ${e.locked ? 'on' : ''}`} onClick={() => act((d, c) => toggleLock(d, c, e.uid))} title={e.locked ? '잠금 해제' : '잠금'} aria-label={e.locked ? '잠금 해제' : '잠금'}>
+        <PixelIcon icon="lock" tint={e.locked ? '#ffd43b' : '#5c638f'} size={16} />
+      </button>
+      <ItemIcon item={def} size={28} />
+      <span className="grow">
+        <RarityText rarity={def.rarity}>
+          {def.name}
+          {e.plus ? ` +${e.plus}` : ''}
+        </RarityText>
+        {e.qty > 1 && <span className="tiny muted"> ×{e.qty}</span>}
+        {eq && <span className="tag" style={{ marginLeft: 6, background: 'var(--gold)' }}>장착 중</span>}
+        {e.locked && <span className="tag" style={{ marginLeft: 6, background: '#ffd43b' }}>잠금</span>}
+        {excluded && (
+          <span className="tag" style={{ marginLeft: 6, background: '#3c4697', color: '#dbe4ff' }}>
+            모두 판매 제외
+          </span>
+        )}
+      </span>
+      <span className="gold-t num small">{sellPrice(e)} G</span>
+      <Btn size="sm" variant="ghost" disabled={eq || !!e.locked} onClick={() => act((d, c) => sellItem(d, c, e.uid, 1))}>
+        판매
+      </Btn>
+    </div>
+  );
+});
 
 export function equippedFor(s: GameState, def: ItemDef): StatBlock {
   if (!def.slot) return {};
@@ -70,6 +110,10 @@ export function Shop() {
   const [fam, setFam] = useState<string>('all');
   const [slotF, setSlotF] = useState<string>('all');
 
+  // the sell tab: preview computed once per change, rows paged
+  const sellPv = useMemo(() => (tab === 'sell' ? sellAllPreview(s, scope, maxRarity) : null), [tab, s.inventory, s.player.equipment, scope, maxRarity]);
+  const equippedSet = useMemo(() => new Set(Object.values(s.player.equipment).filter(Boolean) as string[]), [s.player.equipment]);
+  const sellPaged = usePaged(s.inventory, SELL_PAGE, tab);
   const doSellAll = async () => {
     const p = sellAllPreview(s, scope, maxRarity);
     if (!p.entries.length) return;
@@ -294,51 +338,21 @@ export function Shop() {
               ))}
             </select>
             <span className="small muted grow">
-              판매 예정 {sellAllPreview(s, scope, maxRarity).count}개 · <b className="gold-t">{sellAllPreview(s, scope, maxRarity).gold.toLocaleString()} G</b> (장착·잠금·상위 등급 제외)
+              판매 예정 {sellPv?.count ?? 0}개 · <b className="gold-t">{(sellPv?.gold ?? 0).toLocaleString()} G</b> (장착·잠금·상위 등급 제외)
             </span>
-            <Btn variant="red" size="sm" disabled={!sellAllPreview(s, scope, maxRarity).entries.length} onClick={doSellAll} sfx={null}>
+            <Btn variant="red" size="sm" disabled={!sellPv?.entries.length} onClick={doSellAll} sfx={null}>
               모두 판매
             </Btn>
           </div>
           {s.inventory.length === 0 && <div className="empty-state">팔 아이템이 없습니다.</div>}
-          {s.inventory.map((e) => {
+          <Pager {...sellPaged} />
+          {sellPaged.items.map((e) => {
             const def = getItem(e.itemId);
-            const eq = isEquipped(s, e.uid);
-            return (
-              <div
-                key={e.uid}
-                className={`shop-row ${e.locked ? 'locked-row' : ''}`}
-                onContextMenu={(ev) => {
-                  ev.preventDefault();
-                  act((d, c) => toggleLock(d, c, e.uid));
-                }}
-                title="우클릭: 잠금 / 잠금 해제"
-              >
-                <button className={`lock-btn ${e.locked ? 'on' : ''}`} onClick={() => act((d, c) => toggleLock(d, c, e.uid))} title={e.locked ? '잠금 해제' : '잠금'} aria-label={e.locked ? '잠금 해제' : '잠금'}>
-                  <PixelIcon icon="lock" tint={e.locked ? '#ffd43b' : '#5c638f'} size={16} />
-                </button>
-                <ItemIcon item={def} size={28} />
-                <span className="grow">
-                  <RarityText rarity={def.rarity}>
-                    {def.name}
-                    {e.plus ? ` +${e.plus}` : ''}
-                  </RarityText>
-                  {e.qty > 1 && <span className="tiny muted"> ×{e.qty}</span>}
-                  {eq && <span className="tag" style={{ marginLeft: 6, background: 'var(--gold)' }}>장착 중</span>}
-                  {e.locked && <span className="tag" style={{ marginLeft: 6, background: '#ffd43b' }}>잠금</span>}
-                  {!eq && !e.locked && (scope === 'all' || def.category === 'equipment') && RARITIES.indexOf(def.rarity) > RARITIES.indexOf(maxRarity) && (
-                    <span className="tag" style={{ marginLeft: 6, background: '#3c4697', color: '#dbe4ff' }}>
-                      모두 판매 제외
-                    </span>
-                  )}
-                </span>
-                <span className="gold-t num small">{sellPrice(e)} G</span>
-                <Btn size="sm" variant="ghost" disabled={eq || !!e.locked} onClick={() => act((d, c) => sellItem(d, c, e.uid, 1))}>
-                  판매
-                </Btn>
-              </div>
-            );
+            const eq = equippedSet.has(e.uid);
+            const excluded = !eq && !e.locked && (scope === 'all' || def.category === 'equipment') && RARITIES.indexOf(def.rarity) > RARITIES.indexOf(maxRarity);
+            return <SellRow key={e.uid} e={e} eq={eq} excluded={excluded} />;
           })}
+          <Pager {...sellPaged} />
         </Win>
       )}
 

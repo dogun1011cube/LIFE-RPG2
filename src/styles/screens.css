@@ -1758,6 +1758,17 @@
   gap: 6px;
   justify-items: center;
 }
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.pager .btn {
+  min-width: 34px;
+}
 .paper-doll {
   display: grid;
   grid-template-columns: 140px 1fr;

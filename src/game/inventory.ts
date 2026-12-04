@@ -1,7 +1,7 @@
 import { getItem, ITEMS, itemValue, RARITY_INFO } from '../data/items';
 import { CHESTS } from '../data/world';
 import type { Ctx } from './core';
-import { addItem, clampVitals, GameError, gainExp, gainGold, goldScale, isEquipped, removeEntry, sfx, spendGold, toast } from './core';
+import { addItem, clampVitals, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
 import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
@@ -85,23 +85,39 @@ export type SellScope = 'equipment' | 'all';
  */
 export function sellAllPreview(s: GameState, scope: SellScope, maxRarity: Rarity = TOP_RARITY) {
   const cap = RARITIES.indexOf(maxRarity);
-  const inScope = (e: InventoryEntry) => scope === 'all' || getItem(e.itemId).category === 'equipment';
-  const entries = s.inventory.filter((e) => {
-    if (isEquipped(s, e.uid) || e.locked || !inScope(e)) return false;
-    return RARITIES.indexOf(getItem(e.itemId).rarity) <= cap;
-  });
-  const gold = entries.reduce((a, e) => a + sellPrice(e) * e.qty, 0);
-  const skippedLocked = s.inventory.filter((e) => e.locked && inScope(e)).length;
-  const skippedEquipped = s.inventory.filter((e) => isEquipped(s, e.uid)).length;
-  const skippedHigher = s.inventory.filter((e) => !isEquipped(s, e.uid) && !e.locked && inScope(e) && RARITIES.indexOf(getItem(e.itemId).rarity) > cap).length;
-  const highRarity = entries.filter((e) => RARITIES.indexOf(getItem(e.itemId).rarity) >= RARITIES.indexOf('epic')).length;
-  return { entries, gold, count: entries.reduce((a, e) => a + e.qty, 0), skippedLocked, skippedEquipped, skippedHigher, highRarity };
+  const epic = RARITIES.indexOf('epic');
+  const equipped = equippedUids(s);
+  const entries: InventoryEntry[] = [];
+  let gold = 0;
+  let count = 0;
+  let skippedLocked = 0;
+  let skippedEquipped = 0;
+  let skippedHigher = 0;
+  let highRarity = 0;
+  for (const e of plain(s.inventory)) {
+    const def = getItem(e.itemId);
+    const inScope = scope === 'all' || def.category === 'equipment';
+    const isEq = equipped.has(e.uid);
+    if (isEq) skippedEquipped++;
+    if (e.locked && inScope) skippedLocked++;
+    if (isEq || e.locked || !inScope) continue;
+    const ri = RARITIES.indexOf(def.rarity);
+    if (ri > cap) {
+      skippedHigher++;
+      continue;
+    }
+    entries.push(e);
+    gold += sellPrice(e) * e.qty;
+    count += e.qty;
+    if (ri >= epic) highRarity++;
+  }
+  return { entries, gold, count, skippedLocked, skippedEquipped, skippedHigher, highRarity };
 }
 
 export function sellAll(s: GameState, ctx: Ctx, scope: SellScope, maxRarity: Rarity = TOP_RARITY) {
   const p = sellAllPreview(s, scope, maxRarity);
   if (!p.entries.length) throw new GameError('판매할 아이템이 없습니다. (장착·잠금·선택한 등급보다 높은 아이템은 제외돼요)');
-  for (const e of p.entries) removeEntry(s, e.uid, e.qty);
+  removeEntries(s, new Map(p.entries.map((e) => [e.uid, e.qty])));
   const g = gainGold(s, p.gold);
   toast(ctx, 'gold', 'SOLD ALL', `${p.count}개 판매 → +${g.toLocaleString()} G (장착 ${p.skippedEquipped}·잠금 ${p.skippedLocked}·상위 등급 ${p.skippedHigher} 제외)`);
   sfx(ctx, 'coin');
@@ -249,19 +265,52 @@ export function nextRarity(r: Rarity): Rarity | null {
   return i >= 0 && i < RARITIES.length - 1 ? RARITIES[i + 1] : null;
 }
 
+/** uids of the equipped entries. */
+export function equippedUids(s: GameState): Set<string> {
+  return new Set(Object.values(s.player.equipment).filter((u): u is string => !!u));
+}
+
+function isSynthMaterial(e: InventoryEntry, equipped: Set<string>, rarity?: Rarity) {
+  const d = getItem(e.itemId);
+  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
+}
+
 /** Equipment entries that can be used as synthesis material. */
 export function synthCandidates(s: GameState, rarity?: Rarity): InventoryEntry[] {
-  return s.inventory.filter((e) => {
-    const d = getItem(e.itemId);
-    return d.category === 'equipment' && !isEquipped(s, e.uid) && !e.locked && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
-  });
+  const equipped = equippedUids(s);
+  return plain(s.inventory).filter((e) => isSynthMaterial(e, equipped, rarity));
+}
+
+/** Number of synthesis materials per rarity (one pass over the inventory). */
+export function synthCandidateCounts(s: GameState): Partial<Record<Rarity, number>> {
+  const equipped = equippedUids(s);
+  const out: Partial<Record<Rarity, number>> = {};
+  for (const e of plain(s.inventory)) {
+    if (!isSynthMaterial(e, equipped)) continue;
+    const r = getItem(e.itemId).rarity;
+    out[r] = (out[r] || 0) + 1;
+  }
+  return out;
 }
 
 /** Item family used by synthesis: weapon kind, armor material or accessory kind. */
 export type SynthFamily = Partial<Pick<ItemDef, 'kind' | 'material' | 'accKind'>>;
 
+const SYNTH_POOL_CACHE = new Map<string, ItemDef[]>();
+
+/** Possible synthesis results (cached: the item list never changes at runtime). Do not mutate the result. */
 export function synthResultPool(target: Rarity, slot?: string, family?: SynthFamily | WeaponKind) {
   const fam: SynthFamily = typeof family === 'string' ? { kind: family } : family || {};
+  const key = `${target}|${slot ?? ''}|${fam.kind ?? ''}|${fam.material ?? ''}|${fam.accKind ?? ''}`;
+  let pool = SYNTH_POOL_CACHE.get(key);
+  if (!pool) {
+    pool = buildSynthPool(target, slot, fam);
+    SYNTH_POOL_CACHE.set(key, pool);
+  }
+  return pool;
+}
+
+function buildSynthPool(target: Rarity, slot: string | undefined, fam: SynthFamily) {
   const base = ITEMS.filter((i) => i.category === 'equipment' && i.rarity === target && i.gacha && !i.unique);
   if (slot) {
     const same = base.filter((i) => i.slot === slot);
@@ -289,11 +338,18 @@ export interface SynthCheck {
 
 export function checkSynthesis(s: GameState, uids: string[]): SynthCheck {
   if (new Set(uids).size !== SYNTH_COUNT || uids.length !== SYNTH_COUNT) return { ok: false, reason: `같은 등급 장비 ${SYNTH_COUNT}개를 넣어 주세요.` };
-  const entries = uids.map((u) => s.inventory.find((e) => e.uid === u));
+  const want = new Set(uids);
+  const found = new Map<string, InventoryEntry>();
+  for (const e of plain(s.inventory)) if (want.has(e.uid)) found.set(e.uid, e);
+  return checkSynthEntries(uids.map((u) => found.get(u)), equippedUids(s));
+}
+
+/** The synthesis rules for three looked-up entries (shared by single and batch synthesis). */
+function checkSynthEntries(entries: (InventoryEntry | undefined)[], equipped: Set<string>): SynthCheck {
   if (entries.some((e) => !e)) return { ok: false, reason: '아이템을 찾을 수 없습니다.' };
   const defs = entries.map((e) => getItem(e!.itemId));
   if (defs.some((d) => d.category !== 'equipment')) return { ok: false, reason: '장비만 합성할 수 있습니다.' };
-  if (entries.some((e) => isEquipped(s, e!.uid))) return { ok: false, reason: '장착 중인 장비는 합성 재료로 쓸 수 없습니다.' };
+  if (entries.some((e) => equipped.has(e!.uid))) return { ok: false, reason: '장착 중인 장비는 합성 재료로 쓸 수 없습니다.' };
   if (entries.some((e) => e!.locked)) return { ok: false, reason: '잠긴 장비는 합성 재료로 쓸 수 없습니다.' };
   const rarity = defs[0].rarity;
   if (defs.some((d) => d.rarity !== rarity)) return { ok: false, reason: '재료는 모두 같은 등급이어야 합니다.' };
@@ -312,20 +368,26 @@ export interface SynthResult {
   sameSlot: boolean;
 }
 
-/** One synthesis without toast/sfx (shared by single and batch synthesis). */
-function synthOnce(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
-  const chk = checkSynthesis(s, uids);
-  if (!chk.ok) throw new GameError(chk.reason);
+/** Pays and rolls one synthesis result (materials are removed by the caller). */
+function rollSynth(s: GameState, ctx: Ctx, chk: SynthCheck): { itemId: string; plus: number; great: boolean } {
   spendGold(s, chk.cost!);
   const item = pickBalanced(ctx.rng, synthResultPool(chk.target!, chk.slot, { kind: chk.kind, material: chk.material, accKind: chk.accKind }));
   const great = ctx.rng() < SYNTH_GREAT_CHANCE;
   const plus = great ? randInt(ctx.rng, 1, 3) : 0;
-  for (const u of uids) removeEntry(s, u, 1);
+  return { itemId: item.id, plus, great };
+}
+
+/** One synthesis without toast/sfx. */
+function synthOnce(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
+  const chk = checkSynthesis(s, uids);
+  if (!chk.ok) throw new GameError(chk.reason);
+  const r = rollSynth(s, ctx, chk);
+  removeEntries(s, new Map(uids.map((u) => [u, 1])));
   const newUid = makeUid('i');
-  s.inventory.push({ uid: newUid, itemId: item.id, qty: 1, plus, obtainedAt: ctx.now });
-  if (!s.discovered.includes(item.id)) s.discovered.push(item.id);
+  s.inventory.push({ uid: newUid, itemId: r.itemId, qty: 1, plus: r.plus, obtainedAt: ctx.now });
+  if (!s.discovered.includes(r.itemId)) s.discovered.push(r.itemId);
   s.stats.synthesized += 1;
-  return { uid: newUid, itemId: item.id, plus, great, sameSlot: !!chk.slot };
+  return { uid: newUid, itemId: r.itemId, plus: r.plus, great: r.great, sameSlot: !!chk.slot };
 }
 
 export function synthesize(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
@@ -390,7 +452,11 @@ const synthScore = (e: InventoryEntry) => e.plus * 1e6 + itemValue(getItem(e.ite
 
 /** Entries a batch may use as materials of one rarity. */
 export function batchSynthEligible(s: GameState, rarity: Rarity, opts: BatchSynthOptions = {}, made?: Set<string>): InventoryEntry[] {
-  return synthCandidates(s, rarity).filter((e) => !getItem(e.itemId).unique && (e.plus === 0 || opts.includeUpgraded || made?.has(e.uid)));
+  return eligibleOf(plain(s.inventory), equippedUids(s), rarity, opts, made);
+}
+
+function eligibleOf(list: InventoryEntry[], equipped: Set<string>, rarity: Rarity, opts: BatchSynthOptions, made?: Set<string>): InventoryEntry[] {
+  return list.filter((e) => isSynthMaterial(e, equipped, rarity) && !getItem(e.itemId).unique && (e.plus === 0 || opts.includeUpgraded || made?.has(e.uid)));
 }
 
 function toTokens(entries: InventoryEntry[]): SynthToken[] {
@@ -469,8 +535,10 @@ export function batchSynthPreview(s: GameState, rarity: Rarity, opts: BatchSynth
   let carry: SynthToken[] = [];
   let materials = 0;
   let n = 0;
+  const inv = plain(s.inventory);
+  const equipped = equippedUids(s);
   for (let r: Rarity | null = rarity; r && r !== TOP_RARITY && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
-    const trios = planTrios([...toTokens(batchSynthEligible(s, r, opts)), ...carry], !!opts.sameSlotOnly);
+    const trios = planTrios([...toTokens(eligibleOf(inv, equipped, r, opts)), ...carry], !!opts.sameSlotOnly);
     const cost = SYNTH_COST[r];
     const done = Math.min(trios.length, Math.floor(gold / cost));
     gold -= done * cost;
@@ -479,7 +547,7 @@ export function batchSynthPreview(s: GameState, rarity: Rarity, opts: BatchSynth
     carry = trios.slice(0, done).map((t) => ({ uid: `made${n++}`, slot: t.every((x) => x.slot === t[0].slot) ? t[0].slot : '?', fam: '', score: 0 }));
     if (done < trios.length || !carry.length) break;
   }
-  const all = synthCandidates(s, rarity);
+  const all = inv.filter((e) => isSynthMaterial(e, equipped, rarity));
   return {
     steps,
     trios: steps.reduce((a, x) => a + x.trios, 0),
@@ -509,8 +577,21 @@ export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: Ba
   const steps: BatchSynthStep[] = [];
   const made = new Set<string>();
   let stoppedForGold = false;
+  // Works on a plain copy of the inventory (no immer proxies, no per-trio scans or
+  // splices) and writes the new inventory back once at the end.
+  const base = plain(s.inventory);
+  const equipped = equippedUids(s);
+  const byUid = new Map(base.map((e) => [e.uid, e]));
+  const added: InventoryEntry[] = [];
+  const used = new Set<string>();
+  const known = new Set(plain(s.discovered));
+  // new pieces get uids that sort in creation order: material ties are broken by uid,
+  // and a fast batch makes many pieces within the same millisecond
+  const stamp = makeUid('i');
+  let seq = 0;
+  const live = () => [...base, ...added].filter((e) => !used.has(e.uid));
   for (let r: Rarity | null = rarity; r && r !== TOP_RARITY && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
-    const trios = planTrios(toTokens(batchSynthEligible(s, r, opts, made)), !!opts.sameSlotOnly);
+    const trios = planTrios(toTokens(eligibleOf(live(), equipped, r, opts, made)), !!opts.sameSlotOnly);
     const cost = SYNTH_COST[r];
     let done = 0;
     for (const t of trios) {
@@ -518,17 +599,28 @@ export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: Ba
         stoppedForGold = true;
         break;
       }
-      const res = synthOnce(s, ctx, t.map((x) => x.uid));
-      results.push(res);
-      made.add(res.uid);
+      const chk = checkSynthEntries(t.map((x) => (used.has(x.uid) ? undefined : byUid.get(x.uid))), equipped);
+      if (!chk.ok) throw new GameError(chk.reason);
+      const roll = rollSynth(s, ctx, chk);
+      for (const x of t) used.add(x.uid);
+      const entry: InventoryEntry = { uid: `${stamp}-${(seq++).toString(36).padStart(4, '0')}`, itemId: roll.itemId, qty: 1, plus: roll.plus, obtainedAt: ctx.now };
+      added.push(entry);
+      byUid.set(entry.uid, entry);
+      if (!known.has(entry.itemId)) {
+        known.add(entry.itemId);
+        s.discovered.push(entry.itemId);
+      }
+      results.push({ uid: entry.uid, itemId: entry.itemId, plus: entry.plus, great: roll.great, sameSlot: !!chk.slot });
+      made.add(entry.uid);
       done++;
     }
     steps.push({ rarity: r, trios: done, cost: done * cost, skippedForGold: trios.length - done });
     if (stoppedForGold || !done) break;
   }
   if (!results.length) throw new GameError(stoppedForGold ? '골드가 부족합니다.' : `합성할 ${RARITY_INFO[rarity].ko} 장비 ${SYNTH_COUNT}개 묶음이 없습니다.`);
-  const alive = new Set(s.inventory.map((e) => e.uid));
-  const final = results.filter((r) => alive.has(r.uid));
+  s.inventory = live();
+  s.stats.synthesized += results.length;
+  const final = results.filter((r) => !used.has(r.uid));
   const spent = steps.reduce((a, x) => a + x.cost, 0);
   const great = results.filter((r) => r.great).length;
   const best = final.reduce((b, r) => (!b || rarityIdx(getItem(r.itemId).rarity) > rarityIdx(getItem(b.itemId).rarity) ? r : b), null as SynthResult | null)!;

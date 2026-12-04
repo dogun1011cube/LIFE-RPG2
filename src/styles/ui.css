@@ -560,6 +560,24 @@
   0%, 100% { box-shadow: 0 0 10px var(--glow), 0 0 2px #000; }
   50% { box-shadow: 0 0 24px var(--glow), 0 0 4px var(--glow); }
 }
+/* Big grids (.calm, see calmClass): with many animated grades on one page their
+   effects stand still until a slot is hovered or selected — hundreds of spinning
+   frames and glows at once make the whole screen stutter (even paused ones cost,
+   so the animations are removed, and legendary / mythic keep a still glow). */
+.calm .slot:not(:hover):not(.sel),
+.calm .slot:not(:hover):not(.sel)::before,
+.calm .slot:not(:hover):not(.sel) *,
+.calm .pet-card:not(:hover):not(.sel),
+.calm .pet-card:not(:hover):not(.sel)::before,
+.calm .pet-card:not(:hover):not(.sel) * {
+  animation: none;
+}
+.calm .slot.rc-legendary:not(:hover):not(.sel),
+.calm .slot.rc-mythic:not(:hover):not(.sel),
+.calm .pet-card.pr-legendary:not(:hover):not(.sel),
+.calm .pet-card.pr-mythic:not(:hover):not(.sel) {
+  filter: drop-shadow(0 0 4px var(--glow, #ffcf4a));
+}
 body.reduce-motion .asc,
 body.reduce-motion .asc::before,
 body.reduce-motion .asc-holo,

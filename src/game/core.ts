@@ -1,3 +1,4 @@
+import { current, isDraft } from 'immer';
 import { getItem, RARITY_INFO } from '../data/items';
 import { deriveStats, levelFromExp } from './progression';
 import type { Rng } from './rng';
@@ -94,6 +95,39 @@ export function fullHeal(s: GameState) {
 }
 
 // ── Inventory ────────────────────────────────────────────────
+/**
+ * Plain (non-proxy) view of a possibly drafted value. Scanning a big immer draft
+ * array creates a proxy per element, so bulk actions read this snapshot instead
+ * and write the result back once.
+ */
+export function plain<T>(v: T): T {
+  return isDraft(v) ? current(v) : v;
+}
+
+/**
+ * Lookups shared by many `addItem` calls in one action (auto summon, chests…):
+ * the codex as a Set and the index of each stackable item, so every grant is O(1)
+ * instead of a scan over the whole inventory.
+ */
+export interface GrantCache {
+  discovered: Set<string>;
+  stackIdx: Map<string, number> | null;
+}
+
+export function grantCache(s: GameState): GrantCache {
+  return { discovered: new Set(plain(s.discovered || [])), stackIdx: null };
+}
+
+function stackIndex(s: GameState, cache: GrantCache) {
+  if (!cache.stackIdx) {
+    cache.stackIdx = new Map();
+    plain(s.inventory).forEach((e, i) => {
+      if (!cache.stackIdx!.has(e.itemId) && isStackable(e.itemId)) cache.stackIdx!.set(e.itemId, i);
+    });
+  }
+  return cache.stackIdx;
+}
+
 export function isStackable(itemId: string) {
   const def = getItem(itemId);
   return def.category === 'consumable' || def.category === 'special';
@@ -103,10 +137,15 @@ export function isStackable(itemId: string) {
  * Adds an item. Cosmetics are unlocked into `ownedCosmetics` (duplicates
  * are converted to gold). Returns a short label for notifications.
  */
-export function addItem(s: GameState, itemId: string, qty = 1, ctx?: Ctx, notify = true): { label: string; converted?: number } {
+export function addItem(s: GameState, itemId: string, qty = 1, ctx?: Ctx, notify = true, cache?: GrantCache): { label: string; converted?: number } {
   const def = getItem(itemId);
   if (!Array.isArray(s.discovered)) s.discovered = [];
-  if (!s.discovered.includes(itemId)) s.discovered.push(itemId);
+  if (cache) {
+    if (!cache.discovered.has(itemId)) {
+      cache.discovered.add(itemId);
+      s.discovered.push(itemId);
+    }
+  } else if (!s.discovered.includes(itemId)) s.discovered.push(itemId);
   if (def.category === 'character' && def.character) {
     if (s.ownedCharacters.includes(def.character)) {
       const refund = Math.round(RARITY_INFO[def.rarity].value * 0.5);
@@ -130,9 +169,19 @@ export function addItem(s: GameState, itemId: string, qty = 1, ctx?: Ctx, notify
     return { label: def.name };
   }
   if (isStackable(itemId)) {
-    const ex = s.inventory.find((e) => e.itemId === itemId);
-    if (ex) ex.qty += qty;
-    else s.inventory.push({ uid: uid('i'), itemId, qty, plus: 0, obtainedAt: ctx?.now ?? Date.now() });
+    if (cache) {
+      const idx = stackIndex(s, cache);
+      const i = idx.get(itemId);
+      if (i !== undefined) s.inventory[i].qty += qty;
+      else {
+        s.inventory.push({ uid: uid('i'), itemId, qty, plus: 0, obtainedAt: ctx?.now ?? Date.now() });
+        idx.set(itemId, s.inventory.length - 1);
+      }
+    } else {
+      const ex = s.inventory.find((e) => e.itemId === itemId);
+      if (ex) ex.qty += qty;
+      else s.inventory.push({ uid: uid('i'), itemId, qty, plus: 0, obtainedAt: ctx?.now ?? Date.now() });
+    }
   } else {
     for (let i = 0; i < qty; i++) {
       s.inventory.push({ uid: uid('i'), itemId, qty: 1, plus: 0, obtainedAt: ctx?.now ?? Date.now() });
@@ -166,6 +215,36 @@ export function removeEntry(s: GameState, entryUid: string, qty = 1) {
     s.inventory.splice(idx, 1);
     for (const k of Object.keys(s.player.equipment) as (keyof typeof s.player.equipment)[]) {
       if (s.player.equipment[k] === entryUid) s.player.equipment[k] = null;
+    }
+  }
+}
+
+/**
+ * Removes many entries in one pass (uid → quantity). Much faster than calling
+ * `removeEntry` in a loop on a big inventory (each call scans and splices).
+ */
+export function removeEntries(s: GameState, take: Map<string, number>) {
+  if (!take.size) return;
+  const out: InventoryEntry[] = [];
+  const gone = new Set<string>();
+  let found = 0;
+  for (const e of plain(s.inventory)) {
+    const q = take.get(e.uid);
+    if (q === undefined) {
+      out.push(e);
+      continue;
+    }
+    found++;
+    if (e.qty < q) throw new GameError('수량이 부족합니다.');
+    if (e.qty > q) out.push({ ...e, qty: e.qty - q });
+    else gone.add(e.uid);
+  }
+  if (found !== take.size) throw new GameError('아이템을 찾을 수 없습니다.');
+  s.inventory = out;
+  if (gone.size) {
+    for (const k of Object.keys(s.player.equipment) as (keyof typeof s.player.equipment)[]) {
+      const u = s.player.equipment[k];
+      if (u && gone.has(u)) s.player.equipment[k] = null;
     }
   }
 }

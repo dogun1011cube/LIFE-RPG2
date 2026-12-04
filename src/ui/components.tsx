@@ -6,7 +6,7 @@ import { monsterSkills } from '../data/monsterSkills';
 import { affinityOf, ATK_INFO } from '../data/characters';
 import { getRank } from '../data/ranks';
 import type { GameState, ItemDef, RankId, SfxName } from '../game/types';
-import { HOLO_RARITIES, isAscended, type Rarity } from '../game/types';
+import { HOLO_RARITIES, isAscended, RARITIES, type Rarity } from '../game/types';
 import { iconCanvas, monsterCanvas, spriteCanvas, toDataURL } from '../render/draw';
 import { heroPalette, heroSprite } from './heroLook';
 
@@ -248,6 +248,61 @@ export function StatLine(props: { icon: string; tint: string; label: string; val
       <span className="muted">{props.label}</span>
       <span className="grow" />
       <b className="num">{props.value}</b>
+    </div>
+  );
+}
+
+// ── Paging (big lists: thousands of items / pets) ───────────
+/**
+ * Shows a long list one page at a time — rendering thousands of slots at once
+ * made the inventory, synthesis and sell screens lag. The page goes back to 1
+ * whenever `resetKey` changes (e.g. a filter tab).
+ */
+export function usePaged<T>(list: T[], size: number, resetKey: string | number = '') {
+  const [st, setSt] = useState({ page: 0, key: resetKey });
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const page = Math.min(st.key === resetKey ? st.page : 0, pages - 1);
+  return {
+    items: list.slice(page * size, page * size + size),
+    page,
+    pages,
+    total: list.length,
+    setPage: (p: number) => setSt({ page: Math.max(0, Math.min(pages - 1, p)), key: resetKey }),
+  };
+}
+
+/** Grades whose slots animate (glow, spinning frame, shine). */
+const ANIMATED_FROM = RARITIES.indexOf('legendary');
+/** More animated slots than this on one page → their effects rest until hovered / selected. */
+export const CALM_AT = 16;
+
+/** " calm" for a grid page holding many animated grades (keeps big grids smooth), else "". */
+export function calmClass(rarities: Iterable<Rarity>) {
+  let n = 0;
+  for (const r of rarities) if (RARITIES.indexOf(r) >= ANIMATED_FROM && ++n > CALM_AT) return ' calm';
+  return '';
+}
+
+export function Pager(props: { page: number; pages: number; total: number; setPage: (p: number) => void; unit?: string }) {
+  const { page, pages, total, setPage } = props;
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button className="btn ghost sm" disabled={page === 0} onClick={() => setPage(0)} aria-label="첫 페이지">
+        «
+      </button>
+      <button className="btn ghost sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="이전 페이지">
+        ◀
+      </button>
+      <span className="small num">
+        {page + 1} / {pages} <span className="tiny muted">(총 {total.toLocaleString()}{props.unit ?? '개'})</span>
+      </span>
+      <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="다음 페이지">
+        ▶
+      </button>
+      <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => setPage(pages - 1)} aria-label="마지막 페이지">
+        »
+      </button>
     </div>
   );
 }

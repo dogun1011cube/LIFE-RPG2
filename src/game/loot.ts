@@ -18,7 +18,22 @@ export function dropRarityWeights(level: number, boost = 0): [Rarity, number][] 
   return RARITIES.map((r) => [r, w[r] ?? 0] as [Rarity, number]).filter(([, v]) => v > 0);
 }
 
+// ITEMS never changes at runtime, so pools are computed once per key (auto summon
+// rolls up to 1000 items in one go — filtering the whole item list each time was slow).
+const POOL_CACHE = new Map<string, ItemDef[]>();
+
 export function lootPool(rarity: Rarity, opts: { gacha?: boolean; maxLevel?: number } = {}): ItemDef[] {
+  const key = `${rarity}|${opts.gacha ? 1 : 0}|${opts.maxLevel ?? ''}`;
+  let pool = POOL_CACHE.get(key);
+  if (!pool) {
+    pool = buildLootPool(rarity, opts);
+    if (POOL_CACHE.size > 400) POOL_CACHE.clear(); // monster drops key by level — keep it bounded
+    POOL_CACHE.set(key, pool);
+  }
+  return pool;
+}
+
+function buildLootPool(rarity: Rarity, opts: { gacha?: boolean; maxLevel?: number }): ItemDef[] {
   return ITEMS.filter((i) => {
     if (i.rarity !== rarity || i.unique) return false;
     if (opts.gacha) return !!i.gacha;
@@ -42,15 +57,25 @@ export const GROUP_CAPS: Record<string, number> = { weapon: 6, helmet: 3, armor:
 export const NON_EQUIP_WEIGHT = 1.5;
 
 /** Weighted random pick from a pool where each equipment slot group is capped (see GROUP_CAPS). */
-export function pickBalanced(rng: Rng, pool: ItemDef[]): ItemDef {
+const GROUP_CACHE = new WeakMap<ItemDef[], [ItemDef[], number][] | null>();
+
+function balancedGroups(pool: ItemDef[]): [ItemDef[], number][] | null {
+  if (GROUP_CACHE.has(pool)) return GROUP_CACHE.get(pool)!;
   const groups = new Map<string, ItemDef[]>();
   for (const it of pool) {
     const g = pickGroup(it);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g)!.push(it);
   }
-  if (groups.size <= 1) return pick(rng, pool);
-  const entries = [...groups.entries()].map(([g, items]) => [items, g in GROUP_CAPS ? Math.min(items.length, GROUP_CAPS[g]) : items.length * NON_EQUIP_WEIGHT] as [ItemDef[], number]);
+  const entries = groups.size <= 1 ? null : [...groups.entries()].map(([g, items]) => [items, g in GROUP_CAPS ? Math.min(items.length, GROUP_CAPS[g]) : items.length * NON_EQUIP_WEIGHT] as [ItemDef[], number]);
+  GROUP_CACHE.set(pool, entries);
+  return entries;
+}
+
+/** Pools passed here must not be mutated afterwards (their grouping is cached). */
+export function pickBalanced(rng: Rng, pool: ItemDef[]): ItemDef {
+  const entries = balancedGroups(pool);
+  if (!entries) return pick(rng, pool);
   return pick(rng, weighted(rng, entries));
 }
 
