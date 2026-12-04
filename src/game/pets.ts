@@ -2,7 +2,7 @@ import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { GameError, gainGold, sfx, spendGold, toast } from './core';
+import { GameError, gainGold, plain, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
@@ -88,14 +88,26 @@ export function mergePets(s: GameState, ctx: Ctx, uids: string[]): PetEntry {
   return pet;
 }
 
+/** Mergeable pets grouped by "kind|rarity" (array order kept). */
+function petBuckets(pets: PetEntry[], active: string | null) {
+  const m = new Map<string, PetEntry[]>();
+  for (const p of pets) {
+    if (p.uid === active || p.locked) continue;
+    const k = p.kind + '|' + p.rarity;
+    if (!m.has(k)) m.set(k, []);
+    m.get(k)!.push(p);
+  }
+  return m;
+}
+
 /** Trios that "merge all" would merge right now (results up to `upTo`, no chaining). */
 export function mergeAllTrios(s: GameState, upTo: PetRarity = 'mythic'): number {
-  const mats = petMaterials(s);
+  const buckets = petBuckets(plain(s.pets), s.player.activePet);
   let n = 0;
   for (const r of PET_RARITIES)
     for (const k of PET_ORDER) {
       const to = nextPetRarity(r, k);
-      if (to && PET_RARITIES.indexOf(to) <= PET_RARITIES.indexOf(upTo)) n += Math.floor(mats.filter((p) => p.kind === k && p.rarity === r).length / PET_MERGE_COUNT);
+      if (to && PET_RARITIES.indexOf(to) <= PET_RARITIES.indexOf(upTo)) n += Math.floor((buckets.get(k + '|' + r)?.length ?? 0) / PET_MERGE_COUNT);
     }
   return n;
 }
@@ -106,23 +118,38 @@ export function mergeAllTrios(s: GameState, upTo: PetRarity = 'mythic'): number 
  * and Angels / Devils are only merged by hand. Returns the new pets.
  */
 export function mergeAllPets(s: GameState, ctx: Ctx, upTo: PetRarity = 'mythic'): PetEntry[] {
+  // Plain copy + buckets: one pass per grade instead of rescanning every pet for
+  // every merge. Lower grades go first, so new pets chain upward in the same run.
+  const pets = plain(s.pets).slice();
+  const buckets = petBuckets(pets, s.player.activePet);
+  const used = new Set<string>();
   const made: PetEntry[] = [];
-  for (let guard = 0; guard < 500; guard++) {
-    let did = false;
-    for (const r of PET_RARITIES) {
-      for (const k of PET_ORDER) {
-        const to = nextPetRarity(r, k);
-        if (!to || PET_RARITIES.indexOf(to) > PET_RARITIES.indexOf(upTo)) continue;
-        const trio = petMaterials(s).filter((p) => p.kind === k && p.rarity === r).slice(0, PET_MERGE_COUNT);
-        if (trio.length === PET_MERGE_COUNT) {
-          made.push(mergePets(s, ctx, trio.map((p) => p.uid)));
-          did = true;
-        }
+  const cap = PET_RARITIES.indexOf(upTo);
+  for (const r of PET_RARITIES) {
+    for (const k of PET_ORDER) {
+      const to = nextPetRarity(r, k);
+      if (!to || PET_RARITIES.indexOf(to) > cap) continue;
+      const list = buckets.get(k + '|' + r) ?? [];
+      for (let i = 0; i + PET_MERGE_COUNT <= list.length; i += PET_MERGE_COUNT) {
+        for (const p of list.slice(i, i + PET_MERGE_COUNT)) used.add(p.uid);
+        const pet: PetEntry = { uid: makeUid('pet'), kind: k, rarity: to, obtainedAt: ctx.now };
+        pets.push(pet);
+        made.push(pet);
+        const key = k + '|' + to;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key)!.push(pet);
       }
     }
-    if (!did) break;
   }
   if (!made.length) throw new GameError('합성할 수 있는 펫 3마리 묶음이 없어요.');
+  s.pets = pets.filter((p) => !used.has(p.uid));
+  s.stats.petMerges += made.length;
+  const bestOf = (list: PetEntry[]) => list.reduce<PetEntry | null>((b, p) => (!b || PET_RARITIES.indexOf(p.rarity) > PET_RARITIES.indexOf(b.rarity) ? p : b), null);
+  const best = bestOf(made)!;
+  // no pet joined yet → the best new pet joins (like addPet does for the first pet)
+  if (!s.player.activePet) s.player.activePet = (bestOf(made.filter((p) => !used.has(p.uid))) ?? s.pets[0])?.uid ?? null;
+  toast(ctx, 'item', `PET MERGE ×${made.length}`, `최고 ${PET_RARITY_INFO[best.rarity].ko} ${PETS[best.kind].name}`);
+  sfx(ctx, PET_RARITIES.indexOf(best.rarity) >= 4 ? 'gachaLegend' : 'gachaRare');
   return made;
 }
 

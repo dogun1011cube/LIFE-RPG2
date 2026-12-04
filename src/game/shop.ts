@@ -1,8 +1,8 @@
 import { getItem, ITEMS } from '../data/items';
 import { rankAtLeast, stageReqText } from '../data/ranks';
 import { GACHA } from '../data/world';
-import type { Ctx } from './core';
-import { addItem, GameError, sfx, spendGold, toast } from './core';
+import type { Ctx, GrantCache } from './core';
+import { addItem, GameError, grantCache, plain, sfx, spendGold, toast } from './core';
 import { pickBalanced, rollItemOfRarity } from './loot';
 import { unlockStage } from './progression';
 import { hashStr, pick, seeded, weighted } from './rng';
@@ -67,8 +67,15 @@ export function unownedCharacterItems(s: GameState): ItemDef[] {
   return ITEMS.filter((i) => i.category === 'character' && i.character && !s.ownedCharacters.includes(i.character));
 }
 
-/** One gacha roll (pity, history, item grant). Does not charge gold. */
-function rollOnce(s: GameState, ctx: Ctx, forceRare: boolean): GachaResult {
+/** Puts new summon records (oldest first) in front of the history, keeping the latest 200. */
+export function pushHistory(s: GameState, recs: GachaRecord[]) {
+  if (!recs.length) return;
+  const keep = Math.max(0, 200 - recs.length);
+  s.gacha.history = [...recs.slice(-200).reverse(), ...plain(s.gacha.history).slice(0, keep)];
+}
+
+/** One gacha roll (pity, item grant). Does not charge gold; the record goes to `recs`. */
+function rollOnce(s: GameState, ctx: Ctx, forceRare: boolean, recs: GachaRecord[], cache: GrantCache): GachaResult {
   // (characters have their own banner now — see game/pets.ts charGachaPull)
   let pity = false;
   let rarity = rollRarity(ctx);
@@ -80,9 +87,8 @@ function rollOnce(s: GameState, ctx: Ctx, forceRare: boolean): GachaResult {
   const item: ItemDef = rollItemOfRarity(ctx.rng, rarity, { gacha: true });
   if (RARITIES.indexOf(item.rarity) >= RARITIES.indexOf('legendary')) s.gacha.pity = 0;
   else s.gacha.pity += 1;
-  const res = addItem(s, item.id, 1, ctx, false);
-  const rec: GachaRecord = { at: ctx.now, itemId: item.id, rarity: item.rarity, converted: res.converted, banner: 'equip' };
-  s.gacha.history.unshift(rec);
+  const res = addItem(s, item.id, 1, ctx, false, cache);
+  recs.push({ at: ctx.now, itemId: item.id, rarity: item.rarity, converted: res.converted, banner: 'equip' });
   return { itemId: item.id, rarity: item.rarity, converted: res.converted, pity };
 }
 
@@ -90,12 +96,14 @@ export function gachaPull(s: GameState, ctx: Ctx, count: 1 | 10): GachaResult[] 
   const cost = count === 10 ? GACHA.multi : GACHA.single;
   spendGold(s, cost);
   const results: GachaResult[] = [];
+  const recs: GachaRecord[] = [];
+  const cache = grantCache(s);
   for (let i = 0; i < count; i++) {
     // 10-pull guarantee: at least one Rare or better
     const forceRare = count === 10 && i === 9 && !results.some((r) => RARITIES.indexOf(r.rarity) >= 2);
-    results.push(rollOnce(s, ctx, forceRare));
+    results.push(rollOnce(s, ctx, forceRare, recs, cache));
   }
-  s.gacha.history = s.gacha.history.slice(0, 200);
+  pushHistory(s, recs);
   s.gacha.pulls += count;
   s.day.gachaPulls += count;
   return results;
@@ -127,6 +135,8 @@ export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoG
   if (s.player.gold < GACHA.auto) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${GACHA.auto} G)`);
   const target = RARITIES.indexOf(opts.stopAt);
   const results: GachaResult[] = [];
+  const recs: GachaRecord[] = [];
+  const cache = grantCache(s);
   let spent = 0;
   let stopReason: AutoGachaResult['stopReason'] = 'max';
   while (results.length < maxPulls) {
@@ -136,14 +146,14 @@ export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoG
     }
     spendGold(s, GACHA.auto);
     spent += GACHA.auto;
-    const r = rollOnce(s, ctx, false);
+    const r = rollOnce(s, ctx, false, recs, cache);
     results.push(r);
     if (RARITIES.indexOf(r.rarity) >= target) {
       stopReason = 'target';
       break;
     }
   }
-  s.gacha.history = s.gacha.history.slice(0, 200);
+  pushHistory(s, recs);
   s.gacha.pulls += results.length;
   s.day.gachaPulls += results.length;
   s.stats.autoGachaRuns += 1;

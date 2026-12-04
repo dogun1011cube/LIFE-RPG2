@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
 import { getItem, RARITY_INFO } from '../../data/items';
 import { GACHA } from '../../data/world';
@@ -26,6 +26,15 @@ type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: Rarity; ma
 function autoRevealStep(total: number) {
   return Math.max(1, Math.ceil(total / 70));
 }
+
+/** One cell of the auto-summon result grid; memoised so each reveal tick renders only the new cells. */
+const AutoCell = memo(function AutoCell({ itemId, rarity, best }: { itemId: string; rarity: Rarity; best: boolean }) {
+  return (
+    <div className={`auto-cell rc-${rarity} ${best ? 'best' : ''}`} style={{ ['--rc' as string]: RARITY_INFO[rarity].color } as React.CSSProperties} title={getItem(itemId).name}>
+      <ItemIcon item={itemId} size={26} />
+    </div>
+  );
+});
 
 /** Equipment banner (장비 소환): gear, consumables and cosmetics. */
 function EquipBanner() {
@@ -113,6 +122,11 @@ function EquipBanner() {
     playSfx('confirm');
     repeat();
   });
+  const rarityCounts = useMemo(() => {
+    const m = new Map<Rarity, number>();
+    for (const r of results) m.set(r.rarity, (m.get(r.rarity) || 0) + 1);
+    return m;
+  }, [results]);
   const equipHistory = s.gacha.history.filter((h) => (h.banner ?? 'equip') === 'equip' && !h.itemId.startsWith('pet:') && getItem(h.itemId).category !== 'character');
 
   return (
@@ -133,9 +147,7 @@ function EquipBanner() {
           <div className="auto-reveal">
             <div className="auto-grid">
               {results.slice(0, flipped).map((r, i) => (
-                <div key={i} className={`auto-cell rc-${r.rarity} ${i === auto.bestIndex && flipped >= results.length ? 'best' : ''}`} style={{ ['--rc' as string]: RARITY_INFO[r.rarity].color } as React.CSSProperties} title={getItem(r.itemId).name}>
-                  <ItemIcon item={r.itemId} size={26} />
-                </div>
+                <AutoCell key={i} itemId={r.itemId} rarity={r.rarity} best={i === auto.bestIndex && flipped >= results.length} />
               ))}
             </div>
             {done && (
@@ -149,7 +161,7 @@ function EquipBanner() {
                     사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b>
                   </span>
                   {RARITIES.map((r) => {
-                    const n = results.filter((x) => x.rarity === r).length;
+                    const n = rarityCounts.get(r) || 0;
                     return n ? (
                       <span key={r}>
                         <RarityText rarity={r}>{RARITY_INFO[r].ko}</RarityText> {n}

@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { ATK_INFO } from '../../data/characters';
 import type { PetKind, PetRarity } from '../../data/pets';
 import { PET_FUSIONS, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petPassive, PETS, nextPetRarity } from '../../data/pets';
 import { activePet, fusePets, fusionMaterials, mergeAllPets, mergeAllTrios, mergePets, petMaterials, setActivePet, togglePetLock } from '../../game/pets';
 import { isAscended, type PetEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { AscFx, Btn, PixelIcon, Win } from '../components';
+import { AscFx, Btn, calmClass, Pager, PixelIcon, usePaged, Win } from '../components';
 import { statText } from '../GearInfo';
 import { go } from '../uiStore';
 import { PetIcon, PetRarityText } from './GachaBanners';
@@ -21,7 +21,11 @@ export function petActionText(kind: PetKind, rarity: PetRarity) {
   return '매 턴: ' + parts.join(' · ');
 }
 
-function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active: boolean; selected: boolean; onClick: () => void; onLock: () => void }) {
+/** Pet cards per page. */
+const PET_PAGE = 120;
+
+const PetCard = memo(function PetCard({ p, active, selected, onSelect, onLock }: { p: PetEntry; active: boolean; selected: boolean; onSelect: (uid: string) => void; onLock: (uid: string) => void }) {
+  const onClick = () => onSelect(p.uid);
   return (
     <div
       className={`pet-card pr-${p.rarity} ${isAscended(p.rarity) ? `asc asc-${p.rarity}` : ''} ${selected ? 'sel' : ''}`}
@@ -29,7 +33,7 @@ function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active
       onClick={onClick}
       onContextMenu={(e) => {
         e.preventDefault();
-        onLock();
+        onLock(p.uid);
       }}
       role="button"
       tabIndex={0}
@@ -42,24 +46,35 @@ function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active
       {p.locked && <PixelIcon icon="lock" tint="#ffd43b" size={12} className="lock-badge" />}
     </div>
   );
-}
+});
 
 export function Pets() {
   const s = useGame();
   const [filter, setFilter] = useState<PetKind | 'all'>('all');
   const [sel, setSel] = useState<string | null>(null);
   const partner = activePet(s);
-  const sorted = s.pets
-    .filter((p) => filter === 'all' || p.kind === filter)
-    .slice()
-    .sort((a, b) => PET_RARITIES.indexOf(b.rarity) - PET_RARITIES.indexOf(a.rarity) || PET_ORDER.indexOf(a.kind) - PET_ORDER.indexOf(b.kind));
+  const sorted = useMemo(
+    () =>
+      s.pets
+        .filter((p) => filter === 'all' || p.kind === filter)
+        .sort((a, b) => PET_RARITIES.indexOf(b.rarity) - PET_RARITIES.indexOf(a.rarity) || PET_ORDER.indexOf(a.kind) - PET_ORDER.indexOf(b.kind)),
+    [s.pets, filter],
+  );
+  const kindCounts = useMemo(() => {
+    const m = new Map<PetKind, number>();
+    for (const p of s.pets) m.set(p.kind, (m.get(p.kind) || 0) + 1);
+    return m;
+  }, [s.pets]);
+  const paged = usePaged(sorted, PET_PAGE, filter);
+  const onSelect = useCallback((u: string) => setSel(u), []);
+  const onLock = useCallback((u: string) => act((d, c) => togglePetLock(d, c, u)), []);
   const selPet = s.pets.find((p) => p.uid === sel) ?? partner ?? null;
-  const mats = petMaterials(s);
+  const mats = useMemo(() => petMaterials(s), [s.pets, s.player.activePet]);
   const sameMats = selPet ? mats.filter((p) => p.kind === selPet.kind && p.rarity === selPet.rarity) : [];
   const selNext = selPet ? nextPetRarity(selPet.rarity, selPet.kind) : null;
   const canMergeSel = !!selPet && !!selNext && sameMats.length >= PET_MERGE_COUNT;
   const [upTo, setUpTo] = useState<PetRarity>('mythic');
-  const trios = mergeAllTrios(s, upTo);
+  const trios = useMemo(() => mergeAllTrios(s, upTo), [s.pets, s.player.activePet, upTo]);
 
   return (
     <div className="pets">
@@ -71,7 +86,7 @@ export function Pets() {
             </button>
             {PET_ORDER.map((k) => (
               <button key={k} className={`kind-chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
-                <PetIcon kind={k} size={14} /> {PETS[k].name} <span className="tiny">{s.pets.filter((p) => p.kind === k).length}</span>
+                <PetIcon kind={k} size={14} /> {PETS[k].name} <span className="tiny">{kindCounts.get(k) || 0}</span>
               </button>
             ))}
           </div>
@@ -80,11 +95,15 @@ export function Pets() {
               아직 펫이 없어요. 소환의 제단 → <b>펫 소환</b>에서 정령을 만나 보세요!
             </div>
           ) : (
-            <div className="pet-grid">
-              {sorted.map((p) => (
-                <PetCard key={p.uid} p={p} active={p.uid === s.player.activePet} selected={selPet?.uid === p.uid} onClick={() => setSel(p.uid)} onLock={() => act((d, c) => togglePetLock(d, c, p.uid))} />
-              ))}
-            </div>
+            <>
+              <Pager {...paged} unit="마리" />
+              <div className={'pet-grid' + calmClass(paged.items.map((p) => p.rarity))}>
+                {paged.items.map((p) => (
+                  <PetCard key={p.uid} p={p} active={p.uid === s.player.activePet} selected={selPet?.uid === p.uid} onSelect={onSelect} onLock={onLock} />
+                ))}
+              </div>
+              <Pager {...paged} unit="마리" />
+            </>
           )}
           <div className="tiny dim" style={{ marginTop: 6 }}>
             우클릭 = 잠금 (잠긴 펫과 함께하는 펫은 합성 재료로 쓰이지 않아요)
