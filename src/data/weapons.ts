@@ -1,4 +1,5 @@
 import type { IconId, ItemDef, RankId, Rarity, StatBlock, WeaponKind } from '../game/types';
+import { RARITIES } from '../game/types';
 
 // ─────────────────────────────────────────────────────────────
 // WEAPONS — 15 weapon kinds, each with a fixed kind passive.
@@ -51,7 +52,7 @@ export function stageForLevel(level: number): RankId | undefined {
 
 /** Default price for a weapon of the given rarity / level. */
 export function autoPrice(rarity: Rarity, level: number): number {
-  const raw: Record<Rarity, number> = {
+  const raw: Partial<Record<Rarity, number>> = {
     common: Math.max(20, 25 * level - 5),
     uncommon: 30 * level + 30,
     rare: 40 * level + 260,
@@ -59,7 +60,9 @@ export function autoPrice(rarity: Rarity, level: number): number {
     legendary: 190 * level,
     mythic: 400 * level,
   };
-  return Math.round(raw[rarity] / 10) * 10;
+  // Above Mythic: ×3 per grade (a piece is made from three of the grade below).
+  const v = raw[rarity] ?? 400 * level * 3 ** (RARITIES.indexOf(rarity) - RARITIES.indexOf('mythic'));
+  return Math.round(v / 10) * 10;
 }
 
 type WeaponInput = Omit<ItemDef, 'category' | 'slot' | 'icon' | 'kind' | 'price'> & { icon?: IconId; price?: number; level: number };

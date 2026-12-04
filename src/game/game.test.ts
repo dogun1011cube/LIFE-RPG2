@@ -14,24 +14,26 @@ import { startTowerBattle, finishBattle, startFieldBattle, continueTower } from 
 import { floorInfo, floorAccess, spinSlots, towerNextStep } from './tower';
 import { gachaPull, buyItem, autoGacha } from './shop';
 import { GACHA } from '../data/world';
-import { equip, upgradeItem, useItem, synthesize, checkSynthesis, batchSynthesize, batchSynthPreview, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
+import { equip, upgradeItem, useItem, synthesize, checkSynthesis, nextRarity, batchSynthesize, batchSynthPreview, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
 import { MONSTERS } from '../data/monsters';
 import { MONSTER_SKILLS } from '../data/monsterSkills';
-import { getItem, ITEMS } from '../data/items';
+import { getItem, ITEMS, RARITY_INFO } from '../data/items';
+import { ASCENDED_PER_TIER } from '../data/ascended';
 import { stageForLevel, WEAPON_KIND_ORDER } from '../data/weapons';
 import { ARMOR_MATERIAL_ORDER } from '../data/armor';
 import { ACC_KIND_ORDER } from '../data/accessories';
 import { ICON_ALIAS, ICONS } from '../render/sprites';
 import { rankAtLeast } from '../data/ranks';
-import { rollItemOfRarity } from './loot';
-import { addPet, charGachaPull, charShards, fusePets, lockedCharacters, mergeAllPets, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
-import { CHAR_GACHA, PET_GACHA, petPassive } from '../data/pets';
+import { dropRarityWeights, rollItemOfRarity } from './loot';
+import { addPet, charGachaPull, charShards, checkPetMerge, fusePets, lockedCharacters, mergeAllPets, mergeAllTrios, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
+import { CHAR_GACHA, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
 import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
 import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
 import { seeded } from './rng';
-import type { GameState } from './types';
+import type { GameState, Rarity } from './types';
+import { ASCENDED_RARITIES, RARITIES } from './types';
 
 /** Wakes up 18 hours (+1 ms) after the current RPG day started. */
 function wake(s: GameState) {
@@ -389,15 +391,15 @@ describe('synthesis', () => {
     expect(s1.stats.synthesized).toBe(1);
   });
 
-  it('rejects mixed rarities, equipped items and mythic materials', () => {
+  it('rejects mixed rarities, equipped items and top-grade materials', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
       d.player.gold = 99999;
       d.inventory.push({ uid: 'x', itemId: 'h_leather', qty: 1, plus: 0, obtainedAt: 0 });
       d.inventory.push({ uid: 'y', itemId: 'h_scholar', qty: 1, plus: 0, obtainedAt: 0 });
-      d.inventory.push({ uid: 'm1', itemId: 'w_infinitepen', qty: 1, plus: 0, obtainedAt: 0 });
-      d.inventory.push({ uid: 'm2', itemId: 'w_infinitepen', qty: 1, plus: 0, obtainedAt: 0 });
-      d.inventory.push({ uid: 'm3', itemId: 'w_infinitepen', qty: 1, plus: 0, obtainedAt: 0 });
+      d.inventory.push({ uid: 'm1', itemId: 'asc_universal_pen', qty: 1, plus: 0, obtainedAt: 0 });
+      d.inventory.push({ uid: 'm2', itemId: 'asc_universal_pen', qty: 1, plus: 0, obtainedAt: 0 });
+      d.inventory.push({ uid: 'm3', itemId: 'asc_universal_pen', qty: 1, plus: 0, obtainedAt: 0 });
     });
     expect(checkSynthesis(s, ['x', 'y', 'start_w']).ok).toBe(false); // start_w is equipped
     expect(checkSynthesis(s, ['m1', 'm2', 'm3']).ok).toBe(false);
@@ -492,6 +494,63 @@ describe('batch synthesis', () => {
     expect(s1.player.gold).toBe(10);
     expect(() => run(s1, (d, c) => batchSynthesize(d, c, 'common'))).toThrow();
     expect(() => run(createNewGame('t'), (d, c) => batchSynthesize(d, c, 'rare'))).toThrow();
+  });
+});
+
+describe('grades above Mythic (S … Universal Secret)', () => {
+  it('has 13 grades and 37 ascended pieces per new grade, with rising stats and prices', () => {
+    expect(RARITIES).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal']);
+    expect(RARITY_INFO.ultra.ko).toBe('울트라S');
+    expect(RARITY_INFO.supersecret.ko).toBe('슈퍼 시크릿');
+    expect(RARITY_INFO.universal.ko).toBe('유니버셜 시크릿');
+    for (const r of ASCENDED_RARITIES) {
+      const items = ITEMS.filter((i) => i.rarity === r && i.category === 'equipment');
+      expect(items.length).toBe(ASCENDED_PER_TIER);
+      expect(new Set(items.map((i) => i.slot)).size).toBe(6);
+      for (const k of WEAPON_KIND_ORDER) expect(items.some((i) => i.kind === k)).toBe(true);
+      for (const m of ARMOR_MATERIAL_ORDER) for (const slot of ['helmet', 'armor', 'gloves', 'boots']) expect(items.some((i) => i.slot === slot && i.material === m)).toBe(true);
+      for (const a of ACC_KIND_ORDER) expect(items.some((i) => i.accKind === a)).toBe(true);
+    }
+    expect(new Set(ITEMS.map((i) => i.id)).size).toBe(ITEMS.length);
+    const swords = ['w_genesis', ...ASCENDED_RARITIES.map((r) => `asc_${r}_sword`)].map(getItem);
+    for (let i = 1; i < swords.length; i++) {
+      expect(swords[i].stats!.atk!).toBeGreaterThan(swords[i - 1].stats!.atk!);
+      if (i > 1) expect(swords[i].price).toBeGreaterThan(swords[i - 1].price);
+    }
+  });
+
+  it('synthesizes Mythic → S → … → Universal Secret, keeping the slot and family', () => {
+    let r: Rarity = 'mythic';
+    let id = 'w_genesis';
+    let s = createNewGame('t');
+    for (const next of ASCENDED_RARITIES) {
+      s = produce(s, (d) => {
+        d.player.gold = 1e9;
+        for (const u of ['a', 'b', 'c']) d.inventory.push({ uid: u + next, itemId: id, qty: 1, plus: 0, obtainedAt: 0 });
+      });
+      const chk = checkSynthesis(s, ['a', 'b', 'c'].map((u) => u + next));
+      expect(chk).toMatchObject({ ok: true, rarity: r, target: next, kind: 'sword' });
+      const res = run(s, (d, c) => synthesize(d, c, ['a', 'b', 'c'].map((u) => u + next)));
+      s = res.s;
+      expect(getItem(res.out.itemId)).toMatchObject({ rarity: next, slot: 'weapon', kind: 'sword' });
+      r = next;
+      id = res.out.itemId;
+    }
+    expect(SYNTH_COST.universal).toBe(0);
+    expect(nextRarity('universal')).toBeNull();
+  });
+
+  it('the equipment summon can give S and SS (rarely), never SSS or higher', () => {
+    const rates = new Map(GACHA.rates);
+    expect(rates.get('s')).toBeGreaterThan(0);
+    expect(rates.get('ss')).toBeGreaterThan(0);
+    expect(rates.get('ss')!).toBeLessThan(rates.get('s')!);
+    for (const r of ['sss', 'ultra', 'secret', 'supersecret', 'universal'] as Rarity[]) expect(rates.has(r)).toBe(false);
+    const rng = seeded(7);
+    expect(rollItemOfRarity(rng, 's', { gacha: true }).rarity).toBe('s');
+    expect(rollItemOfRarity(rng, 'ss', { gacha: true }).rarity).toBe('ss');
+    // never from monster drops
+    for (const lv of [1, 100, 10000]) expect(dropRarityWeights(lv).some(([r]) => ASCENDED_RARITIES.includes(r))).toBe(false);
   });
 });
 
@@ -1047,12 +1106,39 @@ describe('pets', () => {
     expect(s.pets.length).toBe(3);
   });
 
-  it('merge-all chains upward all the way to Mythic', () => {
+  it('merge-all chains upward all the way to Mythic (and stops there by default)', () => {
     // 243 commons = 1 mythic (3^5)
     const s = withPets(Array.from({ length: 244 }, () => ['zagred', 'common'] as [string, string]));
     const { s: s1 } = run(s, (d, c) => mergeAllPets(d, c));
     const grades = s1.pets.map((p) => p.rarity).sort();
     expect(grades).toEqual(['common', 'mythic']); // the active common stays out of merging
+    // three mythics stay mythic with the default cap (kept for the Secret fusion) …
+    const s2 = withPets([['licht', 'common'], ['bell', 'mythic'], ['bell', 'mythic'], ['bell', 'mythic']]);
+    expect(mergeAllTrios(s2)).toBe(0);
+    expect(() => run(s2, (d, c) => mergeAllPets(d, c))).toThrow();
+    // … and merge to S when the cap is raised
+    expect(mergeAllTrios(s2, 'ultra')).toBe(1);
+    const { s: s3 } = run(s2, (d, c) => mergeAllPets(d, c, 'ultra'));
+    expect(s3.pets.filter((p) => p.kind === 'bell').map((p) => p.rarity)).toEqual(['s']);
+  });
+
+  it('spirits merge up to Ultra S; Angel / Devil merge Secret → Super Secret → Universal Secret', () => {
+    const chain = (kind: string, from: Rarity) => {
+      const s = withPets([['licht', 'common'], [kind, from], [kind, from], [kind, from]]);
+      const ids = s.pets.filter((p) => p.kind === kind).map((p) => p.uid);
+      return checkPetMerge(s, ids);
+    };
+    expect(chain('undine', 'mythic')).toMatchObject({ ok: true, to: 's' });
+    expect(chain('undine', 's')).toMatchObject({ ok: true, to: 'ss' });
+    expect(chain('undine', 'sss')).toMatchObject({ ok: true, to: 'ultra' });
+    expect(chain('undine', 'ultra').ok).toBe(false); // spirits cap at Ultra S
+    expect(chain('angel', 'secret')).toMatchObject({ ok: true, to: 'supersecret' });
+    expect(chain('devil', 'supersecret')).toMatchObject({ ok: true, to: 'universal' });
+    expect(chain('devil', 'universal').ok).toBe(false);
+    // grade multipliers keep rising
+    const mults = PET_RARITIES.map((r) => PET_GRADE_MULT[r]);
+    for (let i = 1; i < mults.length; i++) expect(mults[i]).toBeGreaterThan(mults[i - 1]);
+    expect(petPassive('angel', 'universal').hpPct!).toBeGreaterThan(petPassive('angel', 'secret').hpPct!);
   });
 
   it('Mythic water + wind + light → Angel, fire + dark + destruction → Devil (Secret)', () => {
@@ -1139,11 +1225,13 @@ describe('admin: max out', () => {
     expect(s.tower.highestCleared).toBe(100);
     expect(s.ownedCharacters.length).toBe(CHARACTERS.length);
     const pet = s.pets.find((p) => p.uid === s.player.activePet)!;
-    expect(pet).toMatchObject({ kind: 'angel', rarity: 'secret' });
-    expect(s.pets.some((p) => p.kind === 'devil')).toBe(true);
+    expect(pet).toMatchObject({ kind: 'angel', rarity: 'universal' });
+    expect(s.pets.some((p) => p.kind === 'devil' && p.rarity === 'universal')).toBe(true);
+    expect(s.pets.some((p) => p.kind === 'undine' && p.rarity === 'ultra')).toBe(true);
     const weapon = s.inventory.find((e) => e.uid === s.player.equipment.weapon)!;
     expect(weapon.plus).toBe(10);
-    expect(getItem(weapon.itemId).rarity).toBe('mythic');
+    expect(getItem(weapon.itemId).rarity).toBe('universal');
+    for (const pos of ['helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const) expect(getItem(s.inventory.find((e) => e.uid === s.player.equipment[pos])!.itemId).rarity).toBe('universal');
     // nothing removed
     expect(s.study.map((r) => r.id)).toContain('keep');
     for (const u of invBefore) expect(s.inventory.some((e) => e.uid === u)).toBe(true);

@@ -440,6 +440,147 @@
 .slot.rc-legendary { --rc: #f0a500; animation: pulseGlow 2.2s infinite; --glow: rgba(255, 197, 49, 0.7); }
 .slot.rc-mythic { --rc: #ff4d6d; animation: pulseGlow 1.6s infinite; --glow: rgba(255, 77, 109, 0.8); }
 
+/* ── grades above Mythic: S · SS · SSS · 울트라S · 시크릿 · 슈퍼 시크릿 · 유니버셜 시크릿 ──
+   Names: animated metallic / prismatic gradients.
+   Frames (.asc): a spinning gradient ring, a light sweep, an outer glow; from
+   Ultra S the icon itself turns holographic (.asc-holo), the Secret grades sit on
+   obsidian / galaxy / gold backgrounds, and the top two pulse. */
+.r-s,
+.r-ss,
+.r-sss,
+.r-ultra,
+.r-secret,
+.r-supersecret,
+.r-universal {
+  font-weight: 700;
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: shimmer 3s linear infinite;
+}
+.r-s { background-image: linear-gradient(90deg, #fff3b0, #ffc400, #ff7a00, #ffc400, #fff3b0); }
+.r-ss { background-image: linear-gradient(90deg, #ffd1e6, #ff4fa0, #ff1f6b, #ff9ecb, #ffd1e6); animation-duration: 2.8s; }
+.r-sss { background-image: linear-gradient(90deg, #e6fdff, #29e3ff, #4f7bff, #8a5cff, #29e3ff, #e6fdff); animation-duration: 2.6s; }
+.r-ultra { background-image: linear-gradient(90deg, #d4ff5c, #3dffb0, #22c8ff, #b06bff, #3dffb0, #d4ff5c); animation-duration: 2.4s; filter: drop-shadow(0 0 3px rgba(61, 255, 176, 0.55)); }
+.r-secret { background-image: linear-gradient(90deg, #ffffff, #ff5e7e, #ffd84d, #61f2a1, #4fb6ff, #c084ff, #ffffff); animation-duration: 2.2s; filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.6)); }
+.r-supersecret { background-image: linear-gradient(90deg, #ff8bf1, #b06bff, #5b8cff, #ffffff, #ff8bf1); animation-duration: 1.9s; filter: drop-shadow(0 0 4px rgba(197, 107, 255, 0.75)); }
+.r-universal { background-image: linear-gradient(90deg, #ffffff, #ffe066, #ff7eb6, #7afcff, #a78bfa, #ffffff, #ffe066); animation-duration: 1.5s; filter: drop-shadow(0 0 4px rgba(255, 224, 102, 0.9)); }
+
+/* undiscovered codex slots keep a plain coloured frame */
+.slot.rc-s { --rc: var(--r-s); }
+.slot.rc-ss { --rc: var(--r-ss); }
+.slot.rc-sss { --rc: var(--r-sss); }
+.slot.rc-ultra { --rc: var(--r-ultra); }
+.slot.rc-secret { --rc: var(--r-secret); }
+.slot.rc-supersecret { --rc: var(--r-supersecret); }
+.slot.rc-universal { --rc: var(--r-universal); }
+
+.asc-s { --g1: #fff3b0; --g2: #ffb300; --g3: #ff6a00; --g4: #ffd84d; --g5: #fff3b0; --glow: rgba(255, 170, 0, 0.75); --spin: 4s; --abg: radial-gradient(circle at 50% 40%, rgba(255, 190, 60, 0.3), transparent 70%), #140b02; }
+.asc-ss { --g1: #ffd1e6; --g2: #ff3d8b; --g3: #b5179e; --g4: #ff9ecb; --g5: #ffd1e6; --glow: rgba(255, 61, 139, 0.8); --spin: 3.5s; --abg: radial-gradient(circle at 50% 40%, rgba(255, 61, 139, 0.3), transparent 70%), #16040e; }
+.asc-sss { --g1: #e6fdff; --g2: #29e3ff; --g3: #2f6bff; --g4: #8a5cff; --g5: #e6fdff; --glow: rgba(41, 227, 255, 0.85); --spin: 3s; --abg: radial-gradient(circle at 50% 40%, rgba(41, 227, 255, 0.28), transparent 70%), #020f1c; }
+.asc-ultra { --g1: #d4ff5c; --g2: #3dffb0; --g3: #22c8ff; --g4: #b06bff; --g5: #d4ff5c; --glow: rgba(61, 255, 176, 0.85); --spin: 2.6s; --abg: radial-gradient(circle at 50% 40%, rgba(61, 255, 176, 0.25), transparent 70%), #03140f; --holo: linear-gradient(120deg, #d4ff5c, #3dffb0, #22c8ff, #b06bff, #3dffb0, #d4ff5c); }
+.asc-secret { --g1: #ff5e7e; --g2: #ffd84d; --g3: #61f2a1; --g4: #4fb6ff; --g5: #c084ff; --glow: rgba(255, 255, 255, 0.8); --spin: 2.4s; --abg: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.14), transparent 65%), #050310; --holo: linear-gradient(120deg, #ff5e7e, #ffd84d, #61f2a1, #4fb6ff, #c084ff, #ff5e7e); }
+.asc-supersecret { --g1: #ff8bf1; --g2: #b06bff; --g3: #5b8cff; --g4: #ffffff; --g5: #ff8bf1; --glow: rgba(190, 110, 255, 0.95); --spin: 2s; --abg: radial-gradient(1px 1px at 22% 30%, #fff, transparent), radial-gradient(1px 1px at 72% 22%, #fff, transparent), radial-gradient(1px 1px at 64% 78%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #fff, transparent), radial-gradient(circle at 28% 30%, rgba(255, 120, 240, 0.4), transparent 50%), radial-gradient(circle at 72% 72%, rgba(80, 120, 255, 0.45), transparent 55%), #0a0420; --holo: linear-gradient(120deg, #ff8bf1, #b06bff, #5b8cff, #ffffff, #ff8bf1); }
+.asc-universal { --g1: #ffffff; --g2: #ffe066; --g3: #ff7eb6; --g4: #7afcff; --g5: #a78bfa; --glow: rgba(255, 224, 102, 1); --spin: 1.6s; --abg: radial-gradient(circle at 50% 45%, rgba(255, 224, 102, 0.38), transparent 65%), #120d00; --holo: linear-gradient(120deg, #ffe066, #ffffff, #ff7eb6, #7afcff, #a78bfa, #ffe066); }
+
+.asc {
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow: 0 0 12px var(--glow), 0 0 2px #000;
+}
+.asc::before {
+  content: '';
+  position: absolute;
+  inset: -60%;
+  z-index: -2;
+  background: conic-gradient(var(--g1), var(--g2), var(--g3), var(--g4), var(--g5), var(--g1));
+  animation: ascSpin var(--spin) linear infinite;
+}
+.asc::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  background: var(--abg);
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 12px rgba(0, 0, 0, 0.65);
+}
+.asc-universal::after {
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px #ffe066, inset 0 0 0 3px #000, inset 0 0 14px rgba(255, 224, 102, 0.35);
+}
+.asc-supersecret,
+.asc-universal {
+  animation: ascPulse 1.8s ease-in-out infinite;
+}
+.asc.sel {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.asc-holo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: var(--holo);
+  background-size: 300% 300%;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  mix-blend-mode: multiply;
+  animation: ascHolo 3s linear infinite;
+}
+.asc-holo.blend-color {
+  mix-blend-mode: overlay;
+}
+.asc-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.55) 50%, transparent 60%);
+  transform: translateX(-120%);
+  animation: ascShine 3.2s ease-in-out infinite;
+}
+.asc-secret .asc-shine,
+.asc-supersecret .asc-shine,
+.asc-universal .asc-shine {
+  animation-duration: 2.4s;
+}
+@keyframes ascSpin {
+  to { transform: rotate(1turn); }
+}
+@keyframes ascShine {
+  0%, 55% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+@keyframes ascHolo {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+@keyframes ascPulse {
+  0%, 100% { box-shadow: 0 0 10px var(--glow), 0 0 2px #000; }
+  50% { box-shadow: 0 0 24px var(--glow), 0 0 4px var(--glow); }
+}
+body.reduce-motion .asc,
+body.reduce-motion .asc::before,
+body.reduce-motion .asc-holo,
+body.reduce-motion .asc-shine,
+body.reduce-motion .r-s,
+body.reduce-motion .r-ss,
+body.reduce-motion .r-sss,
+body.reduce-motion .r-ultra,
+body.reduce-motion .r-secret,
+body.reduce-motion .r-supersecret,
+body.reduce-motion .r-universal {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .asc::before,
+  .asc-holo,
+  .asc-shine {
+    animation: none;
+  }
+}
+
 /* Rank badge */
 .rank {
   --rc: #868e96;

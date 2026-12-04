@@ -1629,9 +1629,31 @@
   box-shadow: inset 0 0 0 3px #000, inset 0 0 0 5px var(--rc), 0 0 16px color-mix(in srgb, var(--rc) 60%, transparent);
 }
 .gcard.rc-legendary.open .gcard-front,
-.gcard.rc-mythic.open .gcard-front {
+.gcard.rc-mythic.open .gcard-front,
+.gcard.rc-s.open .gcard-front,
+.gcard.rc-ss.open .gcard-front,
+.gcard.rc-sss.open .gcard-front,
+.gcard.rc-ultra.open .gcard-front,
+.gcard.rc-secret.open .gcard-front,
+.gcard.rc-supersecret.open .gcard-front,
+.gcard.rc-universal.open .gcard-front {
   animation: pulseGlow 1.2s infinite;
   --glow: var(--rc);
+}
+.gcard-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.gcard-icon .asc-shine {
+  display: none;
+}
+.gcard-front.asc {
+  box-shadow: 0 0 16px var(--glow), 0 0 2px #000;
+}
+.gcard-front.asc .gcard-rarity {
+  color: #fff;
+  text-shadow: 0 0 6px var(--glow), 1px 1px 0 #000;
 }
 .gcard-rarity {
   font-size: 9px;
@@ -2912,19 +2934,6 @@
 }
 
 /* ═════════════ PETS ═════════════ */
-.pet-rarity.r-secret {
-  background: linear-gradient(90deg, #ff6b6b, #ffd43b, #69db7c, #4dabf7, #b57bff, #ff6b6b);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent !important;
-  animation: secretShift 3s linear infinite;
-  font-weight: 700;
-}
-@keyframes secretShift {
-  0% { background-position: 0% 0; }
-  100% { background-position: 200% 0; }
-}
 .pets {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
@@ -2963,24 +2972,21 @@
 .pet-card.sel {
   box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--gold), 0 0 12px rgba(255, 207, 74, 0.6);
 }
-.pet-card.r-legendary,
-.pet-card.r-mythic {
+.pet-card.pr-legendary,
+.pet-card.pr-mythic {
   animation: pulseGlow 2s infinite;
   --glow: color-mix(in srgb, var(--pc) 70%, transparent);
 }
-@keyframes secretBorder {
-  0% { box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #ff6b6b, 0 0 14px rgba(255, 107, 107, 0.6); }
-  25% { box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #ffd43b, 0 0 14px rgba(255, 212, 59, 0.6); }
-  50% { box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #69db7c, 0 0 14px rgba(105, 219, 124, 0.6); }
-  75% { box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #4dabf7, 0 0 14px rgba(77, 171, 247, 0.6); }
-  100% { box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #ff6b6b, 0 0 14px rgba(255, 107, 107, 0.6); }
+.pet-card.asc,
+.pet-portrait.asc {
+  position: relative;
+  box-shadow: 0 0 12px var(--glow), 0 0 2px #000;
 }
-.pet-card.r-secret,
-.pet-portrait.r-secret {
-  animation: secretBorder 3s linear infinite;
-}
-.pet-card.r-secret.sel {
-  animation: none;
+.pet-card.asc-supersecret,
+.pet-card.asc-universal,
+.pet-portrait.asc-supersecret,
+.pet-portrait.asc-universal {
+  animation: ascPulse 1.8s ease-in-out infinite;
 }
 .pet-card-r {
   position: absolute;

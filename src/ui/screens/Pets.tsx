@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { ATK_INFO } from '../../data/characters';
 import type { PetKind, PetRarity } from '../../data/pets';
 import { PET_FUSIONS, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petPassive, PETS, nextPetRarity } from '../../data/pets';
-import { activePet, fusePets, fusionMaterials, mergeAllPets, mergePets, petMaterials, setActivePet, togglePetLock } from '../../game/pets';
-import type { PetEntry } from '../../game/types';
+import { activePet, fusePets, fusionMaterials, mergeAllPets, mergeAllTrios, mergePets, petMaterials, setActivePet, togglePetLock } from '../../game/pets';
+import { isAscended, type PetEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, PixelIcon, Win } from '../components';
+import { AscFx, Btn, PixelIcon, Win } from '../components';
 import { statText } from '../GearInfo';
 import { go } from '../uiStore';
 import { PetIcon, PetRarityText } from './GachaBanners';
@@ -24,7 +24,7 @@ export function petActionText(kind: PetKind, rarity: PetRarity) {
 function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active: boolean; selected: boolean; onClick: () => void; onLock: () => void }) {
   return (
     <div
-      className={`pet-card r-${p.rarity} ${selected ? 'sel' : ''}`}
+      className={`pet-card pr-${p.rarity} ${isAscended(p.rarity) ? `asc asc-${p.rarity}` : ''} ${selected ? 'sel' : ''}`}
       style={{ ['--pc' as string]: PET_RARITY_INFO[p.rarity].color } as React.CSSProperties}
       onClick={onClick}
       onContextMenu={(e) => {
@@ -36,7 +36,8 @@ function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active
       title={`${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name} (${PETS[p.kind].title})${p.locked ? ' (잠김)' : ''} — 우클릭: 잠금`}
     >
       <PetIcon kind={p.kind} size={36} />
-      <span className="pet-card-r">{PET_RARITY_INFO[p.rarity].en.slice(0, p.rarity === 'secret' ? 6 : 3)}</span>
+      {isAscended(p.rarity) && <AscFx icon={'pet_' + p.kind} tint={PETS[p.kind].color} rarity={p.rarity} size={36} blend="color" />}
+      <span className="pet-card-r">{PET_RARITY_INFO[p.rarity].short}</span>
       {active && <span className="eq">E</span>}
       {p.locked && <PixelIcon icon="lock" tint="#ffd43b" size={12} className="lock-badge" />}
     </div>
@@ -55,8 +56,10 @@ export function Pets() {
   const selPet = s.pets.find((p) => p.uid === sel) ?? partner ?? null;
   const mats = petMaterials(s);
   const sameMats = selPet ? mats.filter((p) => p.kind === selPet.kind && p.rarity === selPet.rarity) : [];
-  const canMergeSel = !!selPet && !!nextPetRarity(selPet.rarity) && sameMats.length >= PET_MERGE_COUNT;
-  const trios = PET_RARITIES.slice(0, 5).reduce((n, r) => n + PET_ORDER.slice(0, 6).reduce((m, k) => m + Math.floor(mats.filter((p) => p.kind === k && p.rarity === r).length / PET_MERGE_COUNT), 0), 0);
+  const selNext = selPet ? nextPetRarity(selPet.rarity, selPet.kind) : null;
+  const canMergeSel = !!selPet && !!selNext && sameMats.length >= PET_MERGE_COUNT;
+  const [upTo, setUpTo] = useState<PetRarity>('mythic');
+  const trios = mergeAllTrios(s, upTo);
 
   return (
     <div className="pets">
@@ -124,8 +127,9 @@ export function Pets() {
         <Win title="PARTNER" sub="함께하는 펫" color="gold">
           {partner ? (
             <div className="row">
-              <div className={`pet-portrait r-${partner.rarity}`} style={{ ['--pc' as string]: PET_RARITY_INFO[partner.rarity].color } as React.CSSProperties}>
+              <div className={`pet-portrait pr-${partner.rarity} ${isAscended(partner.rarity) ? `asc asc-${partner.rarity}` : ''}`} style={{ ['--pc' as string]: PET_RARITY_INFO[partner.rarity].color } as React.CSSProperties}>
                 <PetIcon kind={partner.kind} size={64} />
+                {isAscended(partner.rarity) && <AscFx icon={'pet_' + partner.kind} tint={PETS[partner.kind].color} rarity={partner.rarity} size={64} blend="color" />}
               </div>
               <div className="grow col" style={{ gap: 2 }}>
                 <div className="big">
@@ -147,8 +151,9 @@ export function Pets() {
           {selPet ? (
             <div className="col">
               <div className="row">
-                <div className={`pet-portrait r-${selPet.rarity}`} style={{ ['--pc' as string]: PET_RARITY_INFO[selPet.rarity].color } as React.CSSProperties}>
+                <div className={`pet-portrait pr-${selPet.rarity} ${isAscended(selPet.rarity) ? `asc asc-${selPet.rarity}` : ''}`} style={{ ['--pc' as string]: PET_RARITY_INFO[selPet.rarity].color } as React.CSSProperties}>
                   <PetIcon kind={selPet.kind} size={48} />
+                  {isAscended(selPet.rarity) && <AscFx icon={'pet_' + selPet.kind} tint={PETS[selPet.kind].color} rarity={selPet.rarity} size={48} blend="color" />}
                 </div>
                 <div className="grow">
                   <div>
@@ -180,18 +185,19 @@ export function Pets() {
               <div className="win-title" style={{ marginBottom: 2 }}>
                 MERGE <span className="sub">합성</span>
               </div>
-              {nextPetRarity(selPet.rarity) ? (
+              {selNext ? (
                 <>
                   <div className="small">
-                    {PETS[selPet.kind].name} <PetRarityText rarity={selPet.rarity} /> ×{PET_MERGE_COUNT} → <PetRarityText rarity={nextPetRarity(selPet.rarity)!} /> 1마리
+                    {PETS[selPet.kind].name} <PetRarityText rarity={selPet.rarity} /> ×{PET_MERGE_COUNT} → <PetRarityText rarity={selNext} /> 1마리
                     <span className="tiny muted"> (재료 {sameMats.length}/{PET_MERGE_COUNT})</span>
                   </div>
                   <Btn variant="purple" disabled={!canMergeSel} onClick={() => act((d, c) => setSel(mergePets(d, c, sameMats.slice(0, PET_MERGE_COUNT).map((p) => p.uid)).uid))}>
                     합성하기
                   </Btn>
+                  {selPet.rarity === 'mythic' && !PETS[selPet.kind].secret && <div className="tiny muted">신화 정령은 왼쪽 아래 시크릿 융합(천사·악마) 재료로도 쓸 수 있어요.</div>}
                 </>
               ) : (
-                <div className="small muted">{selPet.rarity === 'mythic' ? '신화 등급은 왼쪽 아래 시크릿 융합에 쓸 수 있어요.' : '최고 등급입니다.'}</div>
+                <div className="small muted">{PETS[selPet.kind].secret ? '최고 등급입니다.' : `${PET_RARITY_INFO[selPet.rarity].ko}는 정령의 최고 등급이에요. (시크릿 이상은 천사·악마 전용)`}</div>
               )}
             </div>
           ) : (
@@ -202,7 +208,14 @@ export function Pets() {
             <span className="small">
               일괄 합성 <span className="tiny muted">가능한 묶음 {trios}개 (낮은 등급부터 연쇄 합성)</span>
             </span>
-            <Btn variant="green" size="sm" disabled={trios === 0} onClick={() => act((d, c) => mergeAllPets(d, c))}>
+            <select className="input" style={{ width: 132, color: PET_RARITY_INFO[upTo].color }} value={upTo} onChange={(e) => setUpTo(e.target.value as PetRarity)} title="이 등급까지만 만들어요">
+              {PET_RARITIES.filter((r) => PET_RARITIES.indexOf(r) >= PET_RARITIES.indexOf('mythic') && r !== 'secret').map((r) => (
+                <option key={r} value={r} style={{ color: PET_RARITY_INFO[r].color }}>
+                  {PET_RARITY_INFO[r].ko}까지
+                </option>
+              ))}
+            </select>
+            <Btn variant="green" size="sm" disabled={trios === 0} onClick={() => act((d, c) => mergeAllPets(d, c, upTo))}>
               모두 합성
             </Btn>
           </div>

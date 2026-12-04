@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { playSfx } from '../audio/sfx';
+import type { Rarity } from '../game/types';
+import { RARITIES } from '../game/types';
 
 // ─────────────────────────────────────────────────────────────
 // Summon "star fall": a pixel-art night sky where shooting stars streak
@@ -7,9 +9,9 @@ import { playSfx } from '../audio/sfx';
 // Click / any key skips it. Drawn on a small canvas scaled up crisp.
 // ─────────────────────────────────────────────────────────────
 
-export type StarTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | 'secret';
+export type StarTier = Rarity;
 
-const TIER_ORDER: StarTier[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'secret'];
+const TIER_ORDER: StarTier[] = RARITIES;
 
 /** [main, light] colours of the star trail per grade. */
 const TIER_COLORS: Record<StarTier, [string, string]> = {
@@ -19,11 +21,20 @@ const TIER_COLORS: Record<StarTier, [string, string]> = {
   epic: ['#b57bff', '#efe2ff'],
   legendary: ['#ffc531', '#fff4c2'],
   mythic: ['#ff4d6d', '#ffd6de'],
+  s: ['#ffb300', '#fff3b0'],
+  ss: ['#ff3d8b', '#ffd1e6'],
+  sss: ['#29e3ff', '#e6fdff'],
+  ultra: ['#3dffb0', '#d4ff5c'],
   secret: ['#ffffff', '#ffffff'],
+  supersecret: ['#ffffff', '#ffffff'],
+  universal: ['#ffffff', '#ffffff'],
 };
 
-/** Number of ★ shown on a result card. */
-export const STAR_COUNT: Record<StarTier, number> = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, secret: 7 };
+/** Secret grades streak in shifting rainbow colours. */
+const rainbow = (t: StarTier) => TIER_ORDER.indexOf(t) >= TIER_ORDER.indexOf('secret');
+
+/** Number of ★ shown on a result card (S and above: 7, coloured by grade). */
+export const STAR_COUNT: Record<StarTier, number> = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, s: 7, ss: 7, sss: 7, ultra: 7, secret: 7, supersecret: 7, universal: 7 };
 
 export function bestTier(tiers: StarTier[]): StarTier {
   return tiers.reduce<StarTier>((a, t) => (TIER_ORDER.indexOf(t) > TIER_ORDER.indexOf(a) ? t : a), 'common');
@@ -113,7 +124,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
       ctx.globalAlpha = 1;
       // horizon glow
       const hz = ctx.createRadialGradient(W / 2, H + 40, 10, W / 2, H + 40, 160);
-      hz.addColorStop(0, impacted ? (tier === 'secret' ? hsl(t) : color[0]) : '#3b2a70');
+      hz.addColorStop(0, impacted ? (rainbow(tier) ? hsl(t) : color[0]) : '#3b2a70');
       hz.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = impacted ? 0.55 : 0.35;
       ctx.fillStyle = hz;
@@ -133,7 +144,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
           m.trail.push({ x, y });
           if (m.trail.length > (m.main ? 40 : 22)) m.trail.shift();
         } else if (m.trail.length) m.trail.shift();
-        const col = tier === 'secret' && m.main ? hsl(t) : m.color[0];
+        const col = rainbow(tier) && m.main ? hsl(t) : m.color[0];
         // trail (fading pixels, interpolated so it stays continuous)
         for (let i = 1; i < m.trail.length; i++) {
           const a = m.trail[i - 1];
@@ -144,7 +155,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
             const qx = a.x + ((b.x - a.x) * s) / steps;
             const qy = a.y + ((b.y - a.y) * s) / steps;
             ctx.globalAlpha = fade * 0.85;
-            px(qx, qy, tier === 'secret' && m.main ? hsl(t + i / 40) : col, m.size >= 3 ? 2 : 1);
+            px(qx, qy, rainbow(tier) && m.main ? hsl(t + i / 40) : col, m.size >= 3 ? 2 : 1);
           }
         }
         ctx.globalAlpha = 1;
@@ -166,7 +177,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
         for (let i = 0; i < n; i++) {
           const a = Math.random() * Math.PI * 2;
           const v = 20 + Math.random() * (high ? 120 : 80);
-          sparks.push({ x: W / 2, y: H * 0.56, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20, life: 0.6 + Math.random() * 0.8, max: 1.4, color: Math.random() < 0.25 ? '#ffffff' : tier === 'secret' ? hsl(Math.random()) : color[0] });
+          sparks.push({ x: W / 2, y: H * 0.56, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20, life: 0.6 + Math.random() * 0.8, max: 1.4, color: Math.random() < 0.25 ? '#ffffff' : rainbow(tier) ? hsl(Math.random()) : color[0] });
         }
       }
       if (impacted) {
@@ -175,7 +186,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
         if (k < 1) {
           const r = 6 + k * (high ? 150 : 110);
           ctx.globalAlpha = 1 - k;
-          const col = tier === 'secret' ? hsl(t) : color[1];
+          const col = rainbow(tier) ? hsl(t) : color[1];
           for (let i = 0; i < 64; i++) {
             const a = (i / 64) * Math.PI * 2;
             px(W / 2 + Math.cos(a) * r, H * 0.56 + Math.sin(a) * r * 0.55, col, 2);
@@ -186,7 +197,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
         if (high) {
           const ka = Math.min(1, (el - impactAt) / 400) * Math.max(0, 1 - (el - impactAt - 600) / 700);
           ctx.globalAlpha = 0.35 * ka;
-          ctx.fillStyle = tier === 'secret' ? hsl(t) : color[0];
+          ctx.fillStyle = rainbow(tier) ? hsl(t) : color[0];
           for (let i = 0; i < 8; i++) {
             const a = t * 0.8 + (i / 8) * Math.PI * 2;
             ctx.beginPath();
@@ -201,7 +212,7 @@ export function StarFall({ tier, count, onDone }: { tier: StarTier; count: numbe
         const f = Math.max(0, 1 - (el - impactAt) / 450);
         if (f > 0) {
           ctx.globalAlpha = f * 0.85;
-          ctx.fillStyle = f > 0.6 ? '#ffffff' : tier === 'secret' ? hsl(t) : color[1];
+          ctx.fillStyle = f > 0.6 ? '#ffffff' : rainbow(tier) ? hsl(t) : color[1];
           ctx.fillRect(0, 0, W, H);
           ctx.globalAlpha = 1;
         }
@@ -275,7 +286,7 @@ export function CardStars({ tier }: { tier: StarTier }) {
   const n = STAR_COUNT[tier];
   const [c] = TIER_COLORS[tier];
   return (
-    <div className={`gstars ${tier === 'secret' ? 'secret' : ''}`}>
+    <div className={`gstars ${rainbow(tier) ? 'secret' : ''}`}>
       {Array.from({ length: n }, (_, i) => (
         <span key={i} className="gstar" style={{ animationDelay: `${0.25 + i * 0.09}s`, color: tier === 'common' || tier === 'uncommon' ? '#ffd43b' : c }}>
           ★

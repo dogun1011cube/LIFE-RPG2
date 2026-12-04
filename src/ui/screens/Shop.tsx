@@ -7,7 +7,7 @@ import type { SellScope } from '../../game/inventory';
 import { sellAll, sellAllPreview, sellItem, sellPrice, toggleLock } from '../../game/inventory';
 import { buyItem, canBuy, dailyDeal, dealBought, dealPrice, shopItems } from '../../game/shop';
 import type { GameState, ItemDef, Rarity, ShopTab, StatBlock } from '../../game/types';
-import { RARITIES } from '../../game/types';
+import { RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, Modal, PixelIcon, RarityText, Win } from '../components';
 import { confirmDialog } from '../uiStore';
@@ -289,7 +289,7 @@ export function Shop() {
             <select className="input" style={{ width: 140, color: RARITY_INFO[maxRarity].color }} value={maxRarity} onChange={(e) => setMaxRarity(e.target.value as Rarity)} title="이 등급 이하만 판매">
               {RARITIES.map((r) => (
                 <option key={r} value={r} style={{ color: RARITY_INFO[r].color }}>
-                  {r === 'mythic' ? '모든 등급' : `${RARITY_INFO[r].ko} 이하`}
+                  {r === TOP_RARITY ? '모든 등급' : `${RARITY_INFO[r].ko} 이하`}
                 </option>
               ))}
             </select>

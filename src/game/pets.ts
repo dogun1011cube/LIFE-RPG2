@@ -1,6 +1,6 @@
 import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
-import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
@@ -67,8 +67,12 @@ export function checkPetMerge(s: GameState, uids: string[]): PetMergeCheck {
   if (pets.some((p) => p!.locked)) return { ok: false, reason: '잠긴 펫은 합성할 수 없어요.' };
   const { kind, rarity } = pets[0]!;
   if (pets.some((p) => p!.kind !== kind || p!.rarity !== rarity)) return { ok: false, reason: '같은 정령, 같은 등급끼리만 합성할 수 있어요.' };
-  const to = nextPetRarity(rarity);
-  if (!to) return { ok: false, reason: rarity === 'mythic' ? '신화 등급은 다른 정령과 융합해 천사·악마로 만들 수 있어요.' : '더 이상 합성할 수 없는 등급입니다.' };
+  const to = nextPetRarity(rarity, kind);
+  if (!to)
+    return {
+      ok: false,
+      reason: PETS[kind].secret ? `${PET_RARITY_INFO[rarity].ko}는 ${PETS[kind].name}의 최고 등급이에요.` : `${PET_RARITY_INFO[rarity].ko}는 정령의 최고 등급이에요. (천사·악마는 신화 정령 융합으로)`,
+    };
   return { ok: true, kind, from: rarity, to };
 }
 
@@ -84,13 +88,31 @@ export function mergePets(s: GameState, ctx: Ctx, uids: string[]): PetEntry {
   return pet;
 }
 
-/** Merges every available trio, lowest grades first (chains upward). Returns the new pets. */
-export function mergeAllPets(s: GameState, ctx: Ctx): PetEntry[] {
+/** Trios that "merge all" would merge right now (results up to `upTo`, no chaining). */
+export function mergeAllTrios(s: GameState, upTo: PetRarity = 'mythic'): number {
+  const mats = petMaterials(s);
+  let n = 0;
+  for (const r of PET_RARITIES)
+    for (const k of PET_ORDER) {
+      const to = nextPetRarity(r, k);
+      if (to && PET_RARITIES.indexOf(to) <= PET_RARITIES.indexOf(upTo)) n += Math.floor(mats.filter((p) => p.kind === k && p.rarity === r).length / PET_MERGE_COUNT);
+    }
+  return n;
+}
+
+/**
+ * Merges every available trio, lowest grades first (chains upward), making pets
+ * up to `upTo` — by default Mythic, so Mythic spirits stay for the Secret fusion
+ * and Angels / Devils are only merged by hand. Returns the new pets.
+ */
+export function mergeAllPets(s: GameState, ctx: Ctx, upTo: PetRarity = 'mythic'): PetEntry[] {
   const made: PetEntry[] = [];
   for (let guard = 0; guard < 500; guard++) {
     let did = false;
-    for (const r of PET_RARITIES.slice(0, 5)) {
-      for (const k of ELEMENTAL_PETS) {
+    for (const r of PET_RARITIES) {
+      for (const k of PET_ORDER) {
+        const to = nextPetRarity(r, k);
+        if (!to || PET_RARITIES.indexOf(to) > PET_RARITIES.indexOf(upTo)) continue;
         const trio = petMaterials(s).filter((p) => p.kind === k && p.rarity === r).slice(0, PET_MERGE_COUNT);
         if (trio.length === PET_MERGE_COUNT) {
           made.push(mergePets(s, ctx, trio.map((p) => p.uid)));

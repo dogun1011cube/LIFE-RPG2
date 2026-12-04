@@ -6,7 +6,7 @@ import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
 import type { AccessoryKind, ArmorMaterial, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
-import { RARITIES } from './types';
+import { RARITIES, TOP_RARITY } from './types';
 
 export const MAX_PLUS = 10;
 export const UPGRADE_RATES = [100, 95, 90, 80, 70, 60, 50, 40, 30, 20];
@@ -80,7 +80,7 @@ export type SellScope = 'equipment' | 'all';
  * Everything "sell all" would sell: never equipped or locked items, and only items
  * of grade `maxRarity` or lower (default: every grade).
  */
-export function sellAllPreview(s: GameState, scope: SellScope, maxRarity: Rarity = 'mythic') {
+export function sellAllPreview(s: GameState, scope: SellScope, maxRarity: Rarity = TOP_RARITY) {
   const cap = RARITIES.indexOf(maxRarity);
   const inScope = (e: InventoryEntry) => scope === 'all' || getItem(e.itemId).category === 'equipment';
   const entries = s.inventory.filter((e) => {
@@ -95,7 +95,7 @@ export function sellAllPreview(s: GameState, scope: SellScope, maxRarity: Rarity
   return { entries, gold, count: entries.reduce((a, e) => a + e.qty, 0), skippedLocked, skippedEquipped, skippedHigher, highRarity };
 }
 
-export function sellAll(s: GameState, ctx: Ctx, scope: SellScope, maxRarity: Rarity = 'mythic') {
+export function sellAll(s: GameState, ctx: Ctx, scope: SellScope, maxRarity: Rarity = TOP_RARITY) {
   const p = sellAllPreview(s, scope, maxRarity);
   if (!p.entries.length) throw new GameError('판매할 아이템이 없습니다. (장착·잠금·선택한 등급보다 높은 아이템은 제외돼요)');
   for (const e of p.entries) removeEntry(s, e.uid, e.qty);
@@ -228,8 +228,23 @@ export function setCosmetic(s: GameState, ctx: Ctx, kind: 'title' | 'cape' | 'au
 // 3 unequipped pieces of equipment of the same rarity + gold
 // → 1 random piece of equipment of the next rarity.
 // If all three materials share a slot, the result has that slot too.
+// Grades go all the way up to Universal Secret (Mythic → S → SS → … ).
 export const SYNTH_COUNT = 3;
-export const SYNTH_COST: Record<Rarity, number> = { common: 60, uncommon: 200, rare: 600, epic: 1800, legendary: 6000, mythic: 0 };
+export const SYNTH_COST: Record<Rarity, number> = {
+  common: 60,
+  uncommon: 200,
+  rare: 600,
+  epic: 1800,
+  legendary: 6000,
+  mythic: 20_000,
+  s: 60_000,
+  ss: 180_000,
+  sss: 540_000,
+  ultra: 1_600_000,
+  secret: 5_000_000,
+  supersecret: 15_000_000,
+  universal: 0,
+};
 export const SYNTH_GREAT_CHANCE = 0.1;
 
 export function nextRarity(r: Rarity): Rarity | null {
@@ -241,7 +256,7 @@ export function nextRarity(r: Rarity): Rarity | null {
 export function synthCandidates(s: GameState, rarity?: Rarity): InventoryEntry[] {
   return s.inventory.filter((e) => {
     const d = getItem(e.itemId);
-    return d.category === 'equipment' && !isEquipped(s, e.uid) && !e.locked && (!rarity || d.rarity === rarity) && d.rarity !== 'mythic';
+    return d.category === 'equipment' && !isEquipped(s, e.uid) && !e.locked && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
   });
 }
 
@@ -286,7 +301,7 @@ export function checkSynthesis(s: GameState, uids: string[]): SynthCheck {
   const rarity = defs[0].rarity;
   if (defs.some((d) => d.rarity !== rarity)) return { ok: false, reason: '재료는 모두 같은 등급이어야 합니다.' };
   const target = nextRarity(rarity);
-  if (!target) return { ok: false, reason: '신화 등급은 더 이상 합성할 수 없습니다.' };
+  if (!target) return { ok: false, reason: `${RARITY_INFO[TOP_RARITY].ko} 등급은 더 이상 합성할 수 없습니다.` };
   const slot = defs.every((d) => d.slot === defs[0].slot) ? defs[0].slot : undefined;
   const same = <K extends 'kind' | 'material' | 'accKind'>(k: K) => (slot && defs.every((d) => d[k] && d[k] === defs[0][k]) ? defs[0][k] : undefined);
   return { ok: true, rarity, target, cost: SYNTH_COST[rarity], slot, kind: same('kind'), material: same('material'), accKind: same('accKind') };
@@ -457,7 +472,7 @@ export function batchSynthPreview(s: GameState, rarity: Rarity, opts: BatchSynth
   let carry: SynthToken[] = [];
   let materials = 0;
   let n = 0;
-  for (let r: Rarity | null = rarity; r && r !== 'mythic' && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
+  for (let r: Rarity | null = rarity; r && r !== TOP_RARITY && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
     const trios = planTrios([...toTokens(batchSynthEligible(s, r, opts)), ...carry], !!opts.sameSlotOnly);
     const cost = SYNTH_COST[r];
     const done = Math.min(trios.length, Math.floor(gold / cost));
@@ -491,13 +506,13 @@ export interface BatchSynthResult {
 }
 
 export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: BatchSynthOptions = {}): BatchSynthResult {
-  if (rarity === 'mythic') throw new GameError('신화 등급은 더 이상 합성할 수 없습니다.');
+  if (rarity === TOP_RARITY) throw new GameError(`${RARITY_INFO[TOP_RARITY].ko} 등급은 더 이상 합성할 수 없습니다.`);
   const target = batchTarget(rarity, opts.target);
   const results: SynthResult[] = [];
   const steps: BatchSynthStep[] = [];
   const made = new Set<string>();
   let stoppedForGold = false;
-  for (let r: Rarity | null = rarity; r && r !== 'mythic' && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
+  for (let r: Rarity | null = rarity; r && r !== TOP_RARITY && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
     const trios = planTrios(toTokens(batchSynthEligible(s, r, opts, made)), !!opts.sameSlotOnly);
     const cost = SYNTH_COST[r];
     let done = 0;

@@ -2,14 +2,22 @@ import type { ItemDef, Rarity } from '../game/types';
 import { WEAPONS } from './weapons';
 import { ARMORS } from './armor';
 import { ACCESSORIES } from './accessories';
+import { ASCENDED_GEAR } from './ascended';
 
-export const RARITY_INFO: Record<Rarity, { ko: string; en: string; color: string; glow: string; value: number }> = {
-  common: { ko: '일반', en: 'COMMON', color: '#c3c8d4', glow: 'rgba(195,200,212,.35)', value: 30 },
-  uncommon: { ko: '고급', en: 'UNCOMMON', color: '#51cf66', glow: 'rgba(81,207,102,.45)', value: 120 },
-  rare: { ko: '희귀', en: 'RARE', color: '#4dabf7', glow: 'rgba(77,171,247,.5)', value: 400 },
-  epic: { ko: '영웅', en: 'EPIC', color: '#b57bff', glow: 'rgba(181,123,255,.55)', value: 1200 },
-  legendary: { ko: '전설', en: 'LEGENDARY', color: '#ffc531', glow: 'rgba(255,197,49,.6)', value: 4000 },
-  mythic: { ko: '신화', en: 'MYTHIC', color: '#ff4d6d', glow: 'rgba(255,77,109,.65)', value: 12000 },
+export const RARITY_INFO: Record<Rarity, { ko: string; en: string; short: string; color: string; glow: string; value: number }> = {
+  common: { ko: '일반', en: 'COMMON', short: 'COM', color: '#c3c8d4', glow: 'rgba(195,200,212,.35)', value: 30 },
+  uncommon: { ko: '고급', en: 'UNCOMMON', short: 'UNC', color: '#51cf66', glow: 'rgba(81,207,102,.45)', value: 120 },
+  rare: { ko: '희귀', en: 'RARE', short: 'RAR', color: '#4dabf7', glow: 'rgba(77,171,247,.5)', value: 400 },
+  epic: { ko: '영웅', en: 'EPIC', short: 'EPI', color: '#b57bff', glow: 'rgba(181,123,255,.55)', value: 1200 },
+  legendary: { ko: '전설', en: 'LEGENDARY', short: 'LEG', color: '#ffc531', glow: 'rgba(255,197,49,.6)', value: 4000 },
+  mythic: { ko: '신화', en: 'MYTHIC', short: 'MYT', color: '#ff4d6d', glow: 'rgba(255,77,109,.65)', value: 12000 },
+  s: { ko: 'S', en: 'S', short: 'S', color: '#ffb300', glow: 'rgba(255,179,0,.8)', value: 36000 },
+  ss: { ko: 'SS', en: 'SS', short: 'SS', color: '#ff3d8b', glow: 'rgba(255,61,139,.8)', value: 110000 },
+  sss: { ko: 'SSS', en: 'SSS', short: 'SSS', color: '#29e3ff', glow: 'rgba(41,227,255,.85)', value: 330000 },
+  ultra: { ko: '울트라S', en: 'ULTRA S', short: 'U-S', color: '#3dffb0', glow: 'rgba(61,255,176,.85)', value: 1_000_000 },
+  secret: { ko: '시크릿', en: 'SECRET', short: 'SECRET', color: '#ffffff', glow: 'rgba(255,255,255,.85)', value: 3_000_000 },
+  supersecret: { ko: '슈퍼 시크릿', en: 'SUPER SECRET', short: 'S.SEC', color: '#c56bff', glow: 'rgba(197,107,255,.9)', value: 9_000_000 },
+  universal: { ko: '유니버셜 시크릿', en: 'UNIVERSAL SECRET', short: 'U.SEC', color: '#ffe066', glow: 'rgba(255,224,102,1)', value: 27_000_000 },
 };
 
 const I = (d: ItemDef) => d;
@@ -21,6 +29,9 @@ export const ITEMS: ItemDef[] = [
   // ───────────── ARMOR (src/data/armor.ts) & ACCESSORIES (src/data/accessories.ts) ─────────────
   ...ARMORS,
   ...ACCESSORIES,
+
+  // ───────────── S ~ UNIVERSAL SECRET (src/data/ascended.ts) ─────────────
+  ...ASCENDED_GEAR,
 
   // ───────────── CONSUMABLES ─────────────
   I({ id: 'p_small', name: '작은 회복 물약', nameEn: 'Small Potion', desc: 'HP를 60 회복한다.', category: 'consumable', rarity: 'common', price: 15, icon: 'potion', tint: '#ff6b6b', shop: 'consumables', use: { type: 'heal', hp: 60 }, battle: true, loot: true, gacha: true }),

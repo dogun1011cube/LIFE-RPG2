@@ -6,7 +6,7 @@ import { getItem, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import type { BatchSynthResult, SynthResult } from '../../game/inventory';
 import { autoPickSynth, batchSynthesize, batchSynthPreview, checkSynthesis, nextRarity, SYNTH_COST, SYNTH_COUNT, SYNTH_GREAT_CHANCE, synthCandidates, synthesize } from '../../game/inventory';
 import type { Rarity } from '../../game/types';
-import { RARITIES } from '../../game/types';
+import { isMythicPlus, RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemSlot, Modal, PixelIcon, RarityText } from '../components';
 import { confirmDialog } from '../uiStore';
@@ -51,10 +51,10 @@ export function SynthesisPanel() {
   return (
     <div className="synth">
       <div className="small muted">
-        같은 등급 장비 <b>{SYNTH_COUNT}개</b>와 골드를 넣으면 <b>한 단계 높은 등급</b>의 장비가 무작위로 나와요. 세 재료의 부위가 모두 같으면 같은 부위가, 같은 계열 무기·같은 소재 방어구·같은 종류 장신구 3개면 그 계열/소재/종류가 유지되고, {Math.round(SYNTH_GREAT_CHANCE * 100)}% 확률로 <span className="gold-t">대성공</span>(+1~+3 강화된 상태)!
+        같은 등급 장비 <b>{SYNTH_COUNT}개</b>와 골드를 넣으면 <b>한 단계 높은 등급</b>의 장비가 무작위로 나와요. 신화 위로는 <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span> → <span className="r-secret">시크릿</span> → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>까지 올라가요. 세 재료의 부위가 모두 같으면 같은 부위가, 같은 계열 무기·같은 소재 방어구·같은 종류 장신구 3개면 그 계열/소재/종류가 유지되고, {Math.round(SYNTH_GREAT_CHANCE * 100)}% 확률로 <span className="gold-t">대성공</span>(+1~+3 강화된 상태)!
       </div>
       <div className="tabs" style={{ marginTop: 8 }}>
-        {RARITIES.filter((r) => r !== 'mythic').map((r) => (
+        {RARITIES.filter((r) => r !== TOP_RARITY && (!isMythicPlus(r) || r === 'mythic' || r === rarity || synthCandidates(s, r).length > 0)).map((r) => (
           <button
             key={r}
             className={`tab ${rarity === r ? 'on' : ''}`}

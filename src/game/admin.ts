@@ -1,14 +1,14 @@
 import { ATK_INFO, CHARACTERS, getCharacter } from '../data/characters';
 import { ITEMS } from '../data/items';
 import { FLOOR_BOSSES, MONSTERS } from '../data/monsters';
-import { ELEMENTAL_PETS } from '../data/pets';
+import { ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { fullHeal, staminaMax, toast } from './core';
 import { addPet } from './pets';
 import { expForLevel } from './progression';
 import { uid as makeUid } from './rng';
 import type { EquipPosition, GameState } from './types';
-import { RARITIES } from './types';
+import { RARITIES, TOP_RARITY } from './types';
 
 // ─────────────────────────────────────────────────────────────
 // Admin tools (UID 10000001 only — the check lives in the online layer).
@@ -36,7 +36,7 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
     if (it.category === 'cosmetic' && !s.ownedCosmetics.includes(it.id)) s.ownedCosmetics.push(it.id);
     if (!s.discovered.includes(it.id)) s.discovered.push(it.id);
   }
-  // a full set of Mythic gear at +10 (added, never replacing what is owned)
+  // a full set of top-grade (Universal Secret) gear at +10 (added, never replacing what is owned)
   const topOf = (slot: string, pred: (i: (typeof ITEMS)[number]) => boolean = () => true) =>
     ITEMS.filter((i) => i.category === 'equipment' && i.slot === slot && !i.unique && pred(i)).sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity) || (b.level ?? 0) - (a.level ?? 0))[0];
   const phys = ATK_INFO[getCharacter(s.player.activeCharacter).type].stat === 'atk';
@@ -48,7 +48,7 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
     ['gloves', topOf('gloves')?.id],
     ['boots', topOf('boots')?.id],
     ['acc1', topOf('accessory')?.id],
-    ['acc2', ITEMS.filter((i) => i.slot === 'accessory' && i.rarity === 'mythic' && i.id !== topOf('accessory')?.id)[0]?.id ?? topOf('accessory')?.id],
+    ['acc2', ITEMS.filter((i) => i.slot === 'accessory' && i.rarity === TOP_RARITY && i.id !== topOf('accessory')?.id)[0]?.id ?? topOf('accessory')?.id],
   ];
   for (const [pos, itemId] of set) {
     if (!itemId) continue;
@@ -56,10 +56,10 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
     s.inventory.push({ uid, itemId, qty: 1, plus: 10, obtainedAt: ctx.now, locked: true });
     s.player.equipment[pos] = uid;
   }
-  // pets: both Secret pets + a Mythic of every spirit; the Angel joins
-  const angel = addPet(s, ctx, 'angel', 'secret');
-  addPet(s, ctx, 'devil', 'secret');
-  for (const k of ELEMENTAL_PETS) addPet(s, ctx, k, 'mythic');
+  // pets: Universal Secret Angel & Devil + an Ultra S of every spirit; the Angel joins
+  const angel = addPet(s, ctx, 'angel', TOP_RARITY);
+  addPet(s, ctx, 'devil', TOP_RARITY);
+  for (const k of ELEMENTAL_PETS) addPet(s, ctx, k, ELEMENTAL_MAX_RARITY);
   s.player.activePet = angel.uid;
   angel.locked = true;
   // full vitals & stamina, everything announced already

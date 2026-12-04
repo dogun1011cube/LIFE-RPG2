@@ -5,14 +5,14 @@ import { GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
 import { autoGacha, autoGachaMaxCost, gachaPull } from '../../game/shop';
 import type { Rarity } from '../../game/types';
-import { RARITIES } from '../../game/types';
+import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
+import { AscendedLayers, Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
 import { CharBanner, PetBanner } from './GachaBanners';
 import { bestTier, CardStars, StarFall } from '../StarFall';
 import { confirmDialog } from '../uiStore';
 
-const AUTO_TARGETS: Rarity[] = ['rare', 'epic', 'legendary', 'mythic'];
+const AUTO_TARGETS: Rarity[] = ['rare', 'epic', 'legendary', 'mythic', 's', 'ss'];
 const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
   target: '목표 등급 획득! 자동 소환을 멈췄습니다.',
   max: '설정한 최대 횟수에 도달했습니다.',
@@ -140,9 +140,13 @@ function EquipBanner() {
                 <div key={i} className={`gcard ${open ? 'open' : ''} rc-${r.rarity}`} style={{ ['--rc' as string]: RARITY_INFO[r.rarity].color } as React.CSSProperties}>
                   <div className="gcard-inner">
                     <div className="gcard-back">?</div>
-                    <div className="gcard-front">
+                    <div className={`gcard-front ${isAscended(r.rarity) ? `asc asc-${r.rarity}` : ''}`}>
                       <CardStars tier={r.rarity} />
-                      <ItemIcon item={def} size={results.length === 1 ? 72 : 44} />
+                      <span className="gcard-icon">
+                        <ItemIcon item={def} size={results.length === 1 ? 72 : 44} />
+                        {isAscended(r.rarity) && <AscendedLayers def={def} size={results.length === 1 ? 72 : 44} />}
+                      </span>
+                      {isAscended(r.rarity) && <span className="asc-shine" />}
                       <div className="gcard-rarity">{RARITY_INFO[r.rarity].en}</div>
                       <div className="gcard-name">
                         <RarityText rarity={r.rarity}>{def.name}</RarityText>
@@ -228,9 +232,9 @@ function EquipBanner() {
             {GACHA.rates.map(([r, p]) => (
               <div key={r} className="rate-row">
                 <RarityText rarity={r}>{RARITY_INFO[r].en}</RarityText>
-                <span className="tiny muted">{RARITY_INFO[r].ko}</span>
+                <span className="tiny muted">{RARITY_INFO[r].ko !== RARITY_INFO[r].en ? RARITY_INFO[r].ko : ''}</span>
                 <span className="grow rate-track">
-                  <span style={{ width: Math.max(2, p * 2) + '%', background: RARITY_INFO[r].color }} />
+                  <span style={{ width: Math.max(1, p * 2) + '%', background: RARITY_INFO[r].color }} />
                 </span>
                 <b className="num">{p}%</b>
               </div>
@@ -238,6 +242,7 @@ function EquipBanner() {
             <div className="sep" />
             <div className="tiny muted">
               · {GACHA.pity}회 연속으로 전설 이상이 나오지 않으면 다음 소환은 전설 확정.
+              <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위).
               <br />· 10회 소환은 희귀 이상 1개 이상 확정.
               <br />· 같은 외형(칭호·망토·오라)이 중복되면 등급 가치의 50%를 골드로 돌려받습니다.
               <br />· 자동 소환은 1회 {GACHA.auto} G이며 확률·천장은 동일합니다 (10회 확정 보장은 없음).
