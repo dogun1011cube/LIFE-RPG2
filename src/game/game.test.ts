@@ -27,7 +27,10 @@ import { rankAtLeast } from '../data/ranks';
 import { dropRarityWeights, rollItemOfRarity } from './loot';
 import { addPet, charGachaPull, charShards, checkPetMerge, fusePets, lockedCharacters, mergeAllPets, mergeAllTrios, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
 import { CHAR_GACHA, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
-import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
+import { ADMIN_MAX_GEMS, ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
+import { AWAKEN_MAX, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, STAR_MAX, awakenLevel, runeId } from '../data/gems';
+import { deployedPets } from './pets';
+import { runeSockets, starOf } from './runes';
 import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
 import { attendanceGold, attendanceStatus, claimAttendance } from './attendance';
 import { goldScale, levelUpGold } from './core';
@@ -1239,18 +1242,35 @@ describe('admin: max out', () => {
     const { s } = run(s0, (d, c) => adminMaxOut(d, c));
     expect(levelFromExp(s.player.totalExp)).toBeGreaterThanOrEqual(ADMIN_MAX_LEVEL);
     expect(s.player.gold).toBe(ADMIN_MAX_GOLD);
+    expect(s.player.gems).toBe(ADMIN_MAX_GEMS);
     expect(currentRank(s)).toBe('SSS');
     expect(unlockStage(s)).toBe('SSS');
     expect(s.tower.highestCleared).toBe(100);
     expect(s.ownedCharacters.length).toBe(CHARACTERS.length);
-    const pet = s.pets.find((p) => p.uid === s.player.activePet)!;
-    expect(pet).toMatchObject({ kind: 'angel', rarity: 'universal' });
-    expect(s.pets.some((p) => p.kind === 'devil' && p.rarity === 'universal')).toBe(true);
+    // pets: GOD leads, the Universal Angel & Devil fill both party slots, all fully awakened
+    expect(s.player.petSlots).toBe(PET_SLOT_MAX);
+    expect(deployedPets(s).map((p) => [p.kind, p.rarity])).toEqual([
+      ['god', 'god'],
+      ['angel', 'universal'],
+      ['devil', 'universal'],
+    ]);
+    expect(s.player.godFusionOpen).toBe(true);
     expect(s.pets.some((p) => p.kind === 'undine' && p.rarity === 'ultra')).toBe(true);
+    for (const p of s.pets) expect(awakenLevel(p)).toBe(AWAKEN_MAX);
+    // gear: Universal Secret, +10 ★5, every socket (extra ones too) holding a tier-V rune
     const weapon = s.inventory.find((e) => e.uid === s.player.equipment.weapon)!;
     expect(weapon.plus).toBe(10);
     expect(getItem(weapon.itemId).rarity).toBe('universal');
-    for (const pos of ['helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const) expect(getItem(s.inventory.find((e) => e.uid === s.player.equipment[pos])!.itemId).rarity).toBe('universal');
+    const runesUsed = new Set<string>();
+    for (const pos of ['weapon', 'helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const) {
+      const e = s.inventory.find((x) => x.uid === s.player.equipment[pos])!;
+      expect(getItem(e.itemId).rarity).toBe('universal');
+      expect(starOf(e)).toBe(STAR_MAX);
+      expect(e.runeSlots).toBe(RUNE_EXTRA_MAX);
+      expect(e.runes!.length).toBe(runeSockets(getItem(e.itemId), e));
+      for (const r of e.runes!) runesUsed.add(r);
+    }
+    expect([...runesUsed].sort()).toEqual(RUNE_KINDS.map((k) => runeId(k.id, RUNE_TIERS)).sort());
     // nothing removed
     expect(s.study.map((r) => r.id)).toContain('keep');
     for (const u of invBefore) expect(s.inventory.some((e) => e.uid === u)).toBe(true);

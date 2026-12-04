@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { getCharacter } from '../../data/characters';
 import { getItem, SLOT_LABEL } from '../../data/items';
 import { PET_RARITY_INFO } from '../../data/pets';
-import { petLabel } from '../../game/pets';
-import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from '../../game/admin';
+import { deployedUids, petLabel } from '../../game/pets';
+import { starOf } from '../../game/runes';
+import { ADMIN_MAX_GEMS, ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from '../../game/admin';
+import { AWAKEN_MAX, awakenLevel, RUNE_ROMAN, RUNE_TIERS, STAR_MAX } from '../../data/gems';
+import { MAX_PLUS } from '../../game/inventory';
 import { currentRank, deriveStats, levelFromExp } from '../../game/progression';
 import { fmtDuration } from '../../game/study';
 import type { EquipPosition, GameState } from '../../game/types';
@@ -43,7 +46,9 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
   for (const r of st.study) bySubject.set(r.subject, (bySubject.get(r.subject) || 0) + r.seconds);
   const topSubjects = [...bySubject.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const recent = st.study.slice().sort((a, b) => b.at - a.at).slice(0, 6);
-  const pet = st.pets?.find((x) => x.uid === st!.player.activePet);
+  const party = deployedUids(st)
+    .map((u) => st!.pets?.find((x) => x.uid === u))
+    .filter((x): x is NonNullable<typeof x> => !!x);
   return (
     <div className="col admin-detail">
       <div className="row between wrap">
@@ -68,6 +73,7 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
         <span>DEF {d.def}</span>
         <span>CRIT {d.crit}%</span>
         <span>골드 {st.player.gold.toLocaleString()} G</span>
+        <span>보석 {(st.player.gems ?? 0).toLocaleString()}개</span>
         <span>DAY {st.day.number}</span>
         <span>
           연속 {st.streak.current}일 (최고 {st.streak.longest})
@@ -78,10 +84,17 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
       </div>
       <div className="small">
         출전 캐릭터 <b>{getCharacter(st.player.activeCharacter).title}</b> · 보유 캐릭터 {st.ownedCharacters.length}/5 · 펫 {st.pets?.length ?? 0}마리
-        {pet && (
+        {party.length > 0 && (
           <>
             {' '}
-            · 함께하는 펫 <b style={{ color: PET_RARITY_INFO[pet.rarity].color }}>{petLabel(pet)}</b>
+            · 출전 펫{' '}
+            {party.map((pet, i) => (
+              <span key={pet.uid}>
+                {i > 0 && ', '}
+                <b style={{ color: PET_RARITY_INFO[pet.rarity].color }}>{petLabel(pet)}</b>
+                {awakenLevel(pet) > 0 && <span className="tiny"> 각성{awakenLevel(pet)}</span>}
+              </span>
+            ))}
           </>
         )}
       </div>
@@ -101,6 +114,8 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
                 <>
                   <ItemIcon item={e.itemId} size={18} /> {getItem(e.itemId).name}
                   {e.plus ? ` +${e.plus}` : ''}
+                  {starOf(e) ? ` ★${starOf(e)}` : ''}
+                  {e.runes?.length ? <span className="tiny muted"> · 룬 {e.runes.length}</span> : null}
                 </>
               ) : (
                 <span className="dim">—</span>
@@ -161,7 +176,7 @@ export function Admin() {
   const maxOut = async () => {
     const ok = await confirmDialog({
       title: '만렙 적용',
-      text: `이 계정을 최대치로 만듭니다.\n· 레벨 ${ADMIN_MAX_LEVEL} · 골드 ${ADMIN_MAX_GOLD.toLocaleString()} G · 탑 100층 · 랭크 SSS\n· 모든 캐릭터·외형, 신화 장비 +10 풀세트, 천사·악마 + 신화 정령 6종\n공부 기록은 그대로 두고, 적용 전 상태는 설정 → 자동 백업에 보관합니다.`,
+      text: `이 계정을 최대치로 만듭니다.\n· 레벨 ${ADMIN_MAX_LEVEL} · 골드 ${ADMIN_MAX_GOLD.toLocaleString()} G · 보석 ${ADMIN_MAX_GEMS.toLocaleString()}개 · 탑 100층 · 랭크 SSS\n· 모든 캐릭터·외형, 유니버셜 시크릿 장비 풀세트 (+${MAX_PLUS} · 초월 ★${STAR_MAX} · 룬 칸 전부 확장 · ${RUNE_ROMAN[RUNE_TIERS - 1]}단계 룬)\n· 펫 동시 출전 칸 전부: GOD + 유니버셜 시크릿 천사·악마 출전, 울트라S 정령 6종 — 모두 각성 ${AWAKEN_MAX}단계\n공부 기록은 그대로 두고, 적용 전 상태는 설정 → 자동 백업에 보관합니다.`,
       ok: '만렙 적용',
     });
     if (!ok) return;
@@ -176,7 +191,7 @@ export function Admin() {
       <div className="admin-left">
         <Win title="ADMIN" sub={`관리자 · ${formatUid(online.account!.uid)}`} color="red">
           <p className="small">
-            관리자 계정입니다. 지금 <b>Lv {levelFromExp(s.player.totalExp)}</b> · 골드 {s.player.gold.toLocaleString()} G · 탑 {s.tower.highestCleared}층
+            관리자 계정입니다. 지금 <b>Lv {levelFromExp(s.player.totalExp)}</b> · 골드 {s.player.gold.toLocaleString()} G · 보석 {(s.player.gems ?? 0).toLocaleString()}개 · 탑 {s.tower.highestCleared}층
           </p>
           <Btn variant="red" onClick={maxOut}>
             만렙 적용 (모든 것을 최대로)
