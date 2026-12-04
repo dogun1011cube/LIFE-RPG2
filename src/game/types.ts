@@ -253,6 +253,11 @@ export interface PlayerState {
   petSlots: number;
   /** uids of the pets deployed in the extra slots (fight along with the active pet). */
   subPets: string[];
+  /**
+   * The divine fusion (GOD) has been revealed: set the first time the player owns
+   * its materials (3 Universal Angels + 3 Universal Devils) — hidden until then.
+   */
+  godFusionOpen: boolean;
   /** Set by the admin "max out" tool — shows the top rank. */
   adminMaxed?: boolean;
   studyBuff: { expPct: number; goldPct: number };

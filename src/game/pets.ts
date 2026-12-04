@@ -1,6 +1,6 @@
 import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
-import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
@@ -316,6 +316,19 @@ export function godFusionCounts(s: GameState): Record<string, number> {
   return out;
 }
 
+/**
+ * Reveals the divine fusion the first time its materials are owned (runs after
+ * every action). Returns true when it was revealed just now.
+ */
+export function revealGodFusion(s: GameState, ctx: Ctx): boolean {
+  if (s.player.godFusionOpen) return false;
+  if (!godFusionGathered(s.pets) && !s.pets.some((p) => p.kind === GOD_FUSION.result)) return false;
+  s.player.godFusionOpen = true;
+  toast(ctx, 'item', '✦ 신의 융합 해금 ✦', '유니버셜 시크릿 천사와 악마가 셋씩 모였어요… 펫 화면에 GOD FUSION이 나타났어요!');
+  sfx(ctx, 'gachaLegend');
+  return true;
+}
+
 /** 3 Universal Secret Angels + 3 Universal Secret Devils → GOD (GOD grade). Returns the new GOD. */
 export function fuseGod(s: GameState, ctx: Ctx): PetEntry {
   const mats = godFusionMaterials(s);
@@ -327,6 +340,7 @@ export function fuseGod(s: GameState, ctx: Ctx): PetEntry {
   const awaken = Math.max(0, ...mats.map(awakenLevel));
   s.pets = s.pets.filter((p) => !ids.has(p.uid));
   const pet = addPet(s, ctx, GOD_FUSION.result, GOD_FUSION.rarity, awaken);
+  s.player.godFusionOpen = true;
   s.stats.petMerges += 1;
   s.stats.godFusions = (s.stats.godFusions || 0) + 1;
   toast(ctx, 'item', '✦ GOD DESCENDS ✦', `창세의 신 GOD 강림!! (유니버셜 시크릿 천사 ×3 + 악마 ×3)`);

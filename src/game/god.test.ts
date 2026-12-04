@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { AWAKEN_MAX } from '../data/gems';
-import { GOD_FUSION, GOD_RARITY, GOD_TYPES, nextPetRarity, PET_GRADE_MULT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petAwakenSkill, petHitType, petPassive, PETS } from '../data/pets';
+import { GOD_FUSION, GOD_RARITY, GOD_TYPES, godFusionGathered, godFusionVisible, nextPetRarity, PET_GRADE_MULT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petAwakenSkill, petHitType, petPassive, PETS } from '../data/pets';
 import type { PetKind } from '../data/pets';
 import { ICONS } from '../render/sprites';
 import { createBattle, resolveTurn, spawnMonster } from './battle';
 import type { Ctx } from './core';
 import { makeCtx } from './core';
-import { addPet, checkPetMerge, fuseGod, godFusionCounts, godFusionMaterials, mergeAllPets, setActivePet } from './pets';
+import { addPet, checkPetMerge, fuseGod, godFusionCounts, godFusionMaterials, mergeAllPets, revealGodFusion, setActivePet } from './pets';
 import { deriveStats, gearStats } from './progression';
 import { seeded } from './rng';
 import { createNewGame, normalizeState } from './state';
@@ -199,4 +199,46 @@ it('GOD_FUSION recipe', () => {
     ['devil', 3],
   ]);
   expect(GOD_FUSION.from).toBe(TOP_RARITY);
+});
+
+describe('GOD fusion stays hidden until its materials are first owned', () => {
+  it('a new game hides it; owning 3 + 3 Universal pets reveals it once, for good', () => {
+    const fresh = createNewGame('g');
+    expect(fresh.player.godFusionOpen).toBe(false);
+    expect(godFusionVisible(fresh)).toBe(false);
+    // 3 angels + 2 devils: still hidden
+    const almost = godGame(3, 2);
+    const a = run(almost, (d, c) => revealGodFusion(d, c));
+    expect(a.out).toBe(false);
+    expect(a.s.player.godFusionOpen).toBe(false);
+    // the 6th (a deployed or locked one counts too) → revealed, with a toast
+    const full = produce(godGame(3, 2), (d) => {
+      const devil = addPet(d, null, 'devil', TOP_RARITY);
+      devil.locked = true;
+    });
+    const b = run(full, (d, c) => revealGodFusion(d, c));
+    expect(b.out).toBe(true);
+    expect(b.s.player.godFusionOpen).toBe(true);
+    expect(b.ctx.events.some((e) => e.type === 'toast' && e.title.includes('신의 융합'))).toBe(true);
+    // only once
+    expect(run(b.s, (d, c) => revealGodFusion(d, c)).out).toBe(false);
+    // and it stays open after the materials are gone
+    const used = produce(b.s, (d) => {
+      d.pets = d.pets.filter((p) => p.kind !== 'devil');
+    });
+    expect(godFusionVisible(used)).toBe(true);
+    expect(normalizeState(JSON.parse(JSON.stringify(used))).player.godFusionOpen).toBe(true);
+  });
+
+  it('fusing opens it; older saves decide from what they hold', () => {
+    expect(run(godGame(), (d, c) => fuseGod(d, c)).s.player.godFusionOpen).toBe(true);
+    const old = JSON.parse(JSON.stringify(createNewGame('old')));
+    delete old.player.godFusionOpen;
+    expect(normalizeState(JSON.parse(JSON.stringify(old))).player.godFusionOpen).toBe(false);
+    old.pets = [{ uid: 'g', kind: 'god', rarity: 'god', obtainedAt: 0 }];
+    expect(normalizeState(JSON.parse(JSON.stringify(old))).player.godFusionOpen).toBe(true);
+    old.pets = [...Array(3)].map((_, i) => ({ uid: 'a' + i, kind: 'angel', rarity: 'universal', obtainedAt: 0 })).concat([...Array(3)].map((_, i) => ({ uid: 'd' + i, kind: 'devil', rarity: 'universal', obtainedAt: 0 })));
+    expect(normalizeState(old).player.godFusionOpen).toBe(true);
+    expect(godFusionGathered([{ kind: 'angel', rarity: 'supersecret' }])).toBe(false);
+  });
 });

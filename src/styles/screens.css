@@ -3863,6 +3863,28 @@ body.reduce-motion .pet-portrait.awakened {
 .god-fusion-win.ready {
   animation: godAura 2.4s linear infinite;
 }
+/* just revealed (no GOD made yet): the panel blooms in, with a NEW badge */
+.god-fusion-win.fresh {
+  animation: godPanelIn 0.9s ease-out both;
+}
+.god-fusion-win.fresh.ready {
+  animation: godPanelIn 0.9s ease-out both, godAura 2.4s linear 0.9s infinite;
+}
+.god-new {
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #2a1400;
+  background: linear-gradient(90deg, #ffe066, #ff7eb6, #7afcff, #ffe066);
+  background-size: 200% 100%;
+  box-shadow: 0 0 6px rgba(255, 216, 74, 0.9);
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes godPanelIn {
+  0% { opacity: 0; transform: scale(0.96); filter: brightness(2.4); }
+  60% { opacity: 1; filter: brightness(1.5); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
 .god-fusion {
   display: flex;
   align-items: center;

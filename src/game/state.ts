@@ -2,6 +2,7 @@ import { STARTER_CHARACTER } from '../data/characters';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
 import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
+import { godFusionGathered } from '../data/pets';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { TOP_RARITY } from './types';
 import { unlockStage } from './progression';
@@ -78,6 +79,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       activePet: null,
       petSlots: 0,
       subPets: [],
+      godFusionOpen: false,
       studyBuff: { expPct: 0, goldPct: 0 },
     },
     inventory: starter,
@@ -172,6 +174,8 @@ export function normalizeState(raw: unknown): GameState {
     s.player.subPets = subs.filter((u) => typeof u === 'string' && !seen.has(u) && s.pets.some((p) => p.uid === u) && (seen.add(u), true)).slice(0, s.player.petSlots);
     if (!s.player.activePet && s.player.subPets.length) s.player.activePet = s.player.subPets.shift()!;
   }
+  // divine fusion: hidden until its materials were first owned (older saves: decide from what they hold now)
+  s.player.godFusionOpen = s.player.godFusionOpen === true || s.pets.some((p) => p.kind === 'god') || godFusionGathered(s.pets);
   // codex: saves made before it existed start with everything they currently hold / have pulled
   if (!isObj(raw) || !Array.isArray(raw.discovered)) {
     const ids = [...s.inventory.map((e) => e.itemId), ...(s.ownedCosmetics || []), ...((s.gacha?.history || []).map((h) => h.itemId))];

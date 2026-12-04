@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ATK_INFO } from '../../data/characters';
 import type { PetKind, PetRarity } from '../../data/pets';
 import type { PetAction } from '../../data/pets';
-import { GOD_FUSION, GOD_RARITY, GOD_TYPES, isPetAscended, PET_FUSIONS, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petAwakenSkill, petFxRarity, petPassive, PETS, nextPetRarity } from '../../data/pets';
+import { GOD_FUSION, GOD_RARITY, GOD_TYPES, godFusionVisible, isPetAscended, PET_FUSIONS, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petAwakenSkill, petFxRarity, petPassive, PETS, nextPetRarity } from '../../data/pets';
 import { AWAKEN_INTERVAL, AWAKEN_MAX, AWAKEN_POWER, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_GEMS, PET_SLOT_MAX } from '../../data/gems';
 import { countItem } from '../../game/core';
 import { activePet, addSubPet, petLabel, awakenBlocker, awakenPet, deployedPets, deployedUids, fuseGod, fusePets, fusionMaterials, godFusionCounts, godFusionMaterials, mergeAllPets, mergeAllTrios, mergePets, mergePickFor, petMaterials, petSlots, removeDeployedPet, setActivePet, togglePetLock } from '../../game/pets';
@@ -203,6 +203,8 @@ export function Pets() {
   const godCounts = useMemo(() => godFusionCounts(s), [s.pets, s.player.activePet, s.player.subPets]); // eslint-disable-line react-hooks/exhaustive-deps
   const godReady = useMemo(() => !!godFusionMaterials(s), [s.pets, s.player.activePet, s.player.subPets]); // eslint-disable-line react-hooks/exhaustive-deps
   const [reveal, setReveal] = useState<{ uid: string; awaken: number } | null>(null);
+  // the divine fusion stays hidden until its materials were first gathered
+  const godOpen = godFusionVisible(s);
   const closeReveal = useCallback(() => setReveal(null), []);
   const summonGod = async () => {
     const ok = await confirmDialog({
@@ -230,7 +232,7 @@ export function Pets() {
             <button className={`kind-chip ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
               전체
             </button>
-            {PET_ORDER.map((k) => (
+            {PET_ORDER.filter((k) => k !== GOD_FUSION.result || godOpen).map((k) => (
               <button key={k} className={`kind-chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
                 <PetIcon kind={k} size={14} /> {PETS[k].name} <span className="tiny">{kindCounts.get(k) || 0}</span>
               </button>
@@ -287,37 +289,45 @@ export function Pets() {
           <div className="tiny muted">신화 등급 정령 3마리(서로 다른 정령)를 하나로 융합합니다. 천사·악마는 시크릿 등급이에요.</div>
         </Win>
 
-        <Win className={`god-fusion-win ${godReady ? 'ready' : ''}`} title="GOD FUSION" sub="신의 융합" color="gold">
-          <div className="god-fusion">
-            <div className="god-needs">
-              {GOD_FUSION.needs.map(([k, n]) => (
-                <div key={k} className="god-need">
-                  <div className="god-mats">
-                    {Array.from({ length: n }, (_, i) => (
-                      <span key={i} className={`god-mat ${i < (godCounts[k] || 0) ? 'ok' : ''}`} title={`${PET_RARITY_INFO[GOD_FUSION.from].ko} ${PETS[k].name}`}>
-                        <PetIcon kind={k} size={24} />
-                      </span>
-                    ))}
+        {godOpen && (
+          <Win
+            className={`god-fusion-win ${godReady ? 'ready' : ''} ${s.stats.godFusions ? '' : 'fresh'}`}
+            title="GOD FUSION"
+            sub="신의 융합"
+            color="gold"
+            right={s.stats.godFusions ? undefined : <span className="god-new">NEW</span>}
+          >
+            <div className="god-fusion">
+              <div className="god-needs">
+                {GOD_FUSION.needs.map(([k, n]) => (
+                  <div key={k} className="god-need">
+                    <div className="god-mats">
+                      {Array.from({ length: n }, (_, i) => (
+                        <span key={i} className={`god-mat ${i < (godCounts[k] || 0) ? 'ok' : ''}`} title={`${PET_RARITY_INFO[GOD_FUSION.from].ko} ${PETS[k].name}`}>
+                          <PetIcon kind={k} size={24} />
+                        </span>
+                      ))}
+                    </div>
+                    <span className="tiny">
+                      <PetRarityText rarity={GOD_FUSION.from}>U.SEC {PETS[k].name}</PetRarityText> {Math.min(godCounts[k] || 0, n)}/{n}
+                    </span>
                   </div>
-                  <span className="tiny">
-                    <PetRarityText rarity={GOD_FUSION.from}>U.SEC {PETS[k].name}</PetRarityText> {Math.min(godCounts[k] || 0, n)}/{n}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
+              <span className="god-arrow">⇒</span>
+              <div className="god-result">
+                <PetIcon kind="god" size={52} />
+                <PetRarityText rarity={GOD_RARITY}>GOD</PetRarityText>
+              </div>
             </div>
-            <span className="god-arrow">⇒</span>
-            <div className="god-result">
-              <PetIcon kind="god" size={52} />
-              <PetRarityText rarity={GOD_RARITY}>GOD</PetRarityText>
+            <Btn variant="gold" block className="god-btn" disabled={!godReady} onClick={summonGod} sfx={null}>
+              ✦ 신의 융합 — GOD 강림 ✦
+            </Btn>
+            <div className="tiny muted">
+              {PET_RARITY_INFO[GOD_FUSION.from].ko} 천사 3마리 + 악마 3마리 → <span className="pet-rarity r-god">GOD</span>. 모든 펫({GOD_TYPES.length}속성 공격·치유·흡수·MP 회복·모든 패시브)의 능력을 더 높은 수치로 가진 창세의 신이에요. 각성 단계는 재료 중 가장 높은 단계를 이어받아요. (출전·잠금 중인 펫은 재료에서 빠져요)
             </div>
-          </div>
-          <Btn variant="gold" block className="god-btn" disabled={!godReady} onClick={summonGod} sfx={null}>
-            ✦ 신의 융합 — GOD 강림 ✦
-          </Btn>
-          <div className="tiny muted">
-            {PET_RARITY_INFO[GOD_FUSION.from].ko} 천사 3마리 + 악마 3마리 → <span className="pet-rarity r-god">GOD</span>. 모든 펫({GOD_TYPES.length}속성 공격·치유·흡수·MP 회복·모든 패시브)의 능력을 더 높은 수치로 가진 창세의 신이에요. 각성 단계는 재료 중 가장 높은 단계를 이어받아요. (출전·잠금 중인 펫은 재료에서 빠져요)
-          </div>
-        </Win>
+          </Win>
+        )}
       </div>
 
       <div className="pets-right">
@@ -503,7 +513,7 @@ export function Pets() {
                   {PETS[selPet.kind].god
                     ? 'GOD은 모든 등급 위의 신이에요. 더 이상 합성할 수 없어요.'
                     : PETS[selPet.kind].secret
-                      ? selPet.rarity === GOD_FUSION.from
+                      ? selPet.rarity === GOD_FUSION.from && godOpen
                         ? `최고 등급입니다. 천사 ${GOD_FUSION.needs[0][1]}마리 + 악마 ${GOD_FUSION.needs[1][1]}마리를 왼쪽 아래 [신의 융합]에 바치면 GOD이 강림해요.`
                         : '최고 등급입니다.'
                       : `${PET_RARITY_INFO[selPet.rarity].ko}는 정령의 최고 등급이에요. (시크릿 이상은 천사·악마 전용)`}

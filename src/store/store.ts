@@ -6,6 +6,7 @@ import type { Ctx } from '../game/core';
 import { addItem, clampVitals, fullHeal, GameError, gainGold, levelUpGold, makeCtx } from '../game/core';
 import { currentRank, deriveStats, levelFromExp, unlockStage } from '../game/progression';
 import { detectQuestCompletion } from '../game/quests';
+import { revealGodFusion } from '../game/pets';
 import type { GameEvent, GameState } from '../game/types';
 import { addSnapshot, writeSave } from './persistence';
 
@@ -165,6 +166,7 @@ function postProcess(before: GameState, d: GameState, ctx: Ctx) {
     d.rankSeen = rank;
   }
   detectQuestCompletion(d, ctx);
+  revealGodFusion(d, ctx);
   clampVitals(d);
 }
 

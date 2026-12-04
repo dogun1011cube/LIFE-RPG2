@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
 import { ATK_INFO, CHARACTERS, getCharacter } from '../../data/characters';
 import { RARITY_INFO } from '../../data/items';
-import { CHAR_GACHA, ELEMENTAL_PETS, PET_GACHA, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
 import type { CharPullResult, PetPullResult } from '../../game/pets';
 import { charGachaPull, charShards, lockedCharacters, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
@@ -353,7 +353,11 @@ export function PetBanner() {
             <br />· 같은 정령·같은 등급 3마리 → 한 등급 위 (펫 화면에서 합성). 정령은 신화 → <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span>까지.
             <br />· 신화 <b>물+바람+빛</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>천사 (SECRET)</span>, 신화 <b>불+어둠+파괴</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>악마 (SECRET)</span>
             <br />· 천사·악마 3마리 → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>
-            <br />· <span className="r-universal">유니버셜 시크릿</span> 천사 ×3 + 악마 ×3 → <span className="pet-rarity r-god">GOD</span> (모든 펫의 능력을 가진 창세의 신)
+            {godFusionVisible(s) && (
+              <>
+                <br />· <span className="r-universal">유니버셜 시크릿</span> 천사 ×3 + 악마 ×3 → <span className="pet-rarity r-god">GOD</span> (모든 펫의 능력을 가진 창세의 신)
+              </>
+            )}
           </div>
         </div>
       </Win>

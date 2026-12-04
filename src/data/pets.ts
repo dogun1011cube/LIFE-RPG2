@@ -296,6 +296,26 @@ export function petAwakenSkill(kind: PetKind, rarity: PetRarity, level = 1): Pet
 }
 
 /**
+ * Whether these pets hold the divine fusion's materials (3 Universal Angels +
+ * 3 Universal Devils, deployed or locked ones included) — this reveals the GOD
+ * fusion, which stays hidden until then.
+ */
+export function godFusionGathered(pets: readonly { kind: PetKind; rarity: PetRarity }[]): boolean {
+  const need = new Map(GOD_FUSION.needs);
+  const have = new Map<PetKind, number>();
+  for (const p of pets) {
+    if (p.rarity !== GOD_FUSION.from || !need.has(p.kind)) continue;
+    have.set(p.kind, (have.get(p.kind) ?? 0) + 1);
+  }
+  return GOD_FUSION.needs.every(([k, n]) => (have.get(k) ?? 0) >= n);
+}
+
+/** Whether the GOD fusion should be shown: revealed before, or a GOD is already owned. */
+export function godFusionVisible(s: { player: { godFusionOpen?: boolean }; pets: readonly { kind: PetKind }[] }): boolean {
+  return !!s.player.godFusionOpen || s.pets.some((p) => p.kind === GOD_FUSION.result);
+}
+
+/**
  * Grade a trio of this pet merges into, or null at the cap:
  *   spirits: … → Mythic → S → SS → SSS → Ultra S (cap)
  *   Angel / Devil: Secret → Super Secret → Universal Secret (cap)
