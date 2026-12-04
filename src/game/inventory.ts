@@ -76,25 +76,31 @@ export function toggleLock(s: GameState, ctx: Ctx, uid: string) {
 
 export type SellScope = 'equipment' | 'all';
 
-/** Everything "sell all" would sell: never equipped or locked items. */
-export function sellAllPreview(s: GameState, scope: SellScope) {
+/**
+ * Everything "sell all" would sell: never equipped or locked items, and only items
+ * of grade `maxRarity` or lower (default: every grade).
+ */
+export function sellAllPreview(s: GameState, scope: SellScope, maxRarity: Rarity = 'mythic') {
+  const cap = RARITIES.indexOf(maxRarity);
+  const inScope = (e: InventoryEntry) => scope === 'all' || getItem(e.itemId).category === 'equipment';
   const entries = s.inventory.filter((e) => {
-    if (isEquipped(s, e.uid) || e.locked) return false;
-    return scope === 'all' || getItem(e.itemId).category === 'equipment';
+    if (isEquipped(s, e.uid) || e.locked || !inScope(e)) return false;
+    return RARITIES.indexOf(getItem(e.itemId).rarity) <= cap;
   });
   const gold = entries.reduce((a, e) => a + sellPrice(e) * e.qty, 0);
-  const skippedLocked = s.inventory.filter((e) => e.locked && (scope === 'all' || getItem(e.itemId).category === 'equipment')).length;
+  const skippedLocked = s.inventory.filter((e) => e.locked && inScope(e)).length;
   const skippedEquipped = s.inventory.filter((e) => isEquipped(s, e.uid)).length;
+  const skippedHigher = s.inventory.filter((e) => !isEquipped(s, e.uid) && !e.locked && inScope(e) && RARITIES.indexOf(getItem(e.itemId).rarity) > cap).length;
   const highRarity = entries.filter((e) => RARITIES.indexOf(getItem(e.itemId).rarity) >= RARITIES.indexOf('epic')).length;
-  return { entries, gold, count: entries.reduce((a, e) => a + e.qty, 0), skippedLocked, skippedEquipped, highRarity };
+  return { entries, gold, count: entries.reduce((a, e) => a + e.qty, 0), skippedLocked, skippedEquipped, skippedHigher, highRarity };
 }
 
-export function sellAll(s: GameState, ctx: Ctx, scope: SellScope) {
-  const p = sellAllPreview(s, scope);
-  if (!p.entries.length) throw new GameError('판매할 아이템이 없습니다. (장착·잠금 아이템은 제외돼요)');
+export function sellAll(s: GameState, ctx: Ctx, scope: SellScope, maxRarity: Rarity = 'mythic') {
+  const p = sellAllPreview(s, scope, maxRarity);
+  if (!p.entries.length) throw new GameError('판매할 아이템이 없습니다. (장착·잠금·선택한 등급보다 높은 아이템은 제외돼요)');
   for (const e of p.entries) removeEntry(s, e.uid, e.qty);
   const g = gainGold(s, p.gold);
-  toast(ctx, 'gold', 'SOLD ALL', `${p.count}개 판매 → +${g.toLocaleString()} G (장착 ${p.skippedEquipped}·잠금 ${p.skippedLocked} 제외)`);
+  toast(ctx, 'gold', 'SOLD ALL', `${p.count}개 판매 → +${g.toLocaleString()} G (장착 ${p.skippedEquipped}·잠금 ${p.skippedLocked}·상위 등급 ${p.skippedHigher} 제외)`);
   sfx(ctx, 'coin');
   return { count: p.count, gold: g };
 }

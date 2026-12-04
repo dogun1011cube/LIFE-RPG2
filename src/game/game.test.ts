@@ -14,7 +14,7 @@ import { startTowerBattle, finishBattle, startFieldBattle, continueTower } from 
 import { floorInfo, floorAccess, spinSlots, towerNextStep } from './tower';
 import { gachaPull, buyItem, autoGacha } from './shop';
 import { GACHA } from '../data/world';
-import { equip, upgradeItem, useItem, synthesize, checkSynthesis, SYNTH_COST, sellItem, sellAll, toggleLock, setActiveCharacter } from './inventory';
+import { equip, upgradeItem, useItem, synthesize, checkSynthesis, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
 import { MONSTERS } from '../data/monsters';
 import { MONSTER_SKILLS } from '../data/monsterSkills';
 import { getItem, ITEMS } from '../data/items';
@@ -1095,5 +1095,26 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
     expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
     // 12 hours at Lv 20 = 18,000 G
     expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(18000);
+  });
+});
+
+describe('sell all: grade limit', () => {
+  it('sells only items at or below the chosen grade (never equipped / locked)', () => {
+    let s = createNewGame('t');
+    s = produce(s, (d) => {
+      d.inventory.push({ uid: 'c1', itemId: 'w_bronze', qty: 1, plus: 0, obtainedAt: 0 }); // common
+      d.inventory.push({ uid: 'u1', itemId: 'w_steel', qty: 1, plus: 0, obtainedAt: 0 }); // uncommon
+      d.inventory.push({ uid: 'r1', itemId: 'w_flame', qty: 1, plus: 0, obtainedAt: 0 }); // rare
+      d.inventory.push({ uid: 'e1', itemId: 'w_thunder', qty: 1, plus: 0, obtainedAt: 0 }); // epic
+      d.inventory.push({ uid: 'u2', itemId: 'w_claymore', qty: 1, plus: 0, obtainedAt: 0, locked: true }); // uncommon, locked
+    });
+    const p = sellAllPreview(s, 'equipment', 'uncommon');
+    expect(p.entries.map((e) => e.uid).sort()).toEqual(['c1', 'u1']); // start_w (equipped) and locked u2 skipped
+    expect(p.skippedHigher).toBe(2);
+    const { s: s1 } = run(s, (d, c) => sellAll(d, c, 'equipment', 'uncommon'));
+    expect(s1.inventory.map((e) => e.uid)).toEqual(expect.arrayContaining(['r1', 'e1', 'u2', 'start_w']));
+    expect(s1.inventory.some((e) => e.uid === 'c1' || e.uid === 'u1')).toBe(false);
+    // default = every grade
+    expect(sellAllPreview(s1, 'equipment').entries.map((e) => e.uid).sort()).toEqual(['e1', 'r1']);
   });
 });
