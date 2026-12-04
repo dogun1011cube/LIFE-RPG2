@@ -1,26 +1,27 @@
 import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
-import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
-import { AWAKEN_MIN_RARITY, AWAKEN_STONE } from '../data/gems';
+import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_MAX } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
 // and the two new summon banners (pets, characters).
 // ─────────────────────────────────────────────────────────────
 
+/** "신화 Undine" — the GOD is just "GOD" (its grade and name are the same word). */
 export function petLabel(p: Pick<PetEntry, 'kind' | 'rarity'>) {
-  return `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
+  return PETS[p.kind].god ? PETS[p.kind].name : `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
 }
 
-export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity, awakened = false): PetEntry {
+export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity, awaken = 0): PetEntry {
   const pet: PetEntry = { uid: makeUid('pet'), kind, rarity, obtainedAt: ctx?.now ?? Date.now() };
-  if (awakened) pet.awakened = true;
+  if (awaken > 0) pet.awaken = Math.min(AWAKEN_MAX, awaken);
   s.pets.push(pet);
   // the first pet joins right away
   if (!s.player.activePet) s.player.activePet = pet.uid;
@@ -31,14 +32,70 @@ export function activePet(s: GameState): PetEntry | null {
   return s.pets.find((p) => p.uid === s.player.activePet) ?? null;
 }
 
+/** Extra party slots bought (clamped). */
+export function petSlots(s: GameState): number {
+  return Math.max(0, Math.min(PET_SLOT_MAX, Math.floor(s.player.petSlots ?? 0) || 0));
+}
+
+/** uids of every deployed pet: the active pet, then the extra-slot pets. */
+export function deployedUids(s: GameState): string[] {
+  const out: string[] = [];
+  if (s.player.activePet) out.push(s.player.activePet);
+  for (const u of s.player.subPets ?? []) if (!out.includes(u)) out.push(u);
+  return out;
+}
+
+/** Every deployed pet (active first) — they all fight and give their passives. */
+export function deployedPets(s: GameState): PetEntry[] {
+  const out: PetEntry[] = [];
+  for (const u of deployedUids(s)) {
+    const p = s.pets.find((x) => x.uid === u);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/** Makes `uid` the active (lead) pet. A pet from an extra slot swaps places with the old lead. */
 export function setActivePet(s: GameState, ctx: Ctx, uid: string | null) {
   if (uid && !s.pets.some((p) => p.uid === uid)) throw new GameError('펫을 찾을 수 없습니다.');
+  const prev = s.player.activePet;
+  const subs = s.player.subPets ?? [];
+  if (uid && subs.includes(uid)) s.player.subPets = subs.map((u) => (u === uid ? prev : u)).filter((u): u is string => !!u);
+  // a new lead: the old lead moves to a free extra slot (if any) instead of leaving the party
+  else if (uid && prev && prev !== uid && subs.length < petSlots(s)) s.player.subPets = [...subs, prev];
   s.player.activePet = uid;
   if (uid) {
     const p = s.pets.find((x) => x.uid === uid)!;
     toast(ctx, 'info', 'PET', `${petLabel(p)}이(가) 함께합니다!`);
     sfx(ctx, 'confirm');
   }
+}
+
+/** Puts a pet into a free extra party slot (bought with gems). */
+export function addSubPet(s: GameState, ctx: Ctx, uid: string) {
+  const p = s.pets.find((x) => x.uid === uid);
+  if (!p) throw new GameError('펫을 찾을 수 없습니다.');
+  if (deployedUids(s).includes(uid)) throw new GameError('이미 출전 중인 펫이에요.');
+  if (!s.player.activePet) return setActivePet(s, ctx, uid);
+  const subs = s.player.subPets ?? [];
+  const slots = petSlots(s);
+  if (!slots) throw new GameError('펫 출전 칸이 없어요. 상점 → GEMS에서 보석으로 열 수 있어요.');
+  if (subs.length >= slots) throw new GameError(`출전 칸이 모두 찼어요. (${slots + 1}마리) 다른 펫을 먼저 빼 주세요.`);
+  s.player.subPets = [...subs, uid];
+  toast(ctx, 'info', 'PET PARTY', `${petLabel(p)}도 함께 출전합니다! (${deployedUids(s).length}/${slots + 1})`);
+  sfx(ctx, 'confirm');
+}
+
+/** Takes a pet out of the party (the lead pet's place goes to the first extra pet). */
+export function removeDeployedPet(s: GameState, ctx: Ctx, uid: string) {
+  const subs = s.player.subPets ?? [];
+  if (s.player.activePet === uid) {
+    s.player.activePet = subs[0] ?? null;
+    s.player.subPets = subs.slice(1);
+  } else if (subs.includes(uid)) {
+    s.player.subPets = subs.filter((u) => u !== uid);
+  } else throw new GameError('출전 중인 펫이 아니에요.');
+  sfx(ctx, 'cancel');
 }
 
 export function togglePetLock(s: GameState, ctx: Ctx, uid: string) {
@@ -49,32 +106,45 @@ export function togglePetLock(s: GameState, ctx: Ctx, uid: string) {
 }
 
 // ── Awakening (각성) ─────────────────────────────────────────
-/** Why this pet can't be awakened right now (null = it can). */
+function stonesOwned(s: GameState) {
+  let n = 0;
+  for (const e of s.inventory) if (e.itemId === AWAKEN_STONE) n += e.qty;
+  return n;
+}
+
+/** Why this pet can't be awakened (one level up) right now (null = it can). */
 export function awakenBlocker(s: GameState, p: PetEntry): string | null {
-  if (p.awakened) return '이미 각성한 펫이에요.';
+  const lv = awakenLevel(p);
+  if (lv >= AWAKEN_MAX) return `이미 최고 각성 단계(${AWAKEN_MAX}단계)예요.`;
   if (PET_RARITIES.indexOf(p.rarity) < PET_RARITIES.indexOf(AWAKEN_MIN_RARITY)) return `${PET_RARITY_INFO[AWAKEN_MIN_RARITY].ko} 등급 이상 펫만 각성할 수 있어요. (합성으로 등급을 올리세요)`;
-  if (!s.inventory.some((e) => e.itemId === AWAKEN_STONE)) return '각성석이 없어요. 상점 → GEMS에서 보석으로 살 수 있어요.';
+  const need = awakenCost(lv + 1);
+  const have = stonesOwned(s);
+  if (have < need) return `각성석이 부족해요. (${lv + 1}단계: ${need}개 필요 · 보유 ${have}개) 상점 → GEMS에서 보석으로 살 수 있어요.`;
   return null;
 }
 
-/** Spends one awakening stone: the pet uses its awakening skill in battle from now on. */
+/** Spends awakening stones: the pet's awakening goes one level up (the skill gets stronger / more frequent). */
 export function awakenPet(s: GameState, ctx: Ctx, uid: string): PetEntry {
   const p = s.pets.find((x) => x.uid === uid);
   if (!p) throw new GameError('펫을 찾을 수 없습니다.');
   const why = awakenBlocker(s, p);
   if (why) throw new GameError(why);
-  removeEntry(s, s.inventory.find((e) => e.itemId === AWAKEN_STONE)!.uid, 1);
-  p.awakened = true;
+  const next = awakenLevel(p) + 1;
+  removeEntry(s, s.inventory.find((e) => e.itemId === AWAKEN_STONE)!.uid, awakenCost(next));
+  const pet = s.pets.find((x) => x.uid === uid)!;
+  pet.awaken = next;
+  delete pet.awakened;
   s.stats.petsAwakened += 1;
-  s.stats.itemsUsed += 1;
-  toast(ctx, 'item', 'AWAKENING!', `${petLabel(p)} 각성! 각성 스킬: ${PETS[p.kind].awaken.name}`);
+  s.stats.itemsUsed += awakenCost(next);
+  toast(ctx, 'item', next > 1 ? `AWAKENING Lv.${next}!` : 'AWAKENING!', `${petLabel(pet)} ${next > 1 ? `각성 ${next}단계!` : '각성!'} 각성 스킬: ${PETS[pet.kind].awaken.name}`);
   sfx(ctx, 'gachaLegend');
-  return p;
+  return pet;
 }
 
-/** Pets that may be used as merge / fusion material (not active, not locked). */
+/** Pets that may be used as merge / fusion material (not deployed, not locked). */
 export function petMaterials(s: GameState): PetEntry[] {
-  return s.pets.filter((p) => p.uid !== s.player.activePet && !p.locked);
+  const out = new Set(deployedUids(s));
+  return s.pets.filter((p) => !out.has(p.uid) && !p.locked);
 }
 
 export interface PetMergeCheck {
@@ -89,7 +159,8 @@ export function checkPetMerge(s: GameState, uids: string[]): PetMergeCheck {
   if (uids.length !== PET_MERGE_COUNT || new Set(uids).size !== PET_MERGE_COUNT) return { ok: false, reason: `같은 정령·같은 등급 펫 ${PET_MERGE_COUNT}마리를 골라 주세요.` };
   const pets = uids.map((u) => s.pets.find((p) => p.uid === u));
   if (pets.some((p) => !p)) return { ok: false, reason: '펫을 찾을 수 없습니다.' };
-  if (pets.some((p) => p!.uid === s.player.activePet)) return { ok: false, reason: '함께하는 중인 펫은 합성할 수 없어요. (다른 펫을 먼저 출전시키세요)' };
+  const out = deployedUids(s);
+  if (pets.some((p) => out.includes(p!.uid))) return { ok: false, reason: '출전 중인 펫은 합성할 수 없어요. (먼저 출전에서 빼 주세요)' };
   if (pets.some((p) => p!.locked)) return { ok: false, reason: '잠긴 펫은 합성할 수 없어요.' };
   const { kind, rarity } = pets[0]!;
   if (pets.some((p) => p!.kind !== kind || p!.rarity !== rarity)) return { ok: false, reason: '같은 정령, 같은 등급끼리만 합성할 수 있어요.' };
@@ -106,9 +177,10 @@ export function checkPetMerge(s: GameState, uids: string[]): PetMergeCheck {
 export function mergePets(s: GameState, ctx: Ctx, uids: string[]): PetEntry {
   const chk = checkPetMerge(s, uids);
   if (!chk.ok) throw new GameError(chk.reason);
-  const awakened = s.pets.some((p) => uids.includes(p.uid) && p.awakened);
+  // the new pet keeps the highest awakening level among the materials
+  const awaken = Math.max(0, ...s.pets.filter((p) => uids.includes(p.uid)).map(awakenLevel));
   s.pets = s.pets.filter((p) => !uids.includes(p.uid));
-  const pet = addPet(s, ctx, chk.kind!, chk.to!, awakened);
+  const pet = addPet(s, ctx, chk.kind!, chk.to!, awaken);
   s.stats.petMerges += 1;
   toast(ctx, 'item', 'PET MERGE!', `${PETS[chk.kind!].name} ${PET_RARITY_INFO[chk.from!].ko} ×3 → ${PET_RARITY_INFO[chk.to!].ko}`);
   sfx(ctx, PET_RARITIES.indexOf(chk.to!) >= 4 ? 'gachaLegend' : 'gachaRare');
@@ -123,15 +195,15 @@ export function mergePets(s: GameState, ctx: Ctx, uids: string[]): PetEntry {
 export function mergePickFor(s: GameState, sel: PetEntry): PetEntry[] {
   const same = petMaterials(s).filter((p) => p.kind === sel.kind && p.rarity === sel.rarity);
   const self = same.filter((p) => p.uid === sel.uid);
-  const rest = same.filter((p) => p.uid !== sel.uid).sort((a, b) => Number(!!a.awakened) - Number(!!b.awakened));
+  const rest = same.filter((p) => p.uid !== sel.uid).sort((a, b) => awakenLevel(a) - awakenLevel(b));
   return [...self, ...rest];
 }
 
-/** Mergeable pets grouped by "kind|rarity" (array order kept). Awakened pets are merged by hand only. */
-function petBuckets(pets: PetEntry[], active: string | null) {
+/** Mergeable pets grouped by "kind|rarity" (array order kept). Deployed / locked / awakened pets are skipped. */
+function petBuckets(pets: PetEntry[], deployed: string[]) {
   const m = new Map<string, PetEntry[]>();
   for (const p of pets) {
-    if (p.uid === active || p.locked || p.awakened) continue;
+    if (deployed.includes(p.uid) || p.locked || awakenLevel(p)) continue;
     const k = p.kind + '|' + p.rarity;
     if (!m.has(k)) m.set(k, []);
     m.get(k)!.push(p);
@@ -141,7 +213,7 @@ function petBuckets(pets: PetEntry[], active: string | null) {
 
 /** Trios that "merge all" would merge right now (results up to `upTo`, no chaining). */
 export function mergeAllTrios(s: GameState, upTo: PetRarity = 'mythic'): number {
-  const buckets = petBuckets(plain(s.pets), s.player.activePet);
+  const buckets = petBuckets(plain(s.pets), deployedUids(s));
   let n = 0;
   for (const r of PET_RARITIES)
     for (const k of PET_ORDER) {
@@ -160,7 +232,7 @@ export function mergeAllPets(s: GameState, ctx: Ctx, upTo: PetRarity = 'mythic')
   // Plain copy + buckets: one pass per grade instead of rescanning every pet for
   // every merge. Lower grades go first, so new pets chain upward in the same run.
   const pets = plain(s.pets).slice();
-  const buckets = petBuckets(pets, s.player.activePet);
+  const buckets = petBuckets(pets, deployedUids(s));
   const used = new Set<string>();
   const made: PetEntry[] = [];
   const cap = PET_RARITIES.indexOf(upTo);
@@ -198,7 +270,7 @@ export function fusionMaterials(s: GameState, result: PetKind): PetEntry[] | nul
   if (!f) return null;
   const mats = petMaterials(s);
   // non-awakened first (an awakened spirit still works and passes its awakening on)
-  const picked = f.needs.map((k) => mats.find((p) => p.kind === k && p.rarity === 'mythic' && !p.awakened) ?? mats.find((p) => p.kind === k && p.rarity === 'mythic'));
+  const picked = f.needs.map((k) => mats.find((p) => p.kind === k && p.rarity === 'mythic' && !awakenLevel(p)) ?? mats.find((p) => p.kind === k && p.rarity === 'mythic'));
   return picked.every(Boolean) ? (picked as PetEntry[]) : null;
 }
 
@@ -210,10 +282,69 @@ export function fusePets(s: GameState, ctx: Ctx, result: PetKind): PetEntry {
   if (!mats) throw new GameError(`신화 등급 ${f.needs.map((k) => PETS[k].name).join(' · ')}이(가) 한 마리씩 필요해요. (출전·잠금 중인 펫 제외)`);
   const ids = mats.map((p) => p.uid);
   s.pets = s.pets.filter((p) => !ids.includes(p.uid));
-  const pet = addPet(s, ctx, result, 'secret', mats.some((p) => p.awakened));
+  const pet = addPet(s, ctx, result, 'secret', Math.max(0, ...mats.map(awakenLevel)));
   s.stats.petMerges += 1;
   toast(ctx, 'item', 'SECRET FUSION!!', `${PETS[result].name} 강림! (${f.needs.map((k) => PETS[k].name).join(' + ')})`);
   sfx(ctx, 'gachaLegend');
+  return pet;
+}
+
+// ── Divine fusion (신의 융합 → GOD) ─────────────────────────
+/**
+ * The 6 Universal Secret pets the divine fusion would use (3 Angels + 3 Devils),
+ * or null if any are missing. Per kind the most-awakened one goes first (the
+ * GOD inherits the highest level), the rest are the least-awakened ones.
+ */
+export function godFusionMaterials(s: GameState): PetEntry[] | null {
+  const mats = petMaterials(s);
+  const out: PetEntry[] = [];
+  for (const [kind, n] of GOD_FUSION.needs) {
+    const list = mats.filter((p) => p.kind === kind && p.rarity === GOD_FUSION.from);
+    if (list.length < n) return null;
+    const best = list.reduce((a, b) => (awakenLevel(b) > awakenLevel(a) ? b : a));
+    const rest = list.filter((p) => p !== best).sort((a, b) => awakenLevel(a) - awakenLevel(b));
+    out.push(best, ...rest.slice(0, n - 1));
+  }
+  return out;
+}
+
+/** How many of each divine-fusion material the player has right now (not deployed / locked). */
+export function godFusionCounts(s: GameState): Record<string, number> {
+  const mats = petMaterials(s);
+  const out: Record<string, number> = {};
+  for (const [kind] of GOD_FUSION.needs) out[kind] = mats.filter((p) => p.kind === kind && p.rarity === GOD_FUSION.from).length;
+  return out;
+}
+
+/**
+ * Reveals the divine fusion the first time its materials are owned (runs after
+ * every action). Returns true when it was revealed just now.
+ */
+export function revealGodFusion(s: GameState, ctx: Ctx): boolean {
+  if (s.player.godFusionOpen) return false;
+  if (!godFusionGathered(s.pets) && !s.pets.some((p) => p.kind === GOD_FUSION.result)) return false;
+  s.player.godFusionOpen = true;
+  toast(ctx, 'item', '✦ 신의 융합 해금 ✦', '유니버셜 시크릿 천사와 악마가 셋씩 모였어요… 펫 화면에 GOD FUSION이 나타났어요!');
+  sfx(ctx, 'gachaLegend');
+  return true;
+}
+
+/** 3 Universal Secret Angels + 3 Universal Secret Devils → GOD (GOD grade). Returns the new GOD. */
+export function fuseGod(s: GameState, ctx: Ctx): PetEntry {
+  const mats = godFusionMaterials(s);
+  if (!mats) {
+    const need = GOD_FUSION.needs.map(([k, n]) => `${PETS[k].name} ${n}마리`).join(' + ');
+    throw new GameError(`${PET_RARITY_INFO[GOD_FUSION.from].ko} ${need}가 필요해요. (출전·잠금 중인 펫 제외)`);
+  }
+  const ids = new Set(mats.map((p) => p.uid));
+  const awaken = Math.max(0, ...mats.map(awakenLevel));
+  s.pets = s.pets.filter((p) => !ids.has(p.uid));
+  const pet = addPet(s, ctx, GOD_FUSION.result, GOD_FUSION.rarity, awaken);
+  s.player.godFusionOpen = true;
+  s.stats.petMerges += 1;
+  s.stats.godFusions = (s.stats.godFusions || 0) + 1;
+  toast(ctx, 'item', '✦ GOD DESCENDS ✦', `창세의 신 GOD 강림!! (유니버셜 시크릿 천사 ×3 + 악마 ×3)`);
+  sfx(ctx, 'godDescend');
   return pet;
 }
 

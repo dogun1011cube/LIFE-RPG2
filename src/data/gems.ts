@@ -1,7 +1,7 @@
 import type { ItemDef, Rarity, StatBlock } from '../game/types';
 
 /** Gold for one gem. Gems can only be bought with gold — never sold back. */
-export const GEM_RATE = 100_000;
+export const GEM_RATE = 6_000_000;
 
 /** Most gems one exchange can buy (keeps the number input sane). */
 export const GEM_EXCHANGE_MAX = 1_000_000;
@@ -13,7 +13,10 @@ export const GEM_BUY_MAX = 999;
 // Gem-only products (never for gold, never from summons / drops):
 //   • Runes — socketed into equipment for an extra stat (3 → 1 merges up)
 //   • Gear selection tickets — pick exactly the piece you want
-//   • Awakening stones — give a pet its awakening skill
+//   • Rune socket stones — one more rune socket on a piece of gear
+//   • Transcend stones — ★ levels beyond +10 (초월 강화)
+//   • Awakening stones — give a pet its awakening skill (stacks up to AWAKEN_MAX)
+//   • Pet party slots — more pets fighting at once
 // ─────────────────────────────────────────────────────────────
 
 // ── Runes (룬 각인) ──────────────────────────────────────────
@@ -31,22 +34,22 @@ export interface RuneKind {
 }
 
 export const RUNE_KINDS: RuneKind[] = [
-  { id: 'ruin', stat: 'dmg', ko: '파괴의 룬', en: 'Rune of Ruin', label: '모든 피해', tint: '#ff6b6b', base: 2 },
-  { id: 'edge', stat: 'crit', ko: '예리함의 룬', en: 'Rune of Edge', label: '치명타 확률', tint: '#ffd43b', base: 1 },
-  { id: 'fury', stat: 'critDmg', ko: '격노의 룬', en: 'Rune of Fury', label: '치명타 피해', tint: '#ff922b', base: 5 },
-  { id: 'thirst', stat: 'lifesteal', ko: '흡혈의 룬', en: 'Rune of Thirst', label: '흡혈', tint: '#e64980', base: 0.5 },
-  { id: 'pierce', stat: 'pierce', ko: '관통의 룬', en: 'Rune of Piercing', label: '방어 관통', tint: '#94d82d', base: 1 },
-  { id: 'life', stat: 'hpPct', ko: '생명의 룬', en: 'Rune of Life', label: '최대 HP', tint: '#51cf66', base: 2 },
-  { id: 'guard', stat: 'dmgReduce', ko: '수호의 룬', en: 'Rune of Guard', label: '받는 피해 감소', tint: '#4dabf7', base: 0.5 },
-  { id: 'gold', stat: 'goldBonus', ko: '황금의 룬', en: 'Rune of Gold', label: '골드 획득', tint: '#fab005', base: 3 },
-  { id: 'wisdom', stat: 'expBonus', ko: '지혜의 룬', en: 'Rune of Wisdom', label: '공부 EXP', tint: '#b197fc', base: 1 },
+  { id: 'ruin', stat: 'dmg', ko: '파괴의 룬', en: 'Rune of Ruin', label: '모든 피해', tint: '#ff6b6b', base: 3 },
+  { id: 'edge', stat: 'crit', ko: '예리함의 룬', en: 'Rune of Edge', label: '치명타 확률', tint: '#ffd43b', base: 1.5 },
+  { id: 'fury', stat: 'critDmg', ko: '격노의 룬', en: 'Rune of Fury', label: '치명타 피해', tint: '#ff922b', base: 8 },
+  { id: 'thirst', stat: 'lifesteal', ko: '흡혈의 룬', en: 'Rune of Thirst', label: '흡혈', tint: '#e64980', base: 0.8 },
+  { id: 'pierce', stat: 'pierce', ko: '관통의 룬', en: 'Rune of Piercing', label: '방어 관통', tint: '#94d82d', base: 1.5 },
+  { id: 'life', stat: 'hpPct', ko: '생명의 룬', en: 'Rune of Life', label: '최대 HP', tint: '#51cf66', base: 3 },
+  { id: 'guard', stat: 'dmgReduce', ko: '수호의 룬', en: 'Rune of Guard', label: '받는 피해 감소', tint: '#4dabf7', base: 0.8 },
+  { id: 'gold', stat: 'goldBonus', ko: '황금의 룬', en: 'Rune of Gold', label: '골드 획득', tint: '#fab005', base: 5 },
+  { id: 'wisdom', stat: 'expBonus', ko: '지혜의 룬', en: 'Rune of Wisdom', label: '공부 EXP', tint: '#b197fc', base: 1.5 },
 ];
 
 export const RUNE_KIND_MAP: Record<string, RuneKind> = Object.fromEntries(RUNE_KINDS.map((k) => [k.id, k]));
 
 /** Tiers I … V. Three runes of one kind and tier merge into one of the next tier. */
 export const RUNE_TIERS = 5;
-export const RUNE_TIER_MULT = [1, 2, 3.5, 5.5, 8];
+export const RUNE_TIER_MULT = [1, 2.5, 5, 8.5, 13];
 export const RUNE_TIER_RARITY: Rarity[] = ['epic', 'legendary', 'mythic', 's', 'ss'];
 export const RUNE_ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 export const RUNE_MERGE_COUNT = 3;
@@ -65,6 +68,10 @@ export const RUNE_SOCKETS: Partial<Record<Rarity, number>> = {
   supersecret: 3,
   universal: 3,
 };
+
+/** Socket stones: extra rune sockets per piece of gear (any grade). */
+export const RUNE_SOCKET_STONE = 'rune_socket';
+export const RUNE_EXTRA_MAX = 3;
 
 export const runeId = (kind: string, tier: number) => `rune_${kind}_${tier}`;
 
@@ -100,6 +107,45 @@ const RUNE_ITEMS: ItemDef[] = RUNE_KINDS.flatMap((k) =>
   }),
 );
 
+const SOCKET_ITEMS: ItemDef[] = [
+  {
+    id: RUNE_SOCKET_STONE,
+    name: '룬 칸 확장석',
+    nameEn: 'Rune Socket Stone',
+    desc: `장비 하나에 룬 칸을 1칸 더 뚫는다. 장비당 최대 +${RUNE_EXTRA_MAX}칸, 전설 미만 장비도 가능. (가방 → 장비 선택 → 룬 각인에서 사용)`,
+    category: 'special',
+    rarity: 'mythic',
+    price: 60_000,
+    icon: 'socket',
+    tint: '#74c0fc',
+    gemPrice: 30,
+  },
+];
+
+// ── Transcendence (초월 강화) ────────────────────────────────
+export const STAR_STONE = 'star_stone';
+/** Highest ★ level. */
+export const STAR_MAX = 5;
+/** Base stats +this share per ★ (on top of +10's +100%). */
+export const STAR_STAT = 0.25;
+/** Transcend stones for the step to ★n (n stones). */
+export const starCost = (next: number) => next;
+
+const STAR_ITEMS: ItemDef[] = [
+  {
+    id: STAR_STONE,
+    name: '초월석',
+    nameEn: 'Transcend Stone',
+    desc: `+10 장비를 초월 강화한다. ★ 1개마다 장비 기본 능력치 +${STAR_STAT * 100}% (최대 ★${STAR_MAX}). ★n으로 올릴 때 초월석 n개 필요, 실패 없음. (가방 → 장비 선택 → 초월 강화)`,
+    category: 'special',
+    rarity: 's',
+    price: 80_000,
+    icon: 'star',
+    tint: '#ffe066',
+    gemPrice: 15,
+  },
+];
+
 // ── Gear selection tickets (장비 선택권) ─────────────────────
 export const PICK_TICKETS: { rarity: Rarity; ko: string; en: string; tint: string; price: number; gemPrice: number }[] = [
   { rarity: 'mythic', ko: '신화', en: 'Mythic', tint: '#ff4d6d', price: 12_000, gemPrice: 5 },
@@ -128,15 +174,31 @@ const PICK_ITEMS: ItemDef[] = PICK_TICKETS.map((t) => ({
 export const AWAKEN_STONE = 'pet_awaken';
 /** Pets below this grade can't be awakened. */
 export const AWAKEN_MIN_RARITY: Rarity = 'legendary';
-/** The awakening skill fires every this many turns. */
-export const AWAKEN_EVERY = 3;
+/** Highest awakening level (각성 중첩). */
+export const AWAKEN_MAX = 5;
+/** Awakening skill power by level (attack / heal / MP × this). */
+export const AWAKEN_POWER = [1, 1.5, 2, 2.6, 3.3];
+/** The awakening skill fires every this many turns, by level. */
+export const AWAKEN_INTERVAL = [3, 3, 2, 2, 2];
+/** Kept for texts / old code: the level-1 interval. */
+export const AWAKEN_EVERY = AWAKEN_INTERVAL[0];
+/** Awakening stones for the step to level n (n stones). */
+export const awakenCost = (next: number) => next;
+/** Clamped awakening level of a pet (0 = not awakened). */
+export const awakenLevel = (p: { awaken?: number; awakened?: boolean }) => Math.max(0, Math.min(AWAKEN_MAX, Math.floor(p.awaken ?? (p.awakened ? 1 : 0)) || 0));
+
+// ── Pet party slots (펫 동시 출전) ───────────────────────────
+export const PET_SLOT_ITEM = 'pet_slot';
+/** Extra pets that can fight along with the active pet (all slots bought). */
+export const PET_SLOT_MAX = 2;
+export const PET_SLOT_GEMS = 160;
 
 const AWAKEN_ITEMS: ItemDef[] = [
   {
     id: AWAKEN_STONE,
     name: '각성석',
     nameEn: 'Awakening Stone',
-    desc: '전설 등급 이상의 펫 하나를 각성시킨다. 각성한 펫은 3턴마다 각성 스킬을 쓴다. 합성·융합해도 각성은 이어진다. (펫 화면에서 사용)',
+    desc: `전설 등급 이상의 펫을 각성시킨다. 각성한 펫은 3턴마다 각성 스킬을 쓴다. 최대 ${AWAKEN_MAX}단계까지 중첩 — 단계마다 위력이 오르고 3단계부터 2턴마다 발동. n단계로 올릴 때 각성석 n개. 합성·융합해도 각성은 이어진다. (펫 화면에서 사용)`,
     category: 'special',
     rarity: 'mythic',
     price: 60_000,
@@ -146,16 +208,35 @@ const AWAKEN_ITEMS: ItemDef[] = [
   },
 ];
 
-/** Every gem-only item, in gem-shop order. */
-export const GEM_ITEMS: ItemDef[] = [...RUNE_ITEMS, ...PICK_ITEMS, ...AWAKEN_ITEMS];
+const PET_SLOT_ITEMS: ItemDef[] = [
+  {
+    id: PET_SLOT_ITEM,
+    name: '펫 출전 칸',
+    nameEn: 'Pet Party Slot',
+    desc: `펫 한 마리를 더 동시에 출전시킬 수 있다. 출전한 펫은 모두 함께 싸우고 패시브도 모두 적용된다. 최대 +${PET_SLOT_MAX}칸 (총 ${PET_SLOT_MAX + 1}마리). 사면 바로 열린다.`,
+    category: 'special',
+    rarity: 'ss',
+    price: 0,
+    icon: 'petslot',
+    tint: '#63e6be',
+    gemPrice: PET_SLOT_GEMS,
+    unlock: 'petSlot',
+  },
+];
 
-export type GemSection = 'rune' | 'pick' | 'pet';
+/** Every gem-only item, in gem-shop order. */
+export const GEM_ITEMS: ItemDef[] = [...RUNE_ITEMS, ...SOCKET_ITEMS, ...STAR_ITEMS, ...PICK_ITEMS, ...AWAKEN_ITEMS, ...PET_SLOT_ITEMS];
+
+export type GemSection = 'rune' | 'forge' | 'pick' | 'pet';
 export const GEM_SECTIONS: { id: GemSection; title: string; sub: string }[] = [
   { id: 'rune', title: 'RUNES', sub: '룬 각인 — 장비 룬 칸에 끼우는 추가 능력' },
+  { id: 'forge', title: 'FORGE', sub: '룬 칸 확장 · 초월 강화 — 장비를 한 단계 더' },
   { id: 'pick', title: 'SELECTORS', sub: '장비 선택권 — 원하는 장비를 직접 고르기' },
-  { id: 'pet', title: 'AWAKENING', sub: '펫 각성 — 펫에게 두 번째 스킬' },
+  { id: 'pet', title: 'PETS', sub: '펫 각성 · 동시 출전 — 펫을 더 강하게, 더 많이' },
 ];
 
 export function gemSection(def: ItemDef): GemSection {
-  return def.rune ? 'rune' : def.use?.type === 'pickGear' ? 'pick' : 'pet';
+  if (def.rune) return 'rune';
+  if (def.id === RUNE_SOCKET_STONE || def.id === STAR_STONE) return 'forge';
+  return def.use?.type === 'pickGear' ? 'pick' : 'pet';
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getCharacter } from '../../data/characters';
 import { getItem, SLOT_LABEL } from '../../data/items';
-import { PET_RARITY_INFO, PETS } from '../../data/pets';
+import { PET_RARITY_INFO } from '../../data/pets';
+import { petLabel } from '../../game/pets';
 import { ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from '../../game/admin';
 import { currentRank, deriveStats, levelFromExp } from '../../game/progression';
 import { fmtDuration } from '../../game/study';
@@ -80,7 +81,7 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
         {pet && (
           <>
             {' '}
-            · 함께하는 펫 <b style={{ color: PET_RARITY_INFO[pet.rarity].color }}>{PET_RARITY_INFO[pet.rarity].ko} {PETS[pet.kind].name}</b>
+            · 함께하는 펫 <b style={{ color: PET_RARITY_INFO[pet.rarity].color }}>{petLabel(pet)}</b>
           </>
         )}
       </div>

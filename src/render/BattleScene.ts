@@ -5,6 +5,7 @@ import { drawAmbient, getBackground, GROUND_Y, VH, VW } from './backgrounds';
 import { iconCanvas, makeCanvas, monsterCanvas, silhouette, spriteCanvas } from './draw';
 import { PETS } from '../data/pets';
 import type { PetKind } from '../data/pets';
+import { ATK_INFO } from '../data/characters';
 import type { HeroSpriteId } from './sprites';
 
 // ─────────────────────────────────────────────────────────────
@@ -120,6 +121,27 @@ export const MELEE_FX: string[] = ['slash', 'cleave', 'insight', 'gravity', 'mel
 const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
+interface ScenePet {
+  kind: PetKind;
+  secret: boolean;
+  /** The GOD pet: drawn bigger, with rays, a rainbow halo and orbiting sparkles. */
+  god: boolean;
+  awaken: number;
+  img: HTMLCanvasElement;
+  offX: number;
+  offY: number;
+}
+
+/** Rainbow used by the GOD pet's effects. */
+const GOD_RAINBOW = ['#ff4d6d', '#ff922b', '#ffe066', '#69db7c', '#4dd8ff', '#5c7cfa', '#b197fc', '#f783ac'];
+
+/** Where each deployed pet floats, relative to the hero's feet (lead, 2nd, 3rd). */
+const PET_SPOTS = [
+  { x: -30, y: -54 },
+  { x: -56, y: -26 },
+  { x: 4, y: -84 },
+];
+
 export class BattleScene {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -128,11 +150,8 @@ export class BattleScene {
   bg: BgId = 'forest';
   heroImg: HTMLCanvasElement;
   heroAura: string | null = null;
-  petImg: HTMLCanvasElement | null = null;
-  petKind: PetKind | null = null;
-  petSecret = false;
-  petAwakened = false;
-  pet = { offX: 0, offY: 0 };
+  /** Deployed pets, lead first (each floats at its own spot next to the hero). */
+  pets: ScenePet[] = [];
   hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
   /** The skill being cast (between its pSkill event and the monster's turn). */
   skill: SkillCtx | null = null;
@@ -191,16 +210,26 @@ export class BattleScene {
     this.heroAura = aura;
   }
 
-  /** The pet floating next to the hero (null = none). */
+  /** The pet floating next to the hero (null = none) — kept for single-pet callers. */
   setPet(kind: PetKind | null, secret = false, awakened = false) {
-    this.petKind = kind;
-    this.petSecret = secret;
-    this.petAwakened = awakened;
-    this.petImg = kind ? iconCanvas('pet_' + kind, PETS[kind].color) : null;
+    this.setPets(kind ? [{ kind, secret, awaken: awakened ? 1 : 0 }] : []);
   }
 
-  petCenter() {
-    return { x: this.hero.x - 30 + this.pet.offX, y: this.hero.y - 54 + this.pet.offY };
+  /** Every deployed pet, lead first. */
+  setPets(list: { kind: PetKind; secret?: boolean; awaken?: number }[]) {
+    this.pets = list
+      .slice(0, PET_SPOTS.length)
+      .map((p) => ({ kind: p.kind, secret: !!p.secret, god: !!PETS[p.kind]?.god, awaken: p.awaken ?? 0, img: iconCanvas('pet_' + p.kind, PETS[p.kind].color), offX: 0, offY: 0 }));
+  }
+
+  private petAt(slot = 0): ScenePet | null {
+    return this.pets[slot] ?? this.pets[0] ?? null;
+  }
+
+  petCenter(slot = 0) {
+    const p = this.petAt(slot);
+    const spot = PET_SPOTS[Math.min(slot, PET_SPOTS.length - 1)];
+    return { x: this.hero.x + spot.x + (p?.offX ?? 0), y: this.hero.y + spot.y + (p?.offY ?? 0) };
   }
 
   setMonster(inst: MonsterInstance, entering = true) {
@@ -425,24 +454,36 @@ export class BattleScene {
       }
       case 'petSkill': {
         // awakening cut-in: the pet flares up and calls its skill name
-        const p = this.petCenter();
+        const pet = this.petAt(ev.slot);
+        const p = this.petCenter(ev.slot);
+        if (pet?.god) {
+          await this.godSkill(pet, p, ev.name, ev.level ?? 1);
+          break;
+        }
         const color = PETS[ev.kind].color;
-        this.burst(p.x, p.y, [color, '#ffffff', '#e599f7'], 26, 110, -20, 2, 0.8, true, 'spark');
-        this.text(ev.name, p.x + 20, p.y - 26, '#f3d9fa', 15, 'AWAKEN', 1300);
-        await this.tween(260, (k) => (this.pet.offY = -Math.sin(k * Math.PI) * 14));
+        const lv = ev.level ?? 1;
+        this.burst(p.x, p.y, [color, '#ffffff', '#e599f7'], 22 + lv * 6, 100 + lv * 12, -20, 2, 0.8, true, 'spark');
+        this.text(ev.name, p.x + 20, p.y - 26, '#f3d9fa', 15, lv > 1 ? `AWAKEN Lv.${lv}` : 'AWAKEN', 1300);
+        await this.tween(260, (k) => pet && (pet.offY = -Math.sin(k * Math.PI) * 14));
         await this.wait(220);
         break;
       }
       case 'petAct': {
         const c = this.monsterCenter();
         const color = PETS[ev.kind].color;
-        if (ev.hitIndex === 0) await this.tween(140, (k) => (this.pet.offX = ease(k) * 70));
+        const pet = this.petAt(ev.slot);
+        if (pet?.god) {
+          this.godHit(ev.slot ?? 0, c, ev.type ? ATK_INFO[ev.type].color : '#ffe066', ev.dmg, ev.hitIndex);
+          await this.wait(150);
+          break;
+        }
+        if (ev.hitIndex === 0) await this.tween(140, (k) => pet && (pet.offX = ease(k) * 70));
         if (this.monster) this.monster.flashUntil = this.now() + 90;
         this.burst(c.x - 6 + ev.hitIndex * 8, c.y, [color, '#ffffff'], 12, 70, 20);
         this.text(String(ev.dmg), c.x + ev.hitIndex * 10, c.y - c.h / 2, color, 12, 'PET');
         await this.wait(200);
-        const from = this.pet.offX;
-        await this.tween(160, (k) => (this.pet.offX = from * (1 - easeInOut(k))));
+        const from = pet?.offX ?? 0;
+        await this.tween(160, (k) => pet && (pet.offX = from * (1 - easeInOut(k))));
         break;
       }
       case 'mDot': {
@@ -1139,30 +1180,135 @@ export class BattleScene {
   }
 
   private drawPet(ctx: CanvasRenderingContext2D, t: number) {
-    if (!this.petImg || this.hero.down) return;
-    const c = this.petCenter();
-    const bob = this.reduceMotion ? 0 : Math.sin(t * 3) * 3;
+    if (this.hero.down) return;
+    this.pets.forEach((pet, i) => this.drawOnePet(ctx, t, pet, i));
+  }
+
+  private drawOnePet(ctx: CanvasRenderingContext2D, t: number, pet: ScenePet, slot: number) {
+    if (pet.god) return this.drawGodPet(ctx, t, pet, slot);
+    const c = this.petCenter(slot);
+    const bob = this.reduceMotion ? 0 : Math.sin(t * 3 + slot * 1.7) * 3;
     const x = Math.round(c.x - 12);
     const y = Math.round(c.y - 12 + bob);
-    if (this.petAwakened) {
-      // awakened: a pulsing violet halo
+    if (pet.awaken > 0) {
+      // awakened: a pulsing violet halo (bigger with the awakening level)
       const pulse = this.reduceMotion ? 0.5 : 0.5 + Math.sin(t * 4) * 0.2;
-      const g = ctx.createRadialGradient(c.x, c.y + bob, 3, c.x, c.y + bob, 24);
+      const r = 20 + pet.awaken * 2;
+      const g = ctx.createRadialGradient(c.x, c.y + bob, 3, c.x, c.y + bob, r);
       g.addColorStop(0, `rgba(229,153,247,${pulse})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(c.x - 26, c.y - 26 + bob, 52, 52);
+      ctx.fillRect(c.x - r - 2, c.y - r - 2 + bob, r * 2 + 4, r * 2 + 4);
     }
-    if (this.petSecret) {
+    if (pet.secret) {
       const g = ctx.createRadialGradient(c.x, c.y + bob, 2, c.x, c.y + bob, 20);
-      g.addColorStop(0, this.petKind === 'devil' ? 'rgba(255,60,60,0.55)' : 'rgba(255,245,200,0.6)');
+      g.addColorStop(0, pet.kind === 'devil' ? 'rgba(255,60,60,0.55)' : 'rgba(255,245,200,0.6)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(c.x - 22, c.y - 22 + bob, 44, 44);
     }
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    this.ellipse(ctx, c.x, this.hero.y - 4, 7, 2);
-    ctx.drawImage(this.petImg, x, y, 24, 24);
+    this.ellipse(ctx, c.x, this.hero.y - 4 + (slot === 1 ? 4 : 0), 7, 2);
+    ctx.drawImage(pet.img, x, y, 24, 24);
+  }
+
+  // ── GOD pet ──
+  /** One GOD hit: an element-coloured lightning lance from the GOD to the monster + rainbow impact. */
+  private godHit(slot: number, c: { x: number; y: number; h: number }, color: string, dmg: number, hit: number) {
+    const p = this.petCenter(slot);
+    const tx = c.x - 8 + (hit % 3) * 8;
+    const ty = c.y - 6 + ((hit * 7) % 3) * 6;
+    this.addFx({ kind: 'bolt', x: p.x, y: p.y, x2: tx, y2: ty, dur: 240, color });
+    this.addFx({ kind: 'glow', x: tx, y: ty, r: 26, dur: 260, color });
+    this.addFx({ kind: 'shock', x: tx, y: ty, r: 4, r2: 22, dur: 320, color, color2: GOD_RAINBOW[hit % GOD_RAINBOW.length], w: 2 });
+    if (this.monster) this.monster.flashUntil = this.now() + 90;
+    this.burst(tx, ty, [color, '#ffffff', '#ffe066', GOD_RAINBOW[(hit * 3) % GOD_RAINBOW.length]], 16, 95, 10, 2, 0.6, true, 'spark');
+    // 5–7 hits in a row: fan the numbers out so they don't pile up
+    this.text(String(dmg), c.x + ((hit % 3) - 1) * 22, c.y - c.h / 2 - (hit % 4) * 9, color, 13, hit === 0 ? 'GOD' : undefined, 800);
+  }
+
+  /** GOD awakening: white flash, rainbow rays, a pillar of light on the monster, rings and a rain of sparks. */
+  private async godSkill(pet: ScenePet, p: { x: number; y: number }, name: string, lv: number) {
+    const c = this.monsterCenter();
+    this.screenFlash('#fff3bf', 280);
+    this.shake(450, 3);
+    this.converge(p.x, p.y, GOD_RAINBOW, 26, 60, 380);
+    this.addFx({ kind: 'rays', x: p.x, y: p.y, r: 140, dur: 1500, color: '#ffe066', seed: 0 });
+    this.addFx({ kind: 'rays', x: p.x, y: p.y, r: 110, dur: 1500, color: '#f783ac', seed: 0.26 });
+    this.text(name, p.x + 18, p.y - 30, '#fff3bf', 16, lv > 1 ? `GOD · AWAKEN Lv.${lv}` : 'GOD · AWAKEN', 1600);
+    await this.tween(300, (k) => (pet.offY = -Math.sin(k * Math.PI * 0.5) * 16));
+    this.addFx({ kind: 'beam', x: c.x, y: c.y + c.h / 2, w: 30, dur: 900, color: '#ffe066', color2: '#ffffff' });
+    GOD_RAINBOW.forEach((col, i) => this.addFx({ kind: 'shock', x: c.x, y: c.y, r: 6, r2: 40 + i * 9, dur: 520 + i * 70, color: col, color2: '#ffffff', w: 3 }));
+    this.burst(c.x, c.y, [...GOD_RAINBOW, '#ffffff'], 26 + lv * 8, 150 + lv * 10, 30, 2, 0.9, true, 'spark');
+    this.burst(p.x, p.y, ['#ffe066', '#ffffff'], 20, 90, -20, 2, 0.8, true, 'ring');
+    await this.wait(260);
+    await this.tween(260, (k) => (pet.offY = -16 * (1 - easeInOut(k))));
+  }
+
+  /** The GOD floating next to the hero: rays, glow, rainbow halo, orbiting sparkles, 32px sprite. */
+  private drawGodPet(ctx: CanvasRenderingContext2D, t: number, pet: ScenePet, slot: number) {
+    const c = this.petCenter(slot);
+    const still = this.reduceMotion;
+    const bob = still ? 0 : Math.sin(t * 2.4 + slot * 1.7) * 3;
+    const cx = c.x;
+    const cy = c.y + bob;
+    // slowly turning light rays
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalCompositeOperation = 'lighter';
+    const n = 10;
+    const rot = still ? 0 : t * 0.6;
+    for (let i = 0; i < n; i++) {
+      const a = rot + (i / n) * Math.PI * 2;
+      const len = 30 + (still ? 0 : Math.sin(t * 3 + i) * 5);
+      ctx.globalAlpha = i % 2 ? 0.16 : 0.26;
+      ctx.fillStyle = i % 2 ? GOD_RAINBOW[(i + Math.floor(t * 2)) % GOD_RAINBOW.length] : '#ffe066';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a - 0.09) * len, Math.sin(a - 0.09) * len);
+      ctx.lineTo(Math.cos(a + 0.09) * len, Math.sin(a + 0.09) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    // glow cycling gold → pink → cyan
+    const glowCol = still ? '#ffd84a' : ['#ffd84a', '#f783ac', '#4dd8ff'][Math.floor(t / 0.8) % 3];
+    this.glow(ctx, cx, cy, 30 + (still ? 0 : Math.sin(t * 4) * 3), glowCol, 0.5);
+    if (pet.awaken > 0) this.glow(ctx, cx, cy, 22 + pet.awaken * 2, '#e599f7', 0.35);
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    this.ellipse(ctx, cx, this.hero.y - 4 + (slot === 1 ? 4 : 0), 10, 2);
+    // orbiting sparkles (behind)
+    const orbit = (front: boolean) => {
+      for (let i = 0; i < 6; i++) {
+        const a = (still ? 0 : t * 2.2) + (i * Math.PI) / 3;
+        if (Math.sin(a) > 0 !== front) continue;
+        const ox = cx + Math.cos(a) * 22;
+        const oy = cy + 4 + Math.sin(a) * 7;
+        ctx.globalAlpha = front ? 1 : 0.5;
+        ctx.fillStyle = GOD_RAINBOW[i % GOD_RAINBOW.length];
+        ctx.fillRect(Math.round(ox) - 1, Math.round(oy) - 1, 3, 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(ox), Math.round(oy), 1, 1);
+      }
+      ctx.globalAlpha = 1;
+    };
+    orbit(false);
+    // the GOD (16×16 sprite at 2×)
+    ctx.drawImage(pet.img, Math.round(cx - 16), Math.round(cy - 16), 32, 32);
+    // rainbow halo ring above its crown
+    const hy = Math.round(cy - 19);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (still ? 0 : t * 3);
+      ctx.fillStyle = GOD_RAINBOW[i % GOD_RAINBOW.length];
+      ctx.fillRect(Math.round(cx + Math.cos(a) * 10) - 1, Math.round(hy + Math.sin(a) * 3), 2, 1);
+    }
+    orbit(true);
+    // a drifting sparkle now and then
+    if (!still && Math.random() < 0.18)
+      this.particles.push({ x: cx + (Math.random() - 0.5) * 30, y: cy + (Math.random() - 0.5) * 20, vx: (Math.random() - 0.5) * 10, vy: -18 - Math.random() * 20, life: 0.8, max: 0.8, color: GOD_RAINBOW[Math.floor(Math.random() * GOD_RAINBOW.length)], size: 1, grav: 0, glow: true });
   }
 
   private drawHero(ctx: CanvasRenderingContext2D, now: number, t: number) {

@@ -100,6 +100,8 @@ export function ItemSlot(props: {
   size?: number;
   /** Number of socketed runes (shown as small diamonds). */
   runes?: number;
+  /** Transcendence ★ (shown after the +level). */
+  star?: number;
 }) {
   const def = typeof props.item === 'string' ? getItem(props.item) : props.item;
   const asc = isAscended(def.rarity);
@@ -129,7 +131,12 @@ export function ItemSlot(props: {
       <ItemIcon item={def} />
       {asc && <AscendedLayers def={def} />}
       {props.locked ? <PixelIcon icon="lock" tint="#ffd43b" size={14} className="lock-badge" /> : null}
-      {props.plus ? <span className="plus">+{props.plus}</span> : null}
+      {props.plus || props.star ? (
+        <span className="plus">
+          {props.plus ? `+${props.plus}` : ''}
+          {props.star ? <b className="star-t">★{props.star}</b> : null}
+        </span>
+      ) : null}
       {props.qty && props.qty > 1 ? <span className="qty">×{props.qty}</span> : null}
       {props.equipped ? <span className="eq">E</span> : null}
       {props.runes ? <span className="rune-dots">{'◆'.repeat(props.runes)}</span> : null}

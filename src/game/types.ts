@@ -64,7 +64,7 @@ export type IconId =
   | 'helmet' | 'armor' | 'robe' | 'gloves' | 'boots'
   | 'ring' | 'amulet' | 'charm' | 'hourglass' | 'seal'
   | 'potion' | 'ether' | 'elixir' | 'scroll' | 'bomb' | 'flask'
-  | 'chest' | 'rune' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
+  | 'chest' | 'rune' | 'socket' | 'star' | 'petslot' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
 
 /** Flat bonus block used by equipment and derived stats. */
 export interface StatBlock {
@@ -153,6 +153,8 @@ export interface ItemDef {
   gemPrice?: number;
   /** Rune (gem shop): socketed into equipment. `kind` → RUNE_KINDS, tier 1 … 5. */
   rune?: { kind: string; tier: number };
+  /** Gem-shop unlock applied on purchase instead of going to the bag. */
+  unlock?: 'petSlot';
 }
 
 export interface InventoryEntry {
@@ -165,6 +167,10 @@ export interface InventoryEntry {
   locked?: boolean;
   /** Rune item ids socketed into this piece of equipment (see RUNE_SOCKETS). */
   runes?: string[];
+  /** Extra rune sockets bought with socket stones (gem shop, see RUNE_EXTRA_MAX). */
+  runeSlots?: number;
+  /** Transcendence ★ level (gem shop transcend stones, +10 gear only, see STAR_MAX). */
+  star?: number;
 }
 
 export interface SubjectDef {
@@ -243,6 +249,15 @@ export interface PlayerState {
   activeCharacter: string;
   /** uid of the pet that joins battles (null = none). */
   activePet: string | null;
+  /** Extra pet party slots bought with gems (0 … PET_SLOT_MAX). */
+  petSlots: number;
+  /** uids of the pets deployed in the extra slots (fight along with the active pet). */
+  subPets: string[];
+  /**
+   * The divine fusion (GOD) has been revealed: set the first time the player owns
+   * its materials (3 Universal Angels + 3 Universal Devils) — hidden until then.
+   */
+  godFusionOpen: boolean;
   /** Set by the admin "max out" tool — shows the top rank. */
   adminMaxed?: boolean;
   studyBuff: { expPct: number; goldPct: number };
@@ -271,12 +286,17 @@ export interface LifetimeStats {
   autoGachaRuns: number;
   mineRuns: number;
   petMerges: number;
+  /** Divine fusions (GOD pets made). */
+  godFusions: number;
   /** Gems bought with gold / spent in the gem shop. */
   gemsBought: number;
   gemsSpent: number;
   /** Rune merges (3 → 1) and pet awakenings. */
   runeMerges: number;
   petsAwakened: number;
+  /** Transcendence steps (★) and rune sockets added. */
+  transcends: number;
+  socketsAdded: number;
 }
 
 export interface TowerState {
@@ -312,7 +332,9 @@ export interface PetEntry {
   rarity: PetRarity;
   obtainedAt: number;
   locked?: boolean;
-  /** Awakened with an awakening stone (gem shop): uses its awakening skill in battle. */
+  /** Awakening level 1 … AWAKEN_MAX (awakening stones, gem shop): uses its awakening skill in battle. */
+  awaken?: number;
+  /** Old saves: awakened once (now `awaken: 1`). */
   awakened?: boolean;
 }
 
@@ -415,4 +437,4 @@ export type SfxName =
   | 'levelUp' | 'rankUp' | 'item' | 'coin' | 'study' | 'quest'
   | 'gachaCharge' | 'gachaReveal' | 'gachaRare' | 'gachaLegend'
   | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest'
-  | 'skill' | 'ultimate' | 'explode' | 'zap';
+  | 'skill' | 'ultimate' | 'explode' | 'zap' | 'godDescend';

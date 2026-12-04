@@ -13,8 +13,8 @@ import { equippedFor, StatCompare } from './Shop';
 import { SynthesisPanel } from './SynthesisPanel';
 import { familyLabel, GearCodex, GearFamilyLine, SetBonusSummary } from '../GearInfo';
 import { OpenResultModal } from './OpenResult';
-import { PickGearModal, RuneMergePanel, RuneSockets } from './RunePanel';
-import { entryRuneStats } from '../../game/runes';
+import { PickGearModal, RuneMergePanel, RuneSockets, TranscendPanel } from './RunePanel';
+import { entryRuneStats, isInvested } from '../../game/runes';
 import { statText } from '../GearInfo';
 
 type Filter = 'all' | 'equipment' | 'consumable' | 'special' | 'rune' | 'cosmetic' | 'synth' | 'codex';
@@ -30,6 +30,7 @@ const InvSlot = memo(function InvSlot(props: { e: InventoryEntry; equipped: bool
       item={e.itemId}
       qty={e.qty}
       plus={e.plus}
+      star={e.star}
       runes={e.runes?.length}
       equipped={props.equipped}
       locked={!!e.locked}
@@ -165,7 +166,7 @@ export function Inventory() {
                 const e = uid ? s.inventory.find((x) => x.uid === uid) : null;
                 return (
                   <div key={pos} className="doll-slot">
-                    {e ? <ItemSlot item={e.itemId} plus={e.plus} runes={e.runes?.length} size={44} selected={selEntry?.uid === e.uid} onClick={() => setSel(e.uid)} /> : <div className="slot empty" style={{ width: 44, height: 44 }} />}
+                    {e ? <ItemSlot item={e.itemId} plus={e.plus} star={e.star} runes={e.runes?.length} size={44} selected={selEntry?.uid === e.uid} onClick={() => setSel(e.uid)} /> : <div className="slot empty" style={{ width: 44, height: 44 }} />}
                     <span className="tiny muted">{SLOT_LABEL[pos]}</span>
                   </div>
                 );
@@ -186,6 +187,7 @@ export function Inventory() {
                       {def.name}
                       {selEntry.plus ? ` +${selEntry.plus}` : ''}
                     </RarityText>
+                    {selEntry.star ? <b className="star-t"> ★{selEntry.star}</b> : null}
                   </div>
                   <div className="tiny muted">
                     {RARITY_INFO[def.rarity].en} {def.slot ? `· ${familyLabel(def)}` : ''} {def.level ? `· 권장 Lv ${def.level}` : ''} {selEntry.qty > 1 ? `· 보유 ${selEntry.qty}` : ''}
@@ -195,7 +197,7 @@ export function Inventory() {
               </div>
               <p className="small">{def.desc}</p>
               <GearFamilyLine def={def} s={s} />
-              {def.stats && <StatCompare stats={scaledStats(def.stats, selEntry.plus)} compare={eq ? undefined : equippedFor(s, def)} />}
+              {def.stats && <StatCompare stats={scaledStats(def.stats, selEntry.plus, selEntry.star)} compare={eq ? undefined : equippedFor(s, def)} />}
               {selEntry.runes?.length ? <div className="tiny blue-t">룬 각인: {statText(entryRuneStats(selEntry))}</div> : null}
               <div className="row wrap">
                 {def.category === 'equipment' &&
@@ -246,8 +248,10 @@ export function Inventory() {
                   size="sm"
                   disabled={eq || !!selEntry.locked}
                   onClick={async () => {
-                    if (RARITIES.indexOf(def.rarity) >= 3 || def.unique) {
-                      const ok = await confirmDialog({ title: '판매 확인', text: `${def.name}을(를) ${sellPrice(selEntry)} G에 판매할까요?`, ok: '판매', danger: true });
+                    const invested = isInvested(selEntry);
+                    if (RARITIES.indexOf(def.rarity) >= 3 || def.unique || invested) {
+                      const note = invested ? '\n※ 뚫은 룬 칸과 초월(★)은 사라져요. (끼운 룬은 가방으로 돌아와요)' : '';
+                      const ok = await confirmDialog({ title: '판매 확인', text: `${def.name}을(를) ${sellPrice(selEntry)} G에 판매할까요?${note}`, ok: '판매', danger: true });
                       if (!ok) return;
                     }
                     act((d, c) => sellItem(d, c, selEntry.uid, 1));
@@ -275,10 +279,11 @@ export function Inventory() {
                       </Btn>
                     </>
                   ) : (
-                    <div className="gold-t small">최대 강화 단계 (+{MAX_PLUS})</div>
+                    <div className="gold-t small">최대 강화 단계 (+{MAX_PLUS}) — 아래 초월 강화로 더 올릴 수 있어요.</div>
                   )}
                 </div>
               )}
+              <TranscendPanel s={s} entry={selEntry} />
             </div>
           ) : (
             <div className="empty-state">아이템을 선택하세요.</div>
