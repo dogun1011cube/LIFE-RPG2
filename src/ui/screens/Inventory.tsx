@@ -1,19 +1,23 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { getItem, ITEMS, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import { isEquipped } from '../../game/core';
-import type { ChestResult } from '../../game/inventory';
-import { equip, MAX_PLUS, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useItem } from '../../game/inventory';
+import type { BulkOpenResult } from '../../game/inventory';
+import { equip, isBulkOpenable, MAX_PLUS, openMany, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useItem } from '../../game/inventory';
 import { scaledStats } from '../../game/progression';
 import { RARITIES } from '../../game/types';
 import type { EquipPosition, InventoryEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, calmClass, HeroSprite, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
+import { Btn, calmClass, HeroSprite, ItemIcon, ItemSlot, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
 import { equippedFor, StatCompare } from './Shop';
 import { SynthesisPanel } from './SynthesisPanel';
 import { familyLabel, GearCodex, GearFamilyLine, SetBonusSummary } from '../GearInfo';
+import { OpenResultModal } from './OpenResult';
+import { PickGearModal, RuneMergePanel, RuneSockets } from './RunePanel';
+import { entryRuneStats } from '../../game/runes';
+import { statText } from '../GearInfo';
 
-type Filter = 'all' | 'equipment' | 'consumable' | 'special' | 'cosmetic' | 'synth' | 'codex';
+type Filter = 'all' | 'equipment' | 'consumable' | 'special' | 'rune' | 'cosmetic' | 'synth' | 'codex';
 
 /** Slots per inventory page. */
 const INV_PAGE = 120;
@@ -26,6 +30,7 @@ const InvSlot = memo(function InvSlot(props: { e: InventoryEntry; equipped: bool
       item={e.itemId}
       qty={e.qty}
       plus={e.plus}
+      runes={e.runes?.length}
       equipped={props.equipped}
       locked={!!e.locked}
       selected={props.selected}
@@ -39,13 +44,14 @@ export function Inventory() {
   const s = useGame();
   const [filter, setFilter] = useState<Filter>('all');
   const [sel, setSel] = useState<string | null>(null);
-  const [chest, setChest] = useState<ChestResult | null>(null);
+  const [opened, setOpened] = useState<BulkOpenResult | null>(null);
+  const [picking, setPicking] = useState<InventoryEntry | null>(null);
 
   const equippedSet = useMemo(() => new Set(Object.values(s.player.equipment).filter(Boolean) as string[]), [s.player.equipment]);
   // sorted once per change (keys precomputed — the comparator used to look everything up again)
   const entries = useMemo(() => {
     const keyed = s.inventory
-      .filter((e) => filter === 'all' || filter === 'cosmetic' || filter === 'synth' || filter === 'codex' || getItem(e.itemId).category === filter)
+      .filter((e) => filter === 'all' || filter === 'cosmetic' || filter === 'synth' || filter === 'codex' || (filter === 'rune' ? !!getItem(e.itemId).rune : getItem(e.itemId).category === filter))
       .map((e, i) => {
         const d = getItem(e.itemId);
         return { e, i, eq: equippedSet.has(e.uid) ? 1 : 0, cat: d.category, r: RARITIES.indexOf(d.rarity) };
@@ -63,8 +69,17 @@ export function Inventory() {
 
   const doUse = () => {
     if (!selEntry) return;
-    const r = act((d, c) => useItem(d, c, selEntry.uid));
-    if (r.ok && r.value.chest) setChest(r.value.chest);
+    act((d, c) => useItem(d, c, selEntry.uid));
+  };
+  /** Opens `n` chests / eggs of the selected stack at once. */
+  const doOpen = async (n: number) => {
+    if (!selEntry || !def) return;
+    if (n >= 100) {
+      const ok = await confirmDialog({ title: '한 번에 열기', text: `${def.name} ${n.toLocaleString()}개를 한 번에 엽니다. 진행할까요?`, ok: '열기' });
+      if (!ok) return;
+    }
+    const r = act((d, c) => openMany(d, c, selEntry.uid, n));
+    if (r.ok) setOpened(r.value);
   };
 
   const cosmetics = ITEMS.filter((i) => i.category === 'cosmetic');
@@ -81,6 +96,7 @@ export function Inventory() {
                 ['equipment', '장비'],
                 ['consumable', '소모품'],
                 ['special', '특수'],
+                ['rune', '룬'],
                 ['cosmetic', '외형'],
                 ['synth', '합성'],
                 ['codex', '장비 도감'],
@@ -131,7 +147,7 @@ export function Inventory() {
                   </div>
                 </div>
               ))}
-              <div className="tiny dim">외형 아이템은 소환의 제단(가챠)에서만 얻을 수 있어요.</div>
+              <div className="tiny dim">외형 아이템은 소환의 제단(가챠)에서 얻을 수 있어요.</div>
             </div>
           )}
         </Win>
@@ -149,7 +165,7 @@ export function Inventory() {
                 const e = uid ? s.inventory.find((x) => x.uid === uid) : null;
                 return (
                   <div key={pos} className="doll-slot">
-                    {e ? <ItemSlot item={e.itemId} plus={e.plus} size={44} selected={selEntry?.uid === e.uid} onClick={() => setSel(e.uid)} /> : <div className="slot empty" style={{ width: 44, height: 44 }} />}
+                    {e ? <ItemSlot item={e.itemId} plus={e.plus} runes={e.runes?.length} size={44} selected={selEntry?.uid === e.uid} onClick={() => setSel(e.uid)} /> : <div className="slot empty" style={{ width: 44, height: 44 }} />}
                     <span className="tiny muted">{SLOT_LABEL[pos]}</span>
                   </div>
                 );
@@ -180,6 +196,7 @@ export function Inventory() {
               <p className="small">{def.desc}</p>
               <GearFamilyLine def={def} s={s} />
               {def.stats && <StatCompare stats={scaledStats(def.stats, selEntry.plus)} compare={eq ? undefined : equippedFor(s, def)} />}
+              {selEntry.runes?.length ? <div className="tiny blue-t">룬 각인: {statText(entryRuneStats(selEntry))}</div> : null}
               <div className="row wrap">
                 {def.category === 'equipment' &&
                   (eq ? (
@@ -199,10 +216,27 @@ export function Inventory() {
                         ))}
                     </>
                   ))}
-                {def.use && (
-                  <Btn variant="green" onClick={doUse}>
-                    {def.use.type === 'chest' ? '열기' : '사용'}
+                {def.use && !isBulkOpenable(def) && (
+                  <Btn variant="green" onClick={() => (def.use?.type === 'pickGear' ? setPicking(selEntry) : doUse())}>
+                    {def.use.type === 'pickGear' ? '사용 (장비 고르기)' : '사용'}
                   </Btn>
+                )}
+                {isBulkOpenable(def) && (
+                  <>
+                    <Btn variant="green" onClick={() => doOpen(1)}>
+                      열기
+                    </Btn>
+                    {selEntry.qty >= 20 && (
+                      <Btn variant="green" size="sm" onClick={() => doOpen(10)}>
+                        10개 열기
+                      </Btn>
+                    )}
+                    {selEntry.qty > 1 && (
+                      <Btn variant="gold" size="sm" onClick={() => doOpen(selEntry.qty)}>
+                        모두 열기 ×{selEntry.qty.toLocaleString()}
+                      </Btn>
+                    )}
+                  </>
                 )}
                 <Btn variant="ghost" size="sm" onClick={() => act((d, c) => toggleLock(d, c, selEntry.uid))} sfx={null}>
                   <PixelIcon icon="lock" tint={selEntry.locked ? '#ffd43b' : '#8d94c4'} size={14} /> {selEntry.locked ? '잠금 해제' : '잠금'}
@@ -223,6 +257,8 @@ export function Inventory() {
                   판매 {sellPrice(selEntry)} G
                 </Btn>
               </div>
+              <RuneMergePanel s={s} entry={selEntry} />
+              <RuneSockets key={selEntry.uid} s={s} entry={selEntry} />
               {def.category === 'equipment' && (
                 <div className="forge">
                   <div className="win-title" style={{ marginBottom: 4 }}>
@@ -250,27 +286,18 @@ export function Inventory() {
         </Win>
       </div>
 
-      {chest && (
-        <Modal title="TREASURE OPENED!" color="gold" onClose={() => setChest(null)}>
-          <div className="treasure-open">
-            <PixelIcon icon="chest" tint="#ffd43b" size={64} />
-          </div>
-          <div className="col">
-            <div>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={18} /> <b className="gold-t">+{chest.gold} G</b>
-            </div>
-            {chest.items.map((id, i) => (
-              <div key={i} className="row">
-                <ItemIcon item={id} size={28} /> <RarityText rarity={getItem(id).rarity}>{getItem(id).name}</RarityText>
-              </div>
-            ))}
-          </div>
-          <div className="modal-actions">
-            <Btn variant="gold" onClick={() => setChest(null)}>
-              확인
-            </Btn>
-          </div>
-        </Modal>
+      {opened && <OpenResultModal r={opened} onClose={() => setOpened(null)} />}
+      {picking && (
+        <PickGearModal
+          s={s}
+          ticket={picking}
+          onClose={() => setPicking(null)}
+          onPicked={(uid) => {
+            setPicking(null);
+            setFilter('equipment');
+            setSel(uid);
+          }}
+        />
       )}
     </div>
   );

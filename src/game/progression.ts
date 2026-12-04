@@ -6,6 +6,7 @@ import { weaponPassive } from '../data/weapons';
 import { armorSetBonuses } from '../data/armor';
 import { accessoryPassive } from '../data/accessories';
 import { petPassive } from '../data/pets';
+import { runeStats } from '../data/gems';
 import type { ItemDef } from './types';
 import type { DerivedStats, GameState, RankId, StatBlock, StatKey } from './types';
 import { EQUIP_POSITIONS, STAT_KEYS } from './types';
@@ -112,6 +113,8 @@ export function gearStats(state: GameState): StatBlock {
     // weapon kind / accessory kind passives (fixed, not scaled by upgrades)
     addBlock(total, weaponPassive(def));
     addBlock(total, accessoryPassive(def));
+    // socketed runes (gem shop) — fixed, not scaled by upgrades
+    if (entry.runes) for (const r of entry.runes) addBlock(total, runeStats(getItem(r)));
   }
   // armor material set bonuses (2 / 4 pieces)
   for (const set of armorSetBonuses(defs)) for (const b of set.active) addBlock(total, b);

@@ -1,5 +1,6 @@
 import { STARTER_CHARACTER } from '../data/characters';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
+import { ITEM_MAP } from '../data/items';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { unlockStage } from './progression';
 
@@ -29,6 +30,10 @@ export function defaultStats(): LifetimeStats {
     autoGachaRuns: 0,
     mineRuns: 0,
     petMerges: 0,
+    gemsBought: 0,
+    gemsSpent: 0,
+    runeMerges: 0,
+    petsAwakened: 0,
   };
 }
 
@@ -61,6 +66,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       hp: 133,
       mp: 34,
       gold: 100,
+      gems: 0,
       equipment: { weapon: 'start_w', helmet: null, armor: 'start_a', gloves: null, boots: null, acc1: null, acc2: null },
       cosmetics: { title: null, cape: null, aura: null },
       activeCharacter: STARTER_CHARACTER,
@@ -155,6 +161,7 @@ export function normalizeState(raw: unknown): GameState {
   const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   s.player.totalExp = Math.max(0, num(s.player.totalExp));
   s.player.gold = Math.max(0, Math.floor(num(s.player.gold)));
+  s.player.gems = Math.max(0, Math.floor(num(s.player.gems)));
   // the sleep step is gone: an old save left "sleeping" just continues its day
   if (s.day.status !== 'active') {
     s.day.status = 'active';
@@ -164,6 +171,13 @@ export function normalizeState(raw: unknown): GameState {
   s.player.mp = num(s.player.mp, 30);
   if (!Array.isArray(s.study)) s.study = [];
   if (!Array.isArray(s.inventory)) s.inventory = [];
+  // socketed runes: keep only real rune ids (the field is optional)
+  for (const e of s.inventory) {
+    if (e.runes === undefined) continue;
+    const ok = Array.isArray(e.runes) ? e.runes.filter((id) => typeof id === 'string' && !!ITEM_MAP[id]?.rune) : [];
+    if (ok.length) e.runes = ok;
+    else delete e.runes;
+  }
   if (!Array.isArray(s.dayHistory)) s.dayHistory = [];
   if (!Array.isArray(s.subjects)) s.subjects = DEFAULT_SUBJECTS.map((x) => ({ ...x }));
   // NOTE: default subjects are only used for brand-new games. An existing save keeps its own

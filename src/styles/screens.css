@@ -3460,3 +3460,199 @@ body.reduce-motion .autohunt-stage * {
 body.reduce-motion .attend-cell.next {
   animation: none;
 }
+
+/* ── gems ── */
+.gem-t {
+  color: #66d9ff;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gem-t.red-t {
+  color: var(--red, #ff6b6b);
+}
+.hud-pill.gem {
+  color: #66d9ff;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #1b6f8f;
+}
+.tab.gem-tab:not(.on) {
+  color: #66d9ff;
+}
+.gem-shop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gem-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 2px #1b6f8f;
+}
+.gem-rate .arrow {
+  color: var(--muted, #8d94c4);
+}
+.gem-sec {
+  padding: 8px 4px 4px;
+  margin-top: 4px;
+  color: #66d9ff;
+  border-bottom: 2px solid #1b6f8f;
+}
+.gem-sec:first-child {
+  margin-top: 0;
+}
+
+/* ── runes ── */
+.slot .rune-dots {
+  position: absolute;
+  left: 4px;
+  bottom: 1px;
+  font-size: 7px;
+  letter-spacing: 1px;
+  color: #b197fc;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: none;
+}
+.rune-box {
+  margin-top: 4px;
+}
+.rune-sockets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.rune-socket {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 8px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 2px #3b2f6b;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.rune-socket.empty {
+  cursor: pointer;
+  border: none;
+  color: var(--muted, #8d94c4);
+  box-shadow: inset 0 0 0 2px #3b2f6b;
+  background: repeating-linear-gradient(45deg, #070a1e 0 6px, #0c1030 6px 12px);
+}
+.rune-socket.empty:hover,
+.rune-socket.empty.on {
+  color: #d0bfff;
+  box-shadow: inset 0 0 0 2px #9775fa;
+}
+.rune-plus {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.rune-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  margin-bottom: 4px;
+  background: #05071a;
+  box-shadow: inset 0 0 0 2px #9775fa;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.rune-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: none;
+  background: #0c1030;
+  box-shadow: inset 0 0 0 2px var(--line);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.rune-chip:hover {
+  box-shadow: inset 0 0 0 2px #b197fc;
+}
+
+/* ── gear selection ticket ── */
+.pick-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  gap: 12px;
+  margin-top: 8px;
+}
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+  align-content: start;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+.pick-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  cursor: pointer;
+}
+.pick-cell .tiny {
+  line-height: 1.15;
+}
+.pick-detail {
+  gap: 6px;
+}
+@media (max-width: 720px) {
+  .pick-body {
+    grid-template-columns: 1fr;
+  }
+  .pick-grid {
+    max-height: 34vh;
+  }
+}
+
+/* ── pet awakening ── */
+.awk-t {
+  color: #f3d9fa;
+}
+.pet-card.awakened,
+.pet-portrait.awakened {
+  position: relative;
+  box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--pc), 0 0 0 2px #cc5de8, 0 0 12px rgba(229, 153, 247, 0.55);
+}
+.pet-portrait.awakened {
+  animation: awk-pulse 2.4s ease-in-out infinite;
+}
+@keyframes awk-pulse {
+  50% {
+    box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--pc), 0 0 0 2px #e599f7, 0 0 22px rgba(229, 153, 247, 0.85);
+  }
+}
+.awk-badge {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 2px;
+  color: #1a0b22;
+  background: linear-gradient(135deg, #f3d9fa, #cc5de8);
+  pointer-events: none;
+}
+body.reduce-motion .pet-portrait.awakened {
+  animation: none;
+}

@@ -10,6 +10,7 @@ import { RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
+import { GemAmount, GemShop } from './GemShop';
 import { FamilyBadge, familiesFor, familyLabel, FilterChips, GearFamilyLine, SLOT_OPTS, STAT_NAMES } from '../GearInfo';
 
 export { STAT_NAMES };
@@ -86,7 +87,7 @@ export function StatCompare({ stats, compare }: { stats: StatBlock; compare?: St
 
 export function Shop() {
   const s = useGame();
-  const [tab, setTab] = useState<ShopTab | 'sell'>('weapons');
+  const [tab, setTab] = useState<ShopTab | 'sell' | 'gems'>('weapons');
   const [sel, setSel] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const [confirm, setConfirm] = useState<{ def: ItemDef; qty: number; price: number; deal?: boolean } | null>(null);
@@ -133,7 +134,7 @@ export function Shop() {
 
   const byLevel = (a: ItemDef, b: ItemDef) => (a.level || 0) - (b.level || 0) || a.price - b.price;
   const list =
-    tab === 'sell'
+    tab === 'sell' || tab === 'gems'
       ? []
       : tab === 'weapons'
         ? shopItems(tab).filter((it) => fam === 'all' || it.kind === fam).sort(byLevel)
@@ -166,6 +167,7 @@ export function Shop() {
           <div className="shop-gold">
             <span className="tiny muted">보유 골드</span>
             <b className="gold-t big num">{s.player.gold.toLocaleString()} G</b>
+            <GemAmount n={s.player.gems} />
           </div>
         </div>
         <div className={`deal ${bought ? 'sold' : ''}`}>
@@ -210,9 +212,20 @@ export function Shop() {
         >
           SELL <span className="tiny">판매</span>
         </button>
+        <button
+          className={`tab gem-tab ${tab === 'gems' ? 'on' : ''}`}
+          onClick={() => {
+            setTab('gems');
+            setSel(null);
+          }}
+        >
+          <PixelIcon icon="gem" tint={tab === 'gems' ? '#0b0b14' : '#4dd8ff'} size={12} /> GEMS <span className="tiny">보석</span>
+        </button>
       </div>
 
-      {tab !== 'sell' ? (
+      {tab === 'gems' ? (
+        <GemShop />
+      ) : tab !== 'sell' ? (
         <div className="shop-body">
           <Win className="shop-list">
             {tab === 'armor' && (

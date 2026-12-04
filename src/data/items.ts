@@ -3,6 +3,7 @@ import { WEAPONS } from './weapons';
 import { ARMORS } from './armor';
 import { ACCESSORIES } from './accessories';
 import { ASCENDED_GEAR } from './ascended';
+import { GEM_ITEMS } from './gems';
 
 export const RARITY_INFO: Record<Rarity, { ko: string; en: string; short: string; color: string; glow: string; value: number }> = {
   common: { ko: '일반', en: 'COMMON', short: 'COM', color: '#c3c8d4', glow: 'rgba(195,200,212,.35)', value: 30 },
@@ -52,6 +53,8 @@ export const ITEMS: ItemDef[] = [
   I({ id: 'chest_bronze', name: '청동 보물상자', nameEn: 'Bronze Chest', desc: '열면 골드와 아이템이 무작위로 나온다.', category: 'special', rarity: 'uncommon', price: 120, icon: 'chest', tint: '#cd7f32', shop: 'special', use: { type: 'chest', tier: 'bronze' }, loot: true, gacha: true }),
   I({ id: 'chest_silver', name: '은 보물상자', nameEn: 'Silver Chest', desc: '희귀 이상의 아이템이 나올 확률이 높다.', category: 'special', rarity: 'rare', price: 420, icon: 'chest', tint: '#ced4da', shop: 'special', minRank: 'D', use: { type: 'chest', tier: 'silver' }, loot: true, gacha: true }),
   I({ id: 'chest_gold', name: '황금 보물상자', nameEn: 'Golden Chest', desc: '영웅 이상의 아이템이 반드시 하나 들어 있다.', category: 'special', rarity: 'epic', price: 1300, icon: 'chest', tint: '#ffd43b', shop: 'special', minRank: 'B', use: { type: 'chest', tier: 'gold' }, gacha: true }),
+  // ───────────── GEM SHOP (src/data/gems.ts — gems only, never for gold / from summons / drops) ─────────────
+  ...GEM_ITEMS,
   I({ id: 'rw_walk', name: '현실 보상: 산책 20분', nameEn: 'Reward: 20min Walk', desc: '사용하면 20분 보상 타이머가 시작된다. 바깥 공기를 마시고 오자!', category: 'special', rarity: 'common', price: 50, icon: 'ticket', tint: '#8ce99a', shop: 'special', use: { type: 'realReward', minutes: 20, label: '산책' } }),
   I({ id: 'rw_dessert', name: '현실 보상: 디저트 20분', nameEn: 'Reward: Dessert', desc: '사용하면 20분 보상 타이머가 시작된다. 달콤한 휴식!', category: 'special', rarity: 'common', price: 80, icon: 'ticket', tint: '#ffa8a8', shop: 'special', use: { type: 'realReward', minutes: 20, label: '디저트' } }),
   I({ id: 'rw_youtube', name: '현실 보상: 유튜브 30분', nameEn: 'Reward: 30min Video', desc: '사용하면 30분 보상 타이머가 시작된다. 시간이 끝나면 다시 공부!', category: 'special', rarity: 'uncommon', price: 100, icon: 'ticket', tint: '#ff6b6b', shop: 'special', use: { type: 'realReward', minutes: 30, label: '유튜브' } }),

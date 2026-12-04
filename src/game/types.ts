@@ -64,7 +64,7 @@ export type IconId =
   | 'helmet' | 'armor' | 'robe' | 'gloves' | 'boots'
   | 'ring' | 'amulet' | 'charm' | 'hourglass' | 'seal'
   | 'potion' | 'ether' | 'elixir' | 'scroll' | 'bomb' | 'flask'
-  | 'chest' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
+  | 'chest' | 'rune' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
 
 /** Flat bonus block used by equipment and derived stats. */
 export interface StatBlock {
@@ -99,10 +99,14 @@ export interface StatBlock {
   defPct?: number; // % DEF
 }
 
+export type ChestTier = 'bronze' | 'silver' | 'gold';
+
 export type ConsumableEffect =
   | { type: 'heal'; hp?: number; mp?: number; full?: boolean }
   | { type: 'studyBuff'; expPct?: number; goldPct?: number }
-  | { type: 'chest'; tier: 'bronze' | 'silver' | 'gold' }
+  | { type: 'chest'; tier: ChestTier }
+  /** Gear selection ticket (gem shop): pick any one piece of equipment of this grade. */
+  | { type: 'pickGear'; rarity: Rarity }
   | { type: 'battleBuff'; atkPct?: number; defPct?: number; turns: number }
   | { type: 'escape' }
   | { type: 'exp'; amount: number }
@@ -145,6 +149,10 @@ export interface ItemDef {
   loot?: boolean;
   /** Unique reward (cannot be bought, never from gacha). */
   unique?: boolean;
+  /** Sold only in the gem shop, for this many gems (never for gold, never from gacha / drops). */
+  gemPrice?: number;
+  /** Rune (gem shop): socketed into equipment. `kind` → RUNE_KINDS, tier 1 … 5. */
+  rune?: { kind: string; tier: number };
 }
 
 export interface InventoryEntry {
@@ -155,6 +163,8 @@ export interface InventoryEntry {
   obtainedAt: number;
   /** Locked items (right-click) are protected from selling and synthesis. */
   locked?: boolean;
+  /** Rune item ids socketed into this piece of equipment (see RUNE_SOCKETS). */
+  runes?: string[];
 }
 
 export interface SubjectDef {
@@ -223,6 +233,8 @@ export interface PlayerState {
   hp: number;
   mp: number;
   gold: number;
+  /** Gems: bought with gold (see GEM_RATE), spent in the gem shop. */
+  gems: number;
   /** Removed feature — old saves may still carry the number; it is unused. */
   stamina?: number;
   equipment: Record<EquipPosition, string | null>;
@@ -259,6 +271,12 @@ export interface LifetimeStats {
   autoGachaRuns: number;
   mineRuns: number;
   petMerges: number;
+  /** Gems bought with gold / spent in the gem shop. */
+  gemsBought: number;
+  gemsSpent: number;
+  /** Rune merges (3 → 1) and pet awakenings. */
+  runeMerges: number;
+  petsAwakened: number;
 }
 
 export interface TowerState {
@@ -294,6 +312,8 @@ export interface PetEntry {
   rarity: PetRarity;
   obtainedAt: number;
   locked?: boolean;
+  /** Awakened with an awakening stone (gem shop): uses its awakening skill in battle. */
+  awakened?: boolean;
 }
 
 export interface RealReward {

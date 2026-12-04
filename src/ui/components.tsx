@@ -98,6 +98,8 @@ export function ItemSlot(props: {
   /** Right-click handler (used to lock / unlock items). */
   onRightClick?: () => void;
   size?: number;
+  /** Number of socketed runes (shown as small diamonds). */
+  runes?: number;
 }) {
   const def = typeof props.item === 'string' ? getItem(props.item) : props.item;
   const asc = isAscended(def.rarity);
@@ -130,6 +132,7 @@ export function ItemSlot(props: {
       {props.plus ? <span className="plus">+{props.plus}</span> : null}
       {props.qty && props.qty > 1 ? <span className="qty">×{props.qty}</span> : null}
       {props.equipped ? <span className="eq">E</span> : null}
+      {props.runes ? <span className="rune-dots">{'◆'.repeat(props.runes)}</span> : null}
     </div>
   );
 }

@@ -5,7 +5,8 @@ import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
 import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp } from '../data/characters';
 import type { BgId } from '../data/world';
 import type { PetKind, PetRarity } from '../data/pets';
-import { petAction, PETS } from '../data/pets';
+import { petAction, petAwakenSkill, PETS } from '../data/pets';
+import { AWAKEN_EVERY } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
 import type { ConsumableEffect, DerivedStats } from './types';
@@ -159,8 +160,14 @@ export interface BattlePlayer {
   mpSave?: number; // % skill MP reduction
   dodge?: number; // % extra evasion
   dmgReduce?: number; // % less damage taken
-  /** The pet fighting along (acts after each player action). */
-  pet?: { kind: PetKind; rarity: PetRarity } | null;
+  /** The pet fighting along (acts after each player action; awakened pets add a skill every AWAKEN_EVERY turns). */
+  pet?: BattlePet | null;
+}
+
+export interface BattlePet {
+  kind: PetKind;
+  rarity: PetRarity;
+  awakened?: boolean;
 }
 
 export interface BattleState {
@@ -202,6 +209,8 @@ export type BattleEvent =
   | { k: 'victory' }
   | { k: 'pDot'; dmg: number; pHp: number; text: string }
   | { k: 'petAct'; kind: PetKind; dmg: number; mHp: number; hitIndex: number; aff?: Aff }
+  /** An awakened pet casts its awakening skill (before its hits). */
+  | { k: 'petSkill'; kind: PetKind; name: string }
   | { k: 'defeat' };
 
 export type PlayerAction =
@@ -211,7 +220,7 @@ export type PlayerAction =
   | { type: 'defend' }
   | { type: 'escape' };
 
-export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: { kind: PetKind; rarity: PetRarity } | null = null): BattleState {
+export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: BattlePet | null = null): BattleState {
   const ch = getCharacter(charId);
   const first = setup.waves[0];
   if (setup.modifiers.doom13) first.doom = 13;
@@ -249,7 +258,7 @@ export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp
       mpSave: d.mpSave ?? 0,
       dodge: d.dodge ?? 0,
       dmgReduce: d.dmgReduce ?? 0,
-      pet: pet ? { kind: pet.kind, rarity: pet.rarity } : null,
+      pet: pet ? { kind: pet.kind, rarity: pet.rarity, awakened: !!pet.awakened } : null,
     },
     turn: 1,
     over: null,
@@ -477,39 +486,76 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   }
 }
 
-/** The pet's action: attack (vs. monster affinities), heal, MP restore, drain. */
+/** Pet hits on the monster (the training dummy only shows them). Returns the damage dealt. */
+function petHits(b: BattleState, ev: BattleEvent[], rng: Rng, kind: PetKind, coef: number, hits: number, type: AtkType, pierce: number) {
+  const p = b.player;
+  const m = b.monster;
+  const stat = Math.max(playerAtk(p), playerMatk(p));
+  if (isDummy(m)) {
+    for (let i = 0; i < hits; i++) ev.push({ k: 'petAct', kind, dmg: Math.max(1, Math.round(calcDamage(stat, monsterDef(m), rng, coef, pierce))), mHp: m.hp, hitIndex: i });
+    return 0;
+  }
+  let dealt = 0;
+  for (let i = 0; i < hits; i++) {
+    if (m.hp <= 0) break;
+    const dmg = Math.max(1, Math.round(calcDamage(stat, monsterDef(m), rng, coef, pierce) * affinityMult(m.defId, type)));
+    m.hp = Math.max(0, m.hp - dmg);
+    dealt += dmg;
+    b.stats.dmgDealt += dmg;
+    b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
+    ev.push({ k: 'petAct', kind, dmg, mHp: m.hp, hitIndex: i, aff: affOf(m.defId, type) });
+  }
+  return dealt;
+}
+
+function restoreMp(b: BattleState, ev: BattleEvent[], pct: number) {
+  const p = b.player;
+  if (p.mp >= p.maxMp) return;
+  p.mp = Math.min(p.maxMp, p.mp + Math.max(1, Math.round((p.maxMp * pct) / 100)));
+  ev.push({ k: 'pMp', pMp: p.mp });
+}
+
+/** The pet's action: attack (vs. monster affinities), heal, MP restore, drain — plus the awakening skill. */
 function petTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
   const pet = b.player.pet;
   if (!pet) return;
   const def = PETS[pet.kind];
   const a = petAction(pet.kind, pet.rarity);
   const p = b.player;
-  const m = b.monster;
   ev.push({ k: 'text', text: `${def.name}의 ${def.actionText}!`, tone: 'good' });
-  let dealt = 0;
-  if (a.attack && !isDummy(m)) {
-    const stat = Math.max(playerAtk(p), playerMatk(p));
-    const type = a.type ?? 'magic';
-    for (let i = 0; i < (a.hits || 1); i++) {
-      if (m.hp <= 0) break;
-      let dmg = calcDamage(stat, monsterDef(m), rng, a.attack, 0.3) * affinityMult(m.defId, type);
-      dmg = Math.max(1, Math.round(dmg));
-      m.hp = Math.max(0, m.hp - dmg);
-      dealt += dmg;
-      b.stats.dmgDealt += dmg;
-      b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
-      ev.push({ k: 'petAct', kind: pet.kind, dmg, mHp: m.hp, hitIndex: i, aff: affOf(m.defId, type) });
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', 0.3) : 0;
+  if (a.drainPct && dealt > 0) healPlayer(b, ev, (dealt * a.drainPct) / 100);
+  if (a.healPct) healPlayer(b, ev, (p.maxHp * a.healPct) / 100);
+  if (a.mpPct) restoreMp(b, ev, a.mpPct);
+  if (pet.awakened && b.turn % AWAKEN_EVERY === 0 && b.monster.hp > 0) petAwakening(b, ev, rng, pet);
+}
+
+/** An awakened pet's awakening skill (every AWAKEN_EVERY turns). */
+function petAwakening(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePet) {
+  const a = petAwakenSkill(pet.kind, pet.rarity);
+  const p = b.player;
+  const m = b.monster;
+  ev.push({ k: 'petSkill', kind: pet.kind, name: a.name });
+  ev.push({ k: 'text', text: `각성 스킬! ${PETS[pet.kind].name}의 ${a.name}!`, tone: 'good' });
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a.type ?? 'magic', a.pierce ?? 0.3) : 0;
+  if (dealt > 0 && m.hp > 0) {
+    if (a.burnPct) {
+      const d = Math.max(1, Math.round((dealt * a.burnPct) / 100));
+      m.burn = { dmg: Math.max(m.burn?.dmg ?? 0, d), turns: Math.max(m.burn?.turns ?? 0, 3) };
+      ev.push({ k: 'text', text: `${m.name}이(가) 불타오른다! (매 턴 ${m.burn.dmg} 피해, ${m.burn.turns}턴)`, tone: 'good' });
     }
-  } else if (a.attack && isDummy(m)) {
-    // training dummy: show the hit without "killing" it
-    const dmg = Math.max(1, Math.round(calcDamage(Math.max(playerAtk(p), playerMatk(p)), monsterDef(m), rng, a.attack, 0.3)));
-    ev.push({ k: 'petAct', kind: pet.kind, dmg, mHp: m.hp, hitIndex: 0 });
+    if (a.defDown) {
+      m.defDown = { pct: Math.max(m.defDown?.pct ?? 0, a.defDown), turns: Math.max(m.defDown?.turns ?? 0, 2) };
+      ev.push({ k: 'text', text: `${m.name}의 방어력이 ${m.defDown.pct}% 감소했다! (${m.defDown.turns}턴)`, tone: 'good' });
+    }
   }
   if (a.drainPct && dealt > 0) healPlayer(b, ev, (dealt * a.drainPct) / 100);
   if (a.healPct) healPlayer(b, ev, (p.maxHp * a.healPct) / 100);
-  if (a.mpPct && p.mp < p.maxMp) {
-    p.mp = Math.min(p.maxMp, p.mp + Math.max(1, Math.round((p.maxMp * a.mpPct) / 100)));
-    ev.push({ k: 'pMp', pMp: p.mp });
+  if (a.mpPct) restoreMp(b, ev, a.mpPct);
+  if (a.cleanse && (p.poison || p.curse)) {
+    p.poison = null;
+    p.curse = null;
+    ev.push({ k: 'text', text: '독과 저주가 깨끗이 씻겨 나갔다!', tone: 'good' });
   }
 }
 

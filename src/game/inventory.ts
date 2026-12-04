@@ -1,11 +1,11 @@
 import { getItem, ITEMS, itemValue, RARITY_INFO } from '../data/items';
 import { CHESTS } from '../data/world';
-import type { Ctx } from './core';
-import { addItem, clampVitals, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
+import type { Ctx, GrantCache } from './core';
+import { addItem, clampVitals, grantCache, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
 import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
-import type { AccessoryKind, ArmorMaterial, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
+import type { AccessoryKind, ArmorMaterial, ChestTier, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
 import { RARITIES, TOP_RARITY } from './types';
 
 export const MAX_PLUS = 10;
@@ -151,19 +151,68 @@ export interface ChestResult {
   items: string[];
 }
 
-export function openChest(s: GameState, ctx: Ctx, tier: 'bronze' | 'silver' | 'gold'): ChestResult {
+/** Rolls one chest's contents and adds the items; the gold is returned unpaid (raw). */
+function rollChest(s: GameState, ctx: Ctx, tier: ChestTier, cache?: GrantCache) {
   const cfg = CHESTS[tier];
-  const gold = gainGold(s, randInt(ctx.rng, cfg.gold[0], cfg.gold[1]) * goldScale(s), true);
+  const rawGold = randInt(ctx.rng, cfg.gold[0], cfg.gold[1]) * goldScale(s);
   const items: string[] = [];
   for (let i = 0; i < cfg.items; i++) {
     let rarity = weighted(ctx.rng, cfg.weights);
     if (i === 0 && cfg.guarantee && !cfg.guarantee.includes(rarity)) rarity = cfg.guarantee[0];
     const it = rollItemOfRarity(ctx.rng, rarity, { gacha: true });
-    addItem(s, it.id, 1, ctx, false);
+    addItem(s, it.id, 1, ctx, false, cache);
     items.push(it.id);
   }
   s.stats.chestsOpened += 1;
-  return { gold, items };
+  return { rawGold, items };
+}
+
+export function openChest(s: GameState, ctx: Ctx, tier: ChestTier): ChestResult {
+  const r = rollChest(s, ctx, tier);
+  return { gold: gainGold(s, r.rawGold, true), items: r.items };
+}
+
+export interface BulkOpenResult {
+  itemId: string;
+  opened: number;
+  gold: number;
+  /** Item ids from the chests, in order. */
+  items: string[];
+}
+
+/** Items that can be opened many at a time (chests). */
+export function isBulkOpenable(def: ItemDef) {
+  return def.use?.type === 'chest';
+}
+
+/**
+ * Opens `count` chests of one stack at once (capped at the stack size).
+ * Items go in with one shared lookup cache, the gold is paid once, one toast.
+ */
+export function openMany(s: GameState, ctx: Ctx, uid: string, count: number): BulkOpenResult {
+  const idx = plain(s.inventory).findIndex((x) => x.uid === uid);
+  if (idx < 0) throw new GameError('아이템을 찾을 수 없습니다.');
+  const { itemId, qty } = plain(s.inventory)[idx];
+  const def = getItem(itemId);
+  const u = def.use;
+  if (u?.type !== 'chest') throw new GameError('한 번에 열 수 없는 아이템입니다.');
+  const n = Math.max(1, Math.min(qty, Math.floor(count) || 1));
+  const cache = grantCache(s);
+  let raw = 0;
+  const items: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = rollChest(s, ctx, u.tier, cache);
+    raw += r.rawGold;
+    items.push(...r.items);
+  }
+  // removed after rolling: a chest can roll more of the same chest (they stack on this entry)
+  removeEntries(s, new Map([[uid, n]]));
+  const gold = raw ? gainGold(s, raw, true) : 0;
+  s.stats.itemsUsed += n;
+  const best = items.map((id) => getItem(id).rarity).reduce<Rarity | null>((b, r) => (!b || RARITIES.indexOf(r) > RARITIES.indexOf(b) ? r : b), null);
+  toast(ctx, 'item', `${def.name}${n > 1 ? ' ×' + n : ''} 열기`, `+${gold.toLocaleString()} G · 아이템 ${items.length}개${best ? ` · 최고 ${RARITY_INFO[best].ko}` : ''}`);
+  sfx(ctx, best && RARITIES.indexOf(best) >= RARITIES.indexOf('legendary') ? 'gachaLegend' : 'chest');
+  return { itemId, opened: n, gold, items };
 }
 
 export interface UseResult {
@@ -215,6 +264,8 @@ export function useItem(s: GameState, ctx: Ctx, uid: string): UseResult {
       sfx(ctx, 'chest');
       break;
     }
+    case 'pickGear':
+      throw new GameError('선택권은 가방에서 [사용]을 누른 뒤 받을 장비를 골라 주세요.');
     case 'realReward': {
       if (s.realReward && s.realReward.until > ctx.now) throw new GameError('이미 진행 중인 보상 타이머가 있습니다.');
       s.realReward = { name: u.label, startedAt: ctx.now, until: ctx.now + u.minutes * 60000 };
@@ -272,7 +323,7 @@ export function equippedUids(s: GameState): Set<string> {
 
 function isSynthMaterial(e: InventoryEntry, equipped: Set<string>, rarity?: Rarity) {
   const d = getItem(e.itemId);
-  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
+  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && !e.runes?.length && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
 }
 
 /** Equipment entries that can be used as synthesis material. */
@@ -351,6 +402,7 @@ function checkSynthEntries(entries: (InventoryEntry | undefined)[], equipped: Se
   if (defs.some((d) => d.category !== 'equipment')) return { ok: false, reason: '장비만 합성할 수 있습니다.' };
   if (entries.some((e) => equipped.has(e!.uid))) return { ok: false, reason: '장착 중인 장비는 합성 재료로 쓸 수 없습니다.' };
   if (entries.some((e) => e!.locked)) return { ok: false, reason: '잠긴 장비는 합성 재료로 쓸 수 없습니다.' };
+  if (entries.some((e) => e!.runes?.length)) return { ok: false, reason: '룬을 끼운 장비는 합성 재료로 쓸 수 없어요. 먼저 룬을 빼 주세요.' };
   const rarity = defs[0].rarity;
   if (defs.some((d) => d.rarity !== rarity)) return { ok: false, reason: '재료는 모두 같은 등급이어야 합니다.' };
   const target = nextRarity(rarity);
