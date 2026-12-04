@@ -5,6 +5,7 @@ import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
+import { pushHistory } from './shop';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
 import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_MAX } from '../data/gems';
@@ -356,31 +357,89 @@ export interface PetPullResult {
   pity?: boolean;
 }
 
+/** One pet summon roll (pity, 10-pull guarantee); the record goes to `recs`. Does not charge gold. */
+function rollPet(s: GameState, ctx: Ctx, batch: PetPullResult[], tenPull: boolean, recs: GachaRecord[]): PetPullResult {
+  let rarity: Rarity = weighted(ctx.rng, PET_GACHA.rates);
+  let pity = false;
+  if (s.gacha.petPity + 1 >= PET_GACHA.pity && RARITIES.indexOf(rarity) < RARITIES.indexOf('epic')) {
+    rarity = 'epic';
+    pity = true;
+  }
+  // 10-pull: at least one Rare or better
+  if (tenPull && batch.length === 9 && !batch.some((r) => PET_RARITIES.indexOf(r.rarity) >= 2) && RARITIES.indexOf(rarity) < 2) rarity = 'rare';
+  if (RARITIES.indexOf(rarity) >= RARITIES.indexOf('epic')) s.gacha.petPity = 0;
+  else s.gacha.petPity += 1;
+  const kind = pick(ctx.rng, ELEMENTAL_PETS);
+  const pet = addPet(s, ctx, kind, rarity);
+  recs.push({ at: ctx.now, itemId: 'pet:' + kind, rarity, banner: 'pet' });
+  return { kind, rarity, uid: pet.uid, pity };
+}
+
+function countPetPulls(s: GameState, n: number) {
+  s.gacha.petPulls += n;
+  s.gacha.pulls += n;
+  s.day.gachaPulls += n;
+}
+
 export function petGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): PetPullResult[] {
   spendGold(s, count === 10 ? PET_GACHA.multi : PET_GACHA.single);
   const out: PetPullResult[] = [];
-  for (let i = 0; i < count; i++) {
-    let rarity: Rarity = weighted(ctx.rng, PET_GACHA.rates);
-    let pity = false;
-    if (s.gacha.petPity + 1 >= PET_GACHA.pity && RARITIES.indexOf(rarity) < RARITIES.indexOf('epic')) {
-      rarity = 'epic';
-      pity = true;
-    }
-    // 10-pull: at least one Rare or better
-    if (count === 10 && i === 9 && !out.some((r) => PET_RARITIES.indexOf(r.rarity) >= 2) && RARITIES.indexOf(rarity) < 2) rarity = 'rare';
-    if (RARITIES.indexOf(rarity) >= RARITIES.indexOf('epic')) s.gacha.petPity = 0;
-    else s.gacha.petPity += 1;
-    const kind = pick(ctx.rng, ELEMENTAL_PETS);
-    const pet = addPet(s, ctx, kind, rarity);
-    const rec: GachaRecord = { at: ctx.now, itemId: 'pet:' + kind, rarity, banner: 'pet' };
-    s.gacha.history.unshift(rec);
-    out.push({ kind, rarity, uid: pet.uid, pity });
-  }
-  s.gacha.history = s.gacha.history.slice(0, 200);
-  s.gacha.petPulls += count;
-  s.gacha.pulls += count;
-  s.day.gachaPulls += count;
+  const recs: GachaRecord[] = [];
+  for (let i = 0; i < count; i++) out.push(rollPet(s, ctx, out, count === 10, recs));
+  pushHistory(s, recs);
+  countPetPulls(s, count);
   return out;
+}
+
+// ── Bulk pet summon (연속 소환) ───────────────────────────────
+export interface PetBulkResult {
+  results: PetPullResult[];
+  spent: number;
+  /** 'max' = every pull asked for was made, 'gold' = stopped when gold ran out. */
+  stopReason: 'max' | 'gold';
+  /** Index (in results) of the best pet. */
+  bestIndex: number;
+}
+
+/** Pulls rounded to whole 10-pulls (10 … PET_GACHA.bulkMax). */
+export function petBulkCount(n: number) {
+  return Math.max(10, Math.min(PET_GACHA.bulkMax, Math.floor(n / 10) * 10 || 10));
+}
+
+/** Most gold a bulk summon of `count` pulls can cost. */
+export function petBulkMaxCost(count: number) {
+  return (petBulkCount(count) / 10) * PET_GACHA.multi;
+}
+
+/**
+ * Many 10-pulls in a row (each at the 10-pull price, each with its Rare+ guarantee),
+ * up to `count` pulls or until gold runs out.
+ */
+export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResult {
+  const total = petBulkCount(count);
+  if (s.player.gold < PET_GACHA.multi) throw new GameError(`골드가 부족합니다. (10회 소환 ${PET_GACHA.multi.toLocaleString()} G)`);
+  const results: PetPullResult[] = [];
+  const recs: GachaRecord[] = [];
+  let spent = 0;
+  let stopReason: PetBulkResult['stopReason'] = 'max';
+  while (results.length < total) {
+    if (s.player.gold < PET_GACHA.multi) {
+      stopReason = 'gold';
+      break;
+    }
+    spendGold(s, PET_GACHA.multi);
+    spent += PET_GACHA.multi;
+    const batch: PetPullResult[] = [];
+    for (let i = 0; i < 10; i++) batch.push(rollPet(s, ctx, batch, true, recs));
+    results.push(...batch);
+  }
+  pushHistory(s, recs);
+  countPetPulls(s, results.length);
+  let bestIndex = 0;
+  results.forEach((r, i) => {
+    if (PET_RARITIES.indexOf(r.rarity) > PET_RARITIES.indexOf(results[bestIndex].rarity)) bestIndex = i;
+  });
+  return { results, spent, stopReason, bestIndex };
 }
 
 // ── Character summon (shards) ────────────────────────────────
