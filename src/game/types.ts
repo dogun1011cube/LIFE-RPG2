@@ -29,6 +29,10 @@ export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legend
 export const ASCENDED_RARITIES: Rarity[] = ['s', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal'];
 export const TOP_RARITY: Rarity = 'universal';
 export const rarityRank = (r: Rarity) => RARITIES.indexOf(r);
+/** True for the grades above Mythic (S … Universal Secret). */
+export const isAscended = (r: Rarity) => RARITIES.indexOf(r) > RARITIES.indexOf('mythic');
+/** Grades whose icons get the animated holographic layer. */
+export const HOLO_RARITIES: Rarity[] = ['ultra', 'secret', 'supersecret', 'universal'];
 /** True for Mythic and every grade above it. */
 export const isMythicPlus = (r: Rarity) => RARITIES.indexOf(r) >= RARITIES.indexOf('mythic');
 

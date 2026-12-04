@@ -11,13 +11,13 @@ export const RARITY_INFO: Record<Rarity, { ko: string; en: string; short: string
   epic: { ko: '영웅', en: 'EPIC', short: 'EPI', color: '#b57bff', glow: 'rgba(181,123,255,.55)', value: 1200 },
   legendary: { ko: '전설', en: 'LEGENDARY', short: 'LEG', color: '#ffc531', glow: 'rgba(255,197,49,.6)', value: 4000 },
   mythic: { ko: '신화', en: 'MYTHIC', short: 'MYT', color: '#ff4d6d', glow: 'rgba(255,77,109,.65)', value: 12000 },
-  s: { ko: 'S', en: 'S', short: 'S', color: '#ff922b', glow: 'rgba(255,146,43,.7)', value: 36000 },
-  ss: { ko: 'SS', en: 'SS', short: 'SS', color: '#f783ac', glow: 'rgba(247,131,172,.7)', value: 110000 },
-  sss: { ko: 'SSS', en: 'SSS', short: 'SSS', color: '#3bc9db', glow: 'rgba(59,201,219,.75)', value: 330000 },
-  ultra: { ko: '울트라S', en: 'ULTRA S', short: 'U-S', color: '#a9e34b', glow: 'rgba(169,227,75,.75)', value: 1_000_000 },
-  secret: { ko: '시크릿', en: 'SECRET', short: 'SECRET', color: '#f8f0ff', glow: 'rgba(248,240,255,.8)', value: 3_000_000 },
-  supersecret: { ko: '슈퍼 시크릿', en: 'SUPER SECRET', short: 'S.SEC', color: '#e599f7', glow: 'rgba(229,153,247,.85)', value: 9_000_000 },
-  universal: { ko: '유니버셜 시크릿', en: 'UNIVERSAL SECRET', short: 'U.SEC', color: '#fff3bf', glow: 'rgba(255,243,191,.9)', value: 27_000_000 },
+  s: { ko: 'S', en: 'S', short: 'S', color: '#ffb300', glow: 'rgba(255,179,0,.8)', value: 36000 },
+  ss: { ko: 'SS', en: 'SS', short: 'SS', color: '#ff3d8b', glow: 'rgba(255,61,139,.8)', value: 110000 },
+  sss: { ko: 'SSS', en: 'SSS', short: 'SSS', color: '#29e3ff', glow: 'rgba(41,227,255,.85)', value: 330000 },
+  ultra: { ko: '울트라S', en: 'ULTRA S', short: 'U-S', color: '#3dffb0', glow: 'rgba(61,255,176,.85)', value: 1_000_000 },
+  secret: { ko: '시크릿', en: 'SECRET', short: 'SECRET', color: '#ffffff', glow: 'rgba(255,255,255,.85)', value: 3_000_000 },
+  supersecret: { ko: '슈퍼 시크릿', en: 'SUPER SECRET', short: 'S.SEC', color: '#c56bff', glow: 'rgba(197,107,255,.9)', value: 9_000_000 },
+  universal: { ko: '유니버셜 시크릿', en: 'UNIVERSAL SECRET', short: 'U.SEC', color: '#ffe066', glow: 'rgba(255,224,102,1)', value: 27_000_000 },
 };
 
 const I = (d: ItemDef) => d;

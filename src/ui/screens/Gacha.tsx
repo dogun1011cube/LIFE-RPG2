@@ -5,9 +5,9 @@ import { GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
 import { autoGacha, autoGachaMaxCost, gachaPull } from '../../game/shop';
 import type { Rarity } from '../../game/types';
-import { RARITIES } from '../../game/types';
+import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
+import { AscendedLayers, Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
 import { CharBanner, PetBanner } from './GachaBanners';
 import { bestTier, CardStars, StarFall } from '../StarFall';
 import { confirmDialog } from '../uiStore';
@@ -140,9 +140,13 @@ function EquipBanner() {
                 <div key={i} className={`gcard ${open ? 'open' : ''} rc-${r.rarity}`} style={{ ['--rc' as string]: RARITY_INFO[r.rarity].color } as React.CSSProperties}>
                   <div className="gcard-inner">
                     <div className="gcard-back">?</div>
-                    <div className="gcard-front">
+                    <div className={`gcard-front ${isAscended(r.rarity) ? `asc asc-${r.rarity}` : ''}`}>
                       <CardStars tier={r.rarity} />
-                      <ItemIcon item={def} size={results.length === 1 ? 72 : 44} />
+                      <span className="gcard-icon">
+                        <ItemIcon item={def} size={results.length === 1 ? 72 : 44} />
+                        {isAscended(r.rarity) && <AscendedLayers def={def} size={results.length === 1 ? 72 : 44} />}
+                      </span>
+                      {isAscended(r.rarity) && <span className="asc-shine" />}
                       <div className="gcard-rarity">{RARITY_INFO[r.rarity].en}</div>
                       <div className="gcard-name">
                         <RarityText rarity={r.rarity}>{def.name}</RarityText>

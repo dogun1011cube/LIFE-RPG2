@@ -3,9 +3,9 @@ import { ATK_INFO } from '../../data/characters';
 import type { PetKind, PetRarity } from '../../data/pets';
 import { PET_FUSIONS, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petPassive, PETS, nextPetRarity } from '../../data/pets';
 import { activePet, fusePets, fusionMaterials, mergeAllPets, mergeAllTrios, mergePets, petMaterials, setActivePet, togglePetLock } from '../../game/pets';
-import type { PetEntry } from '../../game/types';
+import { isAscended, type PetEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, PixelIcon, Win } from '../components';
+import { AscFx, Btn, PixelIcon, Win } from '../components';
 import { statText } from '../GearInfo';
 import { go } from '../uiStore';
 import { PetIcon, PetRarityText } from './GachaBanners';
@@ -24,7 +24,7 @@ export function petActionText(kind: PetKind, rarity: PetRarity) {
 function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active: boolean; selected: boolean; onClick: () => void; onLock: () => void }) {
   return (
     <div
-      className={`pet-card r-${p.rarity} ${selected ? 'sel' : ''}`}
+      className={`pet-card pr-${p.rarity} ${isAscended(p.rarity) ? `asc asc-${p.rarity}` : ''} ${selected ? 'sel' : ''}`}
       style={{ ['--pc' as string]: PET_RARITY_INFO[p.rarity].color } as React.CSSProperties}
       onClick={onClick}
       onContextMenu={(e) => {
@@ -36,6 +36,7 @@ function PetCard({ p, active, selected, onClick, onLock }: { p: PetEntry; active
       title={`${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name} (${PETS[p.kind].title})${p.locked ? ' (잠김)' : ''} — 우클릭: 잠금`}
     >
       <PetIcon kind={p.kind} size={36} />
+      {isAscended(p.rarity) && <AscFx icon={'pet_' + p.kind} tint={PETS[p.kind].color} rarity={p.rarity} size={36} blend="color" />}
       <span className="pet-card-r">{PET_RARITY_INFO[p.rarity].short}</span>
       {active && <span className="eq">E</span>}
       {p.locked && <PixelIcon icon="lock" tint="#ffd43b" size={12} className="lock-badge" />}
@@ -126,8 +127,9 @@ export function Pets() {
         <Win title="PARTNER" sub="함께하는 펫" color="gold">
           {partner ? (
             <div className="row">
-              <div className={`pet-portrait r-${partner.rarity}`} style={{ ['--pc' as string]: PET_RARITY_INFO[partner.rarity].color } as React.CSSProperties}>
+              <div className={`pet-portrait pr-${partner.rarity} ${isAscended(partner.rarity) ? `asc asc-${partner.rarity}` : ''}`} style={{ ['--pc' as string]: PET_RARITY_INFO[partner.rarity].color } as React.CSSProperties}>
                 <PetIcon kind={partner.kind} size={64} />
+                {isAscended(partner.rarity) && <AscFx icon={'pet_' + partner.kind} tint={PETS[partner.kind].color} rarity={partner.rarity} size={64} blend="color" />}
               </div>
               <div className="grow col" style={{ gap: 2 }}>
                 <div className="big">
@@ -149,8 +151,9 @@ export function Pets() {
           {selPet ? (
             <div className="col">
               <div className="row">
-                <div className={`pet-portrait r-${selPet.rarity}`} style={{ ['--pc' as string]: PET_RARITY_INFO[selPet.rarity].color } as React.CSSProperties}>
+                <div className={`pet-portrait pr-${selPet.rarity} ${isAscended(selPet.rarity) ? `asc asc-${selPet.rarity}` : ''}`} style={{ ['--pc' as string]: PET_RARITY_INFO[selPet.rarity].color } as React.CSSProperties}>
                   <PetIcon kind={selPet.kind} size={48} />
+                  {isAscended(selPet.rarity) && <AscFx icon={'pet_' + selPet.kind} tint={PETS[selPet.kind].color} rarity={selPet.rarity} size={48} blend="color" />}
                 </div>
                 <div className="grow">
                   <div>

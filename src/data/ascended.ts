@@ -28,13 +28,13 @@ interface TierDef {
 }
 
 export const ASCENDED_TIERS: TierDef[] = [
-  { rarity: 's', ko: '성좌', en: 'Constellation', desc: '별자리의 힘이 깃든 {n}. 신화를 넘어선 첫 번째 경지.', tint: '#ff922b', flat: 1.5 },
-  { rarity: 'ss', ko: '은하', en: 'Galactic', desc: '은하 하나를 통째로 벼려 넣은 {n}. 휘두를 때마다 별이 쏟아진다.', tint: '#f783ac', flat: 2.2 },
-  { rarity: 'sss', ko: '초신성', en: 'Supernova', desc: '폭발하는 별의 마지막 빛으로 단련한 {n}. 눈을 뜨고 보기 힘들다.', tint: '#3bc9db', flat: 3.2 },
-  { rarity: 'ultra', ko: '퀘이사', en: 'Quasar', desc: '우주에서 가장 밝은 빛을 내뿜는 {n}. 울트라S의 이름에 걸맞다.', tint: '#a9e34b', flat: 4.6 },
-  { rarity: 'secret', ko: '무명', en: 'Nameless', desc: '이름조차 기록되지 않은 비밀의 {n}. 존재를 아는 자가 거의 없다.', tint: '#f8f0ff', flat: 6.5 },
-  { rarity: 'supersecret', ko: '금기', en: 'Forbidden', desc: '세상이 봉인한 금기의 {n}. 손에 넣는 순간 운명이 바뀐다.', tint: '#e599f7', flat: 9.5 },
-  { rarity: 'universal', ko: '만유', en: 'Universal', desc: '우주의 모든 법칙을 담은 {n}. 이것을 넘어서는 것은 없다.', tint: '#fff3bf', flat: 14 },
+  { rarity: 's', ko: '성좌', en: 'Constellation', desc: '별자리의 힘이 깃든 {n}. 신화를 넘어선 첫 번째 경지.', tint: '#ffc23d', flat: 1.5 },
+  { rarity: 'ss', ko: '은하', en: 'Galactic', desc: '은하 하나를 통째로 벼려 넣은 {n}. 휘두를 때마다 별이 쏟아진다.', tint: '#ff5aa5', flat: 2.2 },
+  { rarity: 'sss', ko: '초신성', en: 'Supernova', desc: '폭발하는 별의 마지막 빛으로 단련한 {n}. 눈을 뜨고 보기 힘들다.', tint: '#45e8ff', flat: 3.2 },
+  { rarity: 'ultra', ko: '퀘이사', en: 'Quasar', desc: '우주에서 가장 밝은 빛을 내뿜는 {n}. 울트라S의 이름에 걸맞다.', tint: '#e6fff4', flat: 4.6 },
+  { rarity: 'secret', ko: '무명', en: 'Nameless', desc: '이름조차 기록되지 않은 비밀의 {n}. 존재를 아는 자가 거의 없다.', tint: '#ffffff', flat: 6.5 },
+  { rarity: 'supersecret', ko: '금기', en: 'Forbidden', desc: '세상이 봉인한 금기의 {n}. 손에 넣는 순간 운명이 바뀐다.', tint: '#f6e8ff', flat: 9.5 },
+  { rarity: 'universal', ko: '만유', en: 'Universal', desc: '우주의 모든 법칙을 담은 {n}. 이것을 넘어서는 것은 없다.', tint: '#fff6d6', flat: 14 },
 ];
 
 const WEAPON_NOUN: Record<WeaponKind, [string, string]> = {

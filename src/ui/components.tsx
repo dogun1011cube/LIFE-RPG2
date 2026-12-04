@@ -6,6 +6,7 @@ import { monsterSkills } from '../data/monsterSkills';
 import { affinityOf, ATK_INFO } from '../data/characters';
 import { getRank } from '../data/ranks';
 import type { GameState, ItemDef, RankId, SfxName } from '../game/types';
+import { HOLO_RARITIES, isAscended, type Rarity } from '../game/types';
 import { iconCanvas, monsterCanvas, spriteCanvas, toDataURL } from '../render/draw';
 import { heroPalette, heroSprite } from './heroLook';
 
@@ -71,8 +72,12 @@ export function Bar(props: { kind: 'hp' | 'mp' | 'exp' | 'st' | 'boss' | 'plain'
 }
 
 // ── Pixel icons ─────────────────────────────────────────────
+export function useIconUrl(icon: string, tint?: string) {
+  return useMemo(() => toDataURL(iconCanvas(icon, tint || '#8d94c4'), 4), [icon, tint]);
+}
+
 export function PixelIcon(props: { icon: string; tint?: string; size?: number; className?: string; title?: string }) {
-  const url = useMemo(() => toDataURL(iconCanvas(props.icon, props.tint || '#8d94c4'), 4), [props.icon, props.tint]);
+  const url = useIconUrl(props.icon, props.tint);
   const s = props.size ?? 24;
   return <img className={`pixel ${props.className || ''}`} src={url} width={s} height={s} alt={props.title || ''} title={props.title} draggable={false} />;
 }
@@ -95,9 +100,10 @@ export function ItemSlot(props: {
   size?: number;
 }) {
   const def = typeof props.item === 'string' ? getItem(props.item) : props.item;
+  const asc = isAscended(def.rarity);
   return (
     <div
-      className={`slot rc-${def.rarity} ${props.selected ? 'sel' : ''} ${props.locked ? 'locked' : ''}`}
+      className={`slot rc-${def.rarity} ${asc ? `asc asc-${def.rarity}` : ''} ${props.selected ? 'sel' : ''} ${props.locked ? 'locked' : ''}`}
       onClick={() => {
         playSfx('select');
         props.onClick?.();
@@ -119,12 +125,34 @@ export function ItemSlot(props: {
       style={props.size ? { width: props.size, height: props.size } : undefined}
     >
       <ItemIcon item={def} />
+      {asc && <AscendedLayers def={def} />}
       {props.locked ? <PixelIcon icon="lock" tint="#ffd43b" size={14} className="lock-badge" /> : null}
       {props.plus ? <span className="plus">+{props.plus}</span> : null}
       {props.qty && props.qty > 1 ? <span className="qty">×{props.qty}</span> : null}
       {props.equipped ? <span className="eq">E</span> : null}
     </div>
   );
+}
+
+/** Holographic icon overlay (Ultra S and above) + light sweep for the grades above Mythic. */
+export function AscFx({ icon, tint, rarity, size = 36, blend }: { icon: string; tint: string; rarity: Rarity; size?: number; blend?: 'color' }) {
+  const url = useIconUrl(icon, tint);
+  const holo = HOLO_RARITIES.includes(rarity);
+  return (
+    <>
+      {holo && (
+        <span
+          className={`asc-holo ${blend ? 'blend-' + blend : ''}`}
+          style={{ width: size, height: size, WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` }}
+        />
+      )}
+      <span className="asc-shine" />
+    </>
+  );
+}
+
+export function AscendedLayers({ def, size = 36 }: { def: ItemDef; size?: number }) {
+  return <AscFx icon={def.icon} tint={def.tint || RARITY_INFO[def.rarity].color} rarity={def.rarity} size={size} />;
 }
 
 export function RarityText(props: { rarity: ItemDef['rarity']; children?: React.ReactNode }) {
