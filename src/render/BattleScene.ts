@@ -131,6 +131,7 @@ export class BattleScene {
   petImg: HTMLCanvasElement | null = null;
   petKind: PetKind | null = null;
   petSecret = false;
+  petAwakened = false;
   pet = { offX: 0, offY: 0 };
   hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
   /** The skill being cast (between its pSkill event and the monster's turn). */
@@ -191,9 +192,10 @@ export class BattleScene {
   }
 
   /** The pet floating next to the hero (null = none). */
-  setPet(kind: PetKind | null, secret = false) {
+  setPet(kind: PetKind | null, secret = false, awakened = false) {
     this.petKind = kind;
     this.petSecret = secret;
+    this.petAwakened = awakened;
     this.petImg = kind ? iconCanvas('pet_' + kind, PETS[kind].color) : null;
   }
 
@@ -419,6 +421,16 @@ export class BattleScene {
           await this.wait(m?.slime ? 380 : 260);
         }
         if (melee && this.hero.offX !== 0) await this.heroBack();
+        break;
+      }
+      case 'petSkill': {
+        // awakening cut-in: the pet flares up and calls its skill name
+        const p = this.petCenter();
+        const color = PETS[ev.kind].color;
+        this.burst(p.x, p.y, [color, '#ffffff', '#e599f7'], 26, 110, -20, 2, 0.8, true, 'spark');
+        this.text(ev.name, p.x + 20, p.y - 26, '#f3d9fa', 15, 'AWAKEN', 1300);
+        await this.tween(260, (k) => (this.pet.offY = -Math.sin(k * Math.PI) * 14));
+        await this.wait(220);
         break;
       }
       case 'petAct': {
@@ -1132,6 +1144,15 @@ export class BattleScene {
     const bob = this.reduceMotion ? 0 : Math.sin(t * 3) * 3;
     const x = Math.round(c.x - 12);
     const y = Math.round(c.y - 12 + bob);
+    if (this.petAwakened) {
+      // awakened: a pulsing violet halo
+      const pulse = this.reduceMotion ? 0.5 : 0.5 + Math.sin(t * 4) * 0.2;
+      const g = ctx.createRadialGradient(c.x, c.y + bob, 3, c.x, c.y + bob, 24);
+      g.addColorStop(0, `rgba(229,153,247,${pulse})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(c.x - 26, c.y - 26 + bob, 52, 52);
+    }
     if (this.petSecret) {
       const g = ctx.createRadialGradient(c.x, c.y + bob, 2, c.x, c.y + bob, 20);
       g.addColorStop(0, this.petKind === 'devil' ? 'rgba(255,60,60,0.55)' : 'rgba(255,245,200,0.6)');

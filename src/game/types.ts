@@ -64,7 +64,7 @@ export type IconId =
   | 'helmet' | 'armor' | 'robe' | 'gloves' | 'boots'
   | 'ring' | 'amulet' | 'charm' | 'hourglass' | 'seal'
   | 'potion' | 'ether' | 'elixir' | 'scroll' | 'bomb' | 'flask'
-  | 'chest' | 'egg' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
+  | 'chest' | 'rune' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
 
 /** Flat bonus block used by equipment and derived stats. */
 export interface StatBlock {
@@ -99,14 +99,14 @@ export interface StatBlock {
   defPct?: number; // % DEF
 }
 
-export type ChestTier = 'bronze' | 'silver' | 'gold' | 'gem';
+export type ChestTier = 'bronze' | 'silver' | 'gold';
 
 export type ConsumableEffect =
   | { type: 'heal'; hp?: number; mp?: number; full?: boolean }
   | { type: 'studyBuff'; expPct?: number; goldPct?: number }
   | { type: 'chest'; tier: ChestTier }
-  /** Hatches a random elemental pet (gem shop egg). */
-  | { type: 'petEgg' }
+  /** Gear selection ticket (gem shop): pick any one piece of equipment of this grade. */
+  | { type: 'pickGear'; rarity: Rarity }
   | { type: 'battleBuff'; atkPct?: number; defPct?: number; turns: number }
   | { type: 'escape' }
   | { type: 'exp'; amount: number }
@@ -151,6 +151,8 @@ export interface ItemDef {
   unique?: boolean;
   /** Sold only in the gem shop, for this many gems (never for gold, never from gacha / drops). */
   gemPrice?: number;
+  /** Rune (gem shop): socketed into equipment. `kind` → RUNE_KINDS, tier 1 … 5. */
+  rune?: { kind: string; tier: number };
 }
 
 export interface InventoryEntry {
@@ -161,6 +163,8 @@ export interface InventoryEntry {
   obtainedAt: number;
   /** Locked items (right-click) are protected from selling and synthesis. */
   locked?: boolean;
+  /** Rune item ids socketed into this piece of equipment (see RUNE_SOCKETS). */
+  runes?: string[];
 }
 
 export interface SubjectDef {
@@ -270,6 +274,9 @@ export interface LifetimeStats {
   /** Gems bought with gold / spent in the gem shop. */
   gemsBought: number;
   gemsSpent: number;
+  /** Rune merges (3 → 1) and pet awakenings. */
+  runeMerges: number;
+  petsAwakened: number;
 }
 
 export interface TowerState {
@@ -305,6 +312,8 @@ export interface PetEntry {
   rarity: PetRarity;
   obtainedAt: number;
   locked?: boolean;
+  /** Awakened with an awakening stone (gem shop): uses its awakening skill in battle. */
+  awakened?: boolean;
 }
 
 export interface RealReward {

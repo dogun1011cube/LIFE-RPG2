@@ -2,12 +2,12 @@ import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { GameError, gainGold, plain, sfx, spendGold, toast } from './core';
+import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
-import { GEM_EGG_WEIGHTS } from '../data/gems';
+import { AWAKEN_MIN_RARITY, AWAKEN_STONE } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
@@ -18,15 +18,9 @@ export function petLabel(p: Pick<PetEntry, 'kind' | 'rarity'>) {
   return `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
 }
 
-/** Gem spirit egg: a random elemental spirit of Legendary or higher. */
-export function hatchGemEgg(s: GameState, ctx: Ctx): PetEntry {
-  const kind = pick(ctx.rng, ELEMENTAL_PETS);
-  const rarity = weighted(ctx.rng, GEM_EGG_WEIGHTS);
-  return addPet(s, ctx, kind, rarity);
-}
-
-export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity): PetEntry {
+export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity, awakened = false): PetEntry {
   const pet: PetEntry = { uid: makeUid('pet'), kind, rarity, obtainedAt: ctx?.now ?? Date.now() };
+  if (awakened) pet.awakened = true;
   s.pets.push(pet);
   // the first pet joins right away
   if (!s.player.activePet) s.player.activePet = pet.uid;
@@ -52,6 +46,30 @@ export function togglePetLock(s: GameState, ctx: Ctx, uid: string) {
   if (!p) throw new GameError('펫을 찾을 수 없습니다.');
   p.locked = !p.locked;
   sfx(ctx, 'click');
+}
+
+// ── Awakening (각성) ─────────────────────────────────────────
+/** Why this pet can't be awakened right now (null = it can). */
+export function awakenBlocker(s: GameState, p: PetEntry): string | null {
+  if (p.awakened) return '이미 각성한 펫이에요.';
+  if (PET_RARITIES.indexOf(p.rarity) < PET_RARITIES.indexOf(AWAKEN_MIN_RARITY)) return `${PET_RARITY_INFO[AWAKEN_MIN_RARITY].ko} 등급 이상 펫만 각성할 수 있어요. (합성으로 등급을 올리세요)`;
+  if (!s.inventory.some((e) => e.itemId === AWAKEN_STONE)) return '각성석이 없어요. 상점 → GEMS에서 보석으로 살 수 있어요.';
+  return null;
+}
+
+/** Spends one awakening stone: the pet uses its awakening skill in battle from now on. */
+export function awakenPet(s: GameState, ctx: Ctx, uid: string): PetEntry {
+  const p = s.pets.find((x) => x.uid === uid);
+  if (!p) throw new GameError('펫을 찾을 수 없습니다.');
+  const why = awakenBlocker(s, p);
+  if (why) throw new GameError(why);
+  removeEntry(s, s.inventory.find((e) => e.itemId === AWAKEN_STONE)!.uid, 1);
+  p.awakened = true;
+  s.stats.petsAwakened += 1;
+  s.stats.itemsUsed += 1;
+  toast(ctx, 'item', 'AWAKENING!', `${petLabel(p)} 각성! 각성 스킬: ${PETS[p.kind].awaken.name}`);
+  sfx(ctx, 'gachaLegend');
+  return p;
 }
 
 /** Pets that may be used as merge / fusion material (not active, not locked). */
@@ -88,19 +106,32 @@ export function checkPetMerge(s: GameState, uids: string[]): PetMergeCheck {
 export function mergePets(s: GameState, ctx: Ctx, uids: string[]): PetEntry {
   const chk = checkPetMerge(s, uids);
   if (!chk.ok) throw new GameError(chk.reason);
+  const awakened = s.pets.some((p) => uids.includes(p.uid) && p.awakened);
   s.pets = s.pets.filter((p) => !uids.includes(p.uid));
-  const pet = addPet(s, ctx, chk.kind!, chk.to!);
+  const pet = addPet(s, ctx, chk.kind!, chk.to!, awakened);
   s.stats.petMerges += 1;
   toast(ctx, 'item', 'PET MERGE!', `${PETS[chk.kind!].name} ${PET_RARITY_INFO[chk.from!].ko} ×3 → ${PET_RARITY_INFO[chk.to!].ko}`);
   sfx(ctx, PET_RARITIES.indexOf(chk.to!) >= 4 ? 'gachaLegend' : 'gachaRare');
   return pet;
 }
 
-/** Mergeable pets grouped by "kind|rarity" (array order kept). */
+/**
+ * Merge picks for a selected pet: the pet itself (when it can be material), then
+ * the others of its kind and grade — non-awakened ones first, so awakening stones
+ * aren't merged away.
+ */
+export function mergePickFor(s: GameState, sel: PetEntry): PetEntry[] {
+  const same = petMaterials(s).filter((p) => p.kind === sel.kind && p.rarity === sel.rarity);
+  const self = same.filter((p) => p.uid === sel.uid);
+  const rest = same.filter((p) => p.uid !== sel.uid).sort((a, b) => Number(!!a.awakened) - Number(!!b.awakened));
+  return [...self, ...rest];
+}
+
+/** Mergeable pets grouped by "kind|rarity" (array order kept). Awakened pets are merged by hand only. */
 function petBuckets(pets: PetEntry[], active: string | null) {
   const m = new Map<string, PetEntry[]>();
   for (const p of pets) {
-    if (p.uid === active || p.locked) continue;
+    if (p.uid === active || p.locked || p.awakened) continue;
     const k = p.kind + '|' + p.rarity;
     if (!m.has(k)) m.set(k, []);
     m.get(k)!.push(p);
@@ -166,7 +197,8 @@ export function fusionMaterials(s: GameState, result: PetKind): PetEntry[] | nul
   const f = PET_FUSIONS.find((x) => x.result === result);
   if (!f) return null;
   const mats = petMaterials(s);
-  const picked = f.needs.map((k) => mats.find((p) => p.kind === k && p.rarity === 'mythic'));
+  // non-awakened first (an awakened spirit still works and passes its awakening on)
+  const picked = f.needs.map((k) => mats.find((p) => p.kind === k && p.rarity === 'mythic' && !p.awakened) ?? mats.find((p) => p.kind === k && p.rarity === 'mythic'));
   return picked.every(Boolean) ? (picked as PetEntry[]) : null;
 }
 
@@ -178,7 +210,7 @@ export function fusePets(s: GameState, ctx: Ctx, result: PetKind): PetEntry {
   if (!mats) throw new GameError(`신화 등급 ${f.needs.map((k) => PETS[k].name).join(' · ')}이(가) 한 마리씩 필요해요. (출전·잠금 중인 펫 제외)`);
   const ids = mats.map((p) => p.uid);
   s.pets = s.pets.filter((p) => !ids.includes(p.uid));
-  const pet = addPet(s, ctx, result, 'secret');
+  const pet = addPet(s, ctx, result, 'secret', mats.some((p) => p.awakened));
   s.stats.petMerges += 1;
   toast(ctx, 'item', 'SECRET FUSION!!', `${PETS[result].name} 강림! (${f.needs.map((k) => PETS[k].name).join(' + ')})`);
   sfx(ctx, 'gachaLegend');

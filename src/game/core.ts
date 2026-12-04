@@ -212,11 +212,18 @@ export function removeEntry(s: GameState, entryUid: string, qty = 1) {
   if (e.qty < qty) throw new GameError('수량이 부족합니다.');
   e.qty -= qty;
   if (e.qty <= 0) {
+    const runes = e.runes?.length ? [...e.runes] : null;
     s.inventory.splice(idx, 1);
     for (const k of Object.keys(s.player.equipment) as (keyof typeof s.player.equipment)[]) {
       if (s.player.equipment[k] === entryUid) s.player.equipment[k] = null;
     }
+    if (runes) returnRunes(s, runes);
   }
+}
+
+/** Runes socketed into gear that leaves the bag go back into the bag (gems are never lost). */
+function returnRunes(s: GameState, runes: string[]) {
+  for (const id of runes) addItem(s, id, 1, undefined, false);
 }
 
 /**
@@ -227,6 +234,7 @@ export function removeEntries(s: GameState, take: Map<string, number>) {
   if (!take.size) return;
   const out: InventoryEntry[] = [];
   const gone = new Set<string>();
+  const runes: string[] = [];
   let found = 0;
   for (const e of plain(s.inventory)) {
     const q = take.get(e.uid);
@@ -237,9 +245,28 @@ export function removeEntries(s: GameState, take: Map<string, number>) {
     found++;
     if (e.qty < q) throw new GameError('수량이 부족합니다.');
     if (e.qty > q) out.push({ ...e, qty: e.qty - q });
-    else gone.add(e.uid);
+    else {
+      gone.add(e.uid);
+      if (e.runes?.length) runes.push(...e.runes);
+    }
   }
   if (found !== take.size) throw new GameError('아이템을 찾을 수 없습니다.');
+  // runes of removed gear go back into the bag (built into the new list: its entries are plain / frozen)
+  if (runes.length) {
+    const idx = new Map<string, number>();
+    out.forEach((e, i) => {
+      if (!idx.has(e.itemId) && isStackable(e.itemId)) idx.set(e.itemId, i);
+    });
+    for (const id of runes) {
+      const i = idx.get(id);
+      if (i !== undefined) out[i] = { ...out[i], qty: out[i].qty + 1 };
+      else {
+        out.push({ uid: uid('i'), itemId: id, qty: 1, plus: 0, obtainedAt: Date.now() });
+        idx.set(id, out.length - 1);
+      }
+      if (!s.discovered.includes(id)) s.discovered.push(id);
+    }
+  }
   s.inventory = out;
   if (gone.size) {
     for (const k of Object.keys(s.player.equipment) as (keyof typeof s.player.equipment)[]) {

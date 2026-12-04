@@ -1,5 +1,6 @@
 import { STARTER_CHARACTER } from '../data/characters';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
+import { ITEM_MAP } from '../data/items';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { unlockStage } from './progression';
 
@@ -31,6 +32,8 @@ export function defaultStats(): LifetimeStats {
     petMerges: 0,
     gemsBought: 0,
     gemsSpent: 0,
+    runeMerges: 0,
+    petsAwakened: 0,
   };
 }
 
@@ -168,6 +171,13 @@ export function normalizeState(raw: unknown): GameState {
   s.player.mp = num(s.player.mp, 30);
   if (!Array.isArray(s.study)) s.study = [];
   if (!Array.isArray(s.inventory)) s.inventory = [];
+  // socketed runes: keep only real rune ids (the field is optional)
+  for (const e of s.inventory) {
+    if (e.runes === undefined) continue;
+    const ok = Array.isArray(e.runes) ? e.runes.filter((id) => typeof id === 'string' && !!ITEM_MAP[id]?.rune) : [];
+    if (ok.length) e.runes = ok;
+    else delete e.runes;
+  }
   if (!Array.isArray(s.dayHistory)) s.dayHistory = [];
   if (!Array.isArray(s.subjects)) s.subjects = DEFAULT_SUBJECTS.map((x) => ({ ...x }));
   // NOTE: default subjects are only used for brand-new games. An existing save keeps its own

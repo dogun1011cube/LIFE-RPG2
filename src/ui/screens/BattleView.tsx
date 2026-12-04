@@ -71,7 +71,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.setHero(heroSprite(st), heroPalette(st), heroAura(st));
     {
       const pet = st.pets?.find((x) => x.uid === st.player.activePet);
-      scene.setPet(pet ? pet.kind : null, pet?.rarity === 'secret');
+      scene.setPet(pet ? pet.kind : null, pet?.rarity === 'secret', !!pet?.awakened);
     }
     scene.setMonster(battle.monster, true);
     playSfx('door');
@@ -153,6 +153,10 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pSkill':
         playSfx(ev.ult ? 'ultimate' : 'skill');
+        await scene.play(ev);
+        return;
+      case 'petSkill':
+        playSfx('ultimate');
         await scene.play(ev);
         return;
       case 'pBuff':
