@@ -7,7 +7,7 @@ import type { BattleEvent, BattleSetup, BattleState, PlayerAction } from '../../
 import { activeSkills, createBattle, resolveTurn, skillState } from '../../game/battle';
 import { removeEntry } from '../../game/core';
 import type { BattleResult } from '../../game/encounters';
-import { continueTower, finishBattle, startFieldBattle, startTowerBattle } from '../../game/encounters';
+import { continueTower, finishBattle, startFieldBattle, startMineBattle, startTowerBattle } from '../../game/encounters';
 import { deriveStats } from '../../game/progression';
 import { towerNextStep } from '../../game/tower';
 import { PETS } from '../../data/pets';
@@ -15,7 +15,7 @@ import { BattleScene, MELEE_FX } from '../../render/BattleScene';
 import { act, getState, useGame } from '../../store/store';
 import { Bar, Btn, ItemIcon, PixelIcon, RarityText } from '../components';
 import { heroAura, heroPalette, heroSprite } from '../heroLook';
-import { go, setUI } from '../uiStore';
+import { go, isHotkey, setUI } from '../uiStore';
 
 type Menu = 'main' | 'item';
 
@@ -279,7 +279,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
       if (result || busy) return;
       if (e.key === 'Escape') setMenu('main');
       if (menu !== 'main') return;
-      const k = e.key.toUpperCase();
+      // physical key, so Q/W/E/R also work while a Korean IME is on (ㅂ/ㅈ/ㄷ/ㄱ)
+      const k = e.code.startsWith('Key') ? e.code.slice(3) : e.key.toUpperCase();
       const cur = battleRef.current;
       if ((SKILL_KEYS as string[]).includes(k) && cur) {
         const sk = activeSkills(cur.player.charId).find((x) => x.key === k);
@@ -297,7 +298,9 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
 
   const close = () => setUI({ battle: null });
   const again = () => {
-    const r = act((d, c) => (setup.kind === 'tower' && setup.floor ? startTowerBattle(d, c, setup.floor) : startFieldBattle(d, c, setup.locationId)));
+    const r = act((d, c) =>
+      setup.kind === 'tower' && setup.floor ? startTowerBattle(d, c, setup.floor) : setup.kind === 'mine' ? startMineBattle(d, c, setup.modifiers.mineDepth ?? 1) : startFieldBattle(d, c, setup.locationId),
+    );
     if (r.ok) setUI({ battle: { ...r.value } });
   };
   const goFloor = (f: number) => {
@@ -311,6 +314,27 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     const r = act((d, c) => continueTower(d, c, setup.floor || 0));
     if (r.ok) setUI({ battle: { ...r.value } });
   };
+  const canAgain = (setup.kind === 'field' || setup.kind === 'arena' || setup.kind === 'mine') && s.player.stamina >= setup.staminaSpent && s.day.status === 'active';
+  // N on the result screen: tower → next floor right away; elsewhere → fight again
+  useEffect(() => {
+    if (!result) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isHotkey(e, 'n')) return;
+      e.preventDefault();
+      if (towerNext?.kind === 'battle') {
+        if (!climbBlock) {
+          playSfx('stairs');
+          climb();
+        } else playSfx('error');
+      } else if (towerNext?.kind === 'visit') goFloor(towerNext.floor);
+      else if (canAgain || setup.kind === 'training') {
+        playSfx('click');
+        again();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const def = getMonster(mon.defId);
   const ch = getCharacter(battle.player.charId);
@@ -529,7 +553,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                   <>
                     HP <b className={s.player.hp < deriveStats(s).maxHp * 0.35 ? 'red-t' : ''}>{s.player.hp}</b>/{deriveStats(s).maxHp} · MP {s.player.mp}/{deriveStats(s).maxMp} · 기력 <b className={climbBlock ? 'red-t' : ''}>{s.player.stamina}</b> (다음 층 {towerNext.stamina})
                     {climbBlock && <div className="red-t">{climbBlock}</div>}
-                    {!climbBlock && <div className="dim">HP·MP는 그대로 이어집니다. Enter = 바로 도전</div>}
+                    {!climbBlock && <div className="dim">HP·MP는 그대로 이어집니다. N 또는 Enter = 바로 도전</div>}
                   </>
                 )}
                 {towerNext.kind === 'visit' && <span className="dim">{towerNext.floor}층은 선택이 필요한 층이라 탑 화면에서 진행해요.</span>}
@@ -539,22 +563,22 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             <div className="modal-actions" style={{ justifyContent: 'center' }}>
               {towerNext?.kind === 'battle' && (
                 <Btn variant="purple" onClick={climb} sfx="stairs" disabled={!!climbBlock} autoFocus={!climbBlock}>
-                  {towerNext.treasure ? `${towerNext.treasure}F 보물 열고 ${towerNext.floor}F 도전 ▶` : `다음 층 바로 도전 (${towerNext.floor}F) ▶`}
+                  {towerNext.treasure ? `${towerNext.treasure}F 보물 열고 ${towerNext.floor}F 도전 ▶` : `다음 층 바로 도전 (${towerNext.floor}F) ▶`} <span className="kbd">N</span>
                 </Btn>
               )}
               {towerNext?.kind === 'visit' && (
                 <Btn variant="purple" onClick={() => goFloor(towerNext.floor)} sfx="stairs">
-                  {towerNext.floor}F로 이동 ▶
+                  {towerNext.floor}F로 이동 ▶ <span className="kbd">N</span>
                 </Btn>
               )}
-              {(setup.kind === 'field' || setup.kind === 'arena') && s.player.stamina >= setup.staminaSpent && s.day.status === 'active' && (
+              {canAgain && (
                 <Btn variant="red" onClick={again}>
-                  다시 싸우기 (기력 {setup.staminaSpent})
+                  다시 싸우기 (기력 {setup.staminaSpent}) <span className="kbd">N</span>
                 </Btn>
               )}
               {setup.kind === 'training' && (
                 <Btn variant="ghost" onClick={again}>
-                  다시 훈련
+                  다시 훈련 <span className="kbd">N</span>
                 </Btn>
               )}
               <Btn variant="gold" onClick={close} sfx="confirm" autoFocus={!(towerNext?.kind === 'battle' && !climbBlock)}>

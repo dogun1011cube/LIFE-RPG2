@@ -3,7 +3,7 @@ import { playSfx } from '../../audio/sfx';
 import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
 import type { QuizQ, SlotSymbol } from '../../data/world';
-import { claimTreasureFloor, passFloor, startTowerBattle } from '../../game/encounters';
+import { claimTreasureFloor, continueTower, passFloor, startTowerBattle } from '../../game/encounters';
 import { buyItem } from '../../game/shop';
 import type { SlotResult } from '../../game/tower';
 import {
@@ -20,13 +20,14 @@ import {
   shrineOffer,
   slotAvailable,
   spinSlots,
+  towerNextStep,
 } from '../../game/tower';
 import { FLOOR_H, floorY, renderTower, TOWER_W, towerHeight } from '../../render/TowerArt';
 import { act, useGame } from '../../store/store';
 import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
-import { setUI, useUI } from '../uiStore';
+import { setUI, useHotkey, useUI } from '../uiStore';
 
 const SCALE = 2;
 const TYPE_LABEL: Record<string, [string, string]> = {
@@ -97,6 +98,25 @@ export function Tower() {
     const r = act((d, c) => startTowerBattle(d, c, sel, { seals }));
     if (r.ok) setUI({ battle: r.value });
   };
+
+  // N: challenge the next floor right away (opens an unopened treasure floor on the way)
+  const step = towerNextStep(s, highest);
+  useHotkey(
+    'n',
+    () => {
+      if (step.kind === 'battle') {
+        const r = act((d, c) => continueTower(d, c, highest));
+        if (r.ok) {
+          playSfx('stairs');
+          setUI({ battle: r.value });
+        }
+      } else {
+        playSfx(step.kind === 'locked' ? 'error' : 'select');
+        setSel(step.floor);
+      }
+    },
+    !lore && !quiz && !eventResult && !treasure && !slot && !spinning,
+  );
 
   const onChallenge = () => {
     if (info.special === 13) {
@@ -243,6 +263,12 @@ export function Tower() {
           )}
 
           <div className="col" style={{ marginTop: 12 }}>
+            {step.kind === 'battle' && (
+              <div className="tiny dim">
+                <span className="kbd">N</span> 다음 층 바로 도전 ({step.treasure ? `${step.treasure}F 보물 열고 ` : ''}
+                {step.floor}F · 기력 {step.stamina})
+              </div>
+            )}
             {(info.type === 'battle' || info.type === 'elite' || info.type === 'boss' || info.type === 'special') && (
               <Btn variant={info.type === 'boss' || info.special ? 'red' : 'purple'} size="lg" disabled={!access.ok || sleeping} onClick={onChallenge} sfx="confirm">
                 {cleared ? '다시 도전 (보상: 전리품만)' : info.special === 13 ? '금기의 문을 연다' : info.special === 7 ? '황금 슬라임 킹에게 도전' : '도전!'}

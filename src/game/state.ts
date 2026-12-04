@@ -27,6 +27,7 @@ export function defaultStats(): LifetimeStats {
     daysCompleted: 0,
     synthesized: 0,
     autoGachaRuns: 0,
+    mineRuns: 0,
     petMerges: 0,
   };
 }

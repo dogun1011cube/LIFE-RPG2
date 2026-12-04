@@ -1,8 +1,8 @@
 import { getMonster, MONSTERS } from '../data/monsters';
-import { getLocation } from '../data/world';
+import { getLocation, getMineDepth, MINE } from '../data/world';
 import { rankAtLeast } from '../data/ranks';
 import type { BattleSetup, BattleState, MonsterInstance } from './battle';
-import { spawnMonster, totalRewards } from './battle';
+import { monsterBase, spawnMonster, totalRewards } from './battle';
 import type { Ctx } from './core';
 import { addItem, GameError, gainExp, gainGold, recordMonsterSeen, sfx, toast } from './core';
 import { rollDrop, rollItemOfRarity } from './loot';
@@ -80,7 +80,7 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
     waves = [spawnMonster('dummy', d.level)];
   } else if (loc.kind === 'arena') {
     payStamina(s, loc.stamina);
-    const pool = MONSTERS.filter((m) => !m.boss && m.family !== 'dummy' && !m.elite && m.id !== 'goblin_gold');
+    const pool = MONSTERS.filter((m) => !m.boss && m.family !== 'dummy' && !m.elite && m.id !== 'goblin_gold' && !MINE.pool.includes(m.id));
     const lv = d.level + 1;
     waves = [spawnMonster(pick(ctx.rng, pool).id, lv, { elite: true })];
   } else {
@@ -106,6 +106,59 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
     bg: loc.bg,
     staminaSpent: loc.kind === 'training' ? 0 : loc.stamina,
     modifiers: {},
+  };
+}
+
+// ── Golden Mine ──────────────────────────────────────────────
+export function mineDepthStatus(s: GameState, depth: number): { ok: boolean; reason: string } {
+  const dp = getMineDepth(depth);
+  const level = deriveStats(s).level;
+  if (level < dp.minLevel) return { ok: false, reason: `Lv ${dp.minLevel} 이상에서 열려요. (현재 Lv ${level})` };
+  return { ok: true, reason: '' };
+}
+
+/** Rough gold for clearing a depth (no Treasure Goblin, before equipment bonuses). */
+export function mineGoldEstimate(s: GameState, depth: number) {
+  const dp = getMineDepth(depth);
+  const lv = Math.max(1, deriveStats(s).level + dp.levelOffset);
+  const avg = MINE.pool.reduce((a, id) => a + (getMonster(id).gold ?? 1), 0) / MINE.pool.length;
+  let gold = 0;
+  for (let i = 0; i < dp.waves; i++) {
+    if (dp.finale && i === dp.waves - 1) gold += spawnMonster(dp.finale, lv, { elite: true }).gold;
+    else gold += monsterBase(lv).gold * avg;
+  }
+  return { level: lv, gold: Math.round(gold * dp.goldMult) };
+}
+
+/** Multi-wave gold run in the Golden Mine. HP/MP carry over between waves. */
+export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSetup {
+  requireAwake(s);
+  const dp = getMineDepth(depth);
+  const st = mineDepthStatus(s, dp.depth);
+  if (!st.ok) throw new GameError(st.reason);
+  payStamina(s, dp.stamina);
+  ensureHp(s);
+  const lv = Math.max(1, deriveStats(s).level + dp.levelOffset);
+  const waves: MonsterInstance[] = [];
+  for (let i = 0; i < dp.waves; i++) {
+    if (dp.finale && i === dp.waves - 1) {
+      waves.push(spawnMonster(dp.finale, lv, { elite: true }));
+      continue;
+    }
+    const id = ctx.rng() < MINE.goblinChance ? 'goblin_gold' : pick(ctx.rng, MINE.pool);
+    waves.push(spawnMonster(id, lv));
+  }
+  waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
+  sfx(ctx, 'door');
+  return {
+    kind: 'mine',
+    locationId: 'mine',
+    title: `황금 광산 — ${dp.name}`,
+    waves,
+    canEscape: true,
+    bg: 'mine',
+    staminaSpent: dp.stamina,
+    modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult },
   };
 }
 
@@ -138,6 +191,11 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     const r = totalRewards(b);
     res.exp = gainExp(s, r.exp, 'battle');
     res.gold = gainGold(s, r.gold, true);
+    if (kind === 'mine') {
+      const dp = getMineDepth(b.setup.modifiers.mineDepth ?? 1);
+      res.lines.push(`⛏ ${dp.name} 채굴 완료! 골드 ×${dp.goldMult}${b.defeated.some((m) => m.defId === 'goblin_gold') ? ' · 황금 고블린 발견!' : ''}`);
+      s.stats.mineRuns = (s.stats.mineRuns ?? 0) + 1;
+    }
     if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold} G를 되찾았다!`);
     for (const m of b.defeated) {
       const def = getMonster(m.defId);

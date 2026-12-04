@@ -255,6 +255,7 @@ export interface LifetimeStats {
   daysCompleted: number;
   synthesized: number;
   autoGachaRuns: number;
+  mineRuns: number;
   petMerges: number;
 }
 

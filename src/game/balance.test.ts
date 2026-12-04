@@ -8,6 +8,7 @@ import { getItem } from '../data/items';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import type { GameState } from './types';
 import { seeded } from './rng';
+import { MINE } from '../data/world';
 
 const GEAR_BASE = {
   1: ['a_tunic'],
@@ -125,5 +126,40 @@ describe('balance simulation (per character)', () => {
       expect(avg, ch.id).toBeGreaterThan(0.3);
       expect(rates[ch.id][0], ch.id).toBeGreaterThan(0.9); // first floor is easy for everyone
     }
+  });
+});
+
+describe('golden mine simulation', () => {
+  it('prints mine win rates; the shallow tunnel stays easy', () => {
+    const table: Record<string, Record<string, string>> = {};
+    const shallow: number[] = [];
+    for (const lv of [1, 3, 10, 25, 40, 70]) {
+      for (const dp of MINE.depths) {
+        if (lv < dp.minLevel) continue;
+        const label = `Lv${lv} B${dp.depth}`;
+        table[label] = {};
+        for (const ch of CHARACTERS) {
+          const s = playerAt(lv, ch.id);
+          const d = deriveStats(s);
+          let wins = 0;
+          const n = 80;
+          for (let i = 0; i < n; i++) {
+            const rng = seeded(5000 + i);
+            const mlv = Math.max(1, lv + dp.levelOffset);
+            const waves = Array.from({ length: dp.waves }, (_, w) =>
+              dp.finale && w === dp.waves - 1 ? spawnMonster(dp.finale, mlv, { elite: true }) : spawnMonster(MINE.pool[Math.floor(rng() * MINE.pool.length)], mlv),
+            );
+            let b = createBattle({ kind: 'mine', locationId: 'mine', title: '', waves, canEscape: true, bg: 'mine', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0, ch.id);
+            const potions = { n: 3 };
+            for (let t = 0; t < 160 && !b.over; t++) b = resolveTurn(b, ai(b, potions), rng).state;
+            if (b.over === 'victory') wins++;
+          }
+          table[label][ch.title] = `${Math.round((wins / n) * 100)}%`;
+          if (dp.depth === 1) shallow.push(wins / n);
+        }
+      }
+    }
+    console.table(table);
+    expect(shallow.reduce((a, b) => a + b, 0) / shallow.length).toBeGreaterThan(0.7);
   });
 });

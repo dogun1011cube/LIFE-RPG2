@@ -199,6 +199,80 @@ function render(id: BgId): HTMLCanvasElement {
       ctx.fillRect(290, 160, 6, 2);
       break;
     }
+    case 'mine': {
+      // rocky cave wall with gold veins, wooden support beams, rails and gold piles
+      ctx.fillStyle = '#1a140c';
+      ctx.fillRect(0, 0, VW, GROUND_Y);
+      for (let i = 0; i < 260; i++) {
+        ctx.fillStyle = ['#2b2114', '#231a10', '#33271a'][Math.floor(rng() * 3)];
+        ctx.fillRect(Math.floor(rng() * VW), Math.floor(rng() * GROUND_Y), 3 + Math.floor(rng() * 8), 2 + Math.floor(rng() * 4));
+      }
+      // gold veins (jagged diagonal streaks)
+      for (let v = 0; v < 7; v++) {
+        let x = Math.floor(rng() * VW);
+        let y = 10 + Math.floor(rng() * 100);
+        const dx = rng() < 0.5 ? 1 : -1;
+        for (let k = 0; k < 26; k++) {
+          ctx.fillStyle = k % 5 === 0 ? '#fff3bf' : k % 2 ? '#fcc419' : '#c46b00';
+          ctx.fillRect(x, y, 2, 1);
+          x += dx * (1 + Math.floor(rng() * 2));
+          y += rng() < 0.6 ? 1 : 0;
+        }
+      }
+      // gem specks
+      for (let i = 0; i < 26; i++) {
+        ctx.fillStyle = ['#99e9f2', '#ffd43b', '#ff8787', '#b197fc'][Math.floor(rng() * 4)];
+        ctx.fillRect(Math.floor(rng() * VW), 8 + Math.floor(rng() * 110), 1, 1);
+      }
+      // wooden supports
+      for (const x of [34, 150, 266]) {
+        ctx.fillStyle = '#5c3d1e';
+        ctx.fillRect(x, 20, 8, GROUND_Y - 20);
+        ctx.fillRect(x + 12 - 12, 20, 28, 6);
+        ctx.fillStyle = '#7a5230';
+        ctx.fillRect(x + 1, 20, 2, GROUND_Y - 20);
+        ctx.fillRect(x, 20, 28, 2);
+        ctx.fillStyle = '#3d2812';
+        ctx.fillRect(x + 6, 26, 2, GROUND_Y - 26);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      ctx.fillRect(0, 0, VW, 16);
+      // floor + rails
+      ctx.fillStyle = '#2e2416';
+      ctx.fillRect(0, GROUND_Y, VW, VH - GROUND_Y);
+      for (let i = 0; i < 140; i++) {
+        ctx.fillStyle = rng() < 0.5 ? '#3a2e1c' : '#211a0f';
+        ctx.fillRect(Math.floor(rng() * VW), GROUND_Y + Math.floor(rng() * 38), 2, 1);
+      }
+      for (let x = 0; x < VW; x += 12) {
+        ctx.fillStyle = '#4a3220';
+        ctx.fillRect(x, GROUND_Y + 22, 7, 3);
+      }
+      ctx.fillStyle = '#868e96';
+      ctx.fillRect(0, GROUND_Y + 21, VW, 1);
+      ctx.fillRect(0, GROUND_Y + 25, VW, 1);
+      // gold piles & a mine cart
+      const pile = (px: number, py: number, w: number) => {
+        for (let r = 0; r < w / 2; r++) {
+          ctx.fillStyle = r < 2 ? '#fff3bf' : r % 2 ? '#fcc419' : '#f08c00';
+          ctx.fillRect(px - (w / 2 - r) , py - r, (w / 2 - r) * 2, 1);
+        }
+      };
+      pile(16, GROUND_Y + 4, 20);
+      pile(306, GROUND_Y + 6, 24);
+      ctx.fillStyle = '#495057';
+      ctx.fillRect(128, GROUND_Y + 6, 26, 12);
+      ctx.fillStyle = '#343a40';
+      ctx.fillRect(128, GROUND_Y + 6, 26, 2);
+      ctx.fillStyle = '#fcc419';
+      ctx.fillRect(130, GROUND_Y + 3, 22, 3);
+      ctx.fillStyle = '#fff3bf';
+      ctx.fillRect(134, GROUND_Y + 2, 3, 1);
+      ctx.fillStyle = '#212529';
+      ctx.fillRect(131, GROUND_Y + 18, 4, 4);
+      ctx.fillRect(147, GROUND_Y + 18, 4, 4);
+      break;
+    }
     case 'arena': {
       bands(ctx, ['#2d1630', '#4a1f3a', '#7a2c3e', '#b4433f'], 0, 70);
       // colosseum wall
@@ -381,6 +455,36 @@ export function drawAmbient(ctx: CanvasRenderingContext2D, id: BgId, t: number) 
       ctx.fillStyle = col[1];
       ctx.fillRect(x - 1, Math.round(67 - flick * 0.5), 2, 4);
     }
+  }
+  if (id === 'mine') {
+    // hanging lanterns + glittering gold veins
+    for (const x of [92, 208]) {
+      const flick = Math.sin(t * 9 + x) * 0.8;
+      const glow = ctx.createRadialGradient(x, 50, 1, x, 50, 40);
+      glow.addColorStop(0, 'rgba(255,190,80,.28)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 40, 10, 80, 80);
+      ctx.fillStyle = '#3d2812';
+      ctx.fillRect(x, 16, 1, 28);
+      ctx.fillStyle = '#495057';
+      ctx.fillRect(x - 3, 44, 7, 2);
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillRect(x - 2, Math.round(46 + flick * 0.3), 5, 6);
+      ctx.fillStyle = '#fff3bf';
+      ctx.fillRect(x - 1, 47, 3, 3);
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = Math.abs(Math.sin(t * 2.2 + i * 1.7));
+      if (a < 0.75) continue;
+      const x = (i * 71 + 13) % VW;
+      const y = 12 + ((i * 37) % 110);
+      ctx.globalAlpha = (a - 0.75) * 4;
+      ctx.fillStyle = '#fff9db';
+      ctx.fillRect(x, y - 1, 1, 3);
+      ctx.fillRect(x - 1, y, 3, 1);
+    }
+    ctx.globalAlpha = 1;
   }
   if (id === 'forest' || id === 'town' || id === 'summit') {
     // fireflies / twinkles

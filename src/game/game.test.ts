@@ -35,7 +35,9 @@ import { questGold, QUEST_GOLD_MULT } from './quests';
 import { monsterBase } from './battle';
 import { sellPrice, SELL_RATE } from './inventory';
 import { itemValue } from '../data/items';
-import { GOLD_GOBLIN_CHANCE } from './encounters';
+import { GOLD_GOBLIN_CHANCE, mineDepthStatus, mineGoldEstimate, startMineBattle } from './encounters';
+import { getMineDepth, MINE } from '../data/world';
+import { totalRewards } from './battle';
 import { QUESTS } from '../data/quests';
 import { metricValue, claimQuest } from './quests';
 import { migrateLegacy } from '../store/persistence';
@@ -1387,5 +1389,86 @@ describe('gold income round', () => {
     expect(goblins).toBeGreaterThan(N * GOLD_GOBLIN_CHANCE * 0.5);
     expect(goblins).toBeLessThan(N * GOLD_GOBLIN_CHANCE * 1.6);
     expect(spawnMonster('goblin_gold', 10).gold).toBeGreaterThanOrEqual(spawnMonster('goblin', 10).gold * 20);
+  });
+});
+
+describe('golden mine, hotkeys round', () => {
+  const lvState = (lv: number) =>
+    produce(createNewGame('t'), (d) => {
+      d.player.totalExp = expForLevel(lv);
+      d.player.stamina = 999;
+    });
+
+  it('mine depths unlock by level and cost their stamina', () => {
+    const s = lvState(1);
+    expect(mineDepthStatus(s, 1).ok).toBe(true);
+    expect(mineDepthStatus(s, 2).ok).toBe(false);
+    expect(() => run(s, (d, c) => startMineBattle(d, c, 2))).toThrow();
+    const { s: s1, out } = run(s, (d, c) => startMineBattle(d, c, 1));
+    expect(s1.player.stamina).toBe(998);
+    expect(out.kind).toBe('mine');
+    expect(out.waves.length).toBe(getMineDepth(1).waves);
+    for (const m of out.waves) expect([...MINE.pool, 'goblin_gold']).toContain(m.defId);
+    expect(out.modifiers.goldMult).toBe(1);
+  });
+
+  it('the deepest level ends with an elite Golden Dragon', () => {
+    const s = lvState(45);
+    const { out } = run(s, (d, c) => startMineBattle(d, c, 4));
+    const last = out.waves[out.waves.length - 1];
+    expect(out.waves.length).toBe(4);
+    expect(last.defId).toBe('gold_dragon');
+    expect(last.elite).toBe(true);
+    expect(last.boss).toBe(false); // no free boss credit for ranks
+  });
+
+  it('a won mine run pays every wave × the depth multiplier, with reduced EXP', () => {
+    const s = lvState(30);
+    const { s: s1, out: setup } = run(s, (d, c) => startMineBattle(d, c, 3));
+    const d = deriveStats(s1);
+    const b0 = createBattle(setup, d, d.maxHp, d.maxMp, s1.player.gold);
+    const b: BattleState = { ...b0, over: 'victory', defeated: setup.waves };
+    const sumGold = setup.waves.reduce((a, m) => a + m.gold, 0);
+    const sumExp = setup.waves.reduce((a, m) => a + m.exp, 0);
+    const g0 = s1.player.gold;
+    const { s: s2, out: res } = run(s1, (dd, c) => finishBattle(dd, c, b));
+    expect(res.gold).toBeGreaterThanOrEqual(Math.floor(sumGold * getMineDepth(3).goldMult));
+    expect(s2.player.gold - g0).toBe(res.gold);
+    expect(res.lines.some((l) => l.includes('채굴 완료'))).toBe(true);
+    expect(s2.stats.mineRuns).toBe(1);
+    // EXP is halved before level bonuses
+    expect(totalRewards(b).exp).toBe(Math.round(sumExp * MINE.expMult));
+  });
+
+  it('the mine is by far the best gold per stamina', () => {
+    for (const lv of [5, 20, 60]) {
+      const s = lvState(lv);
+      const forestPerStamina = monsterBase(Math.max(1, lv - 2)).gold;
+      for (const dp of MINE.depths) {
+        if (!mineDepthStatus(s, dp.depth).ok) continue;
+        expect(mineGoldEstimate(s, dp.depth).gold / dp.stamina).toBeGreaterThan(forestPerStamina * 8);
+      }
+    }
+    // deeper is better per stamina
+    const s = lvState(60);
+    const per = MINE.depths.map((dp) => mineGoldEstimate(s, dp.depth).gold / dp.stamina);
+    for (let i = 1; i < per.length; i++) expect(per[i]).toBeGreaterThan(per[i - 1]);
+  });
+
+  it('mine monsters all have a signature skill and an ultimate', () => {
+    for (const id of [...MINE.pool, 'gold_dragon']) {
+      expect(MONSTER_SKILLS[id], id).toBeTruthy();
+      expect(MONSTERS.find((m) => m.id === id), id).toBeTruthy();
+    }
+  });
+
+  it('auto summon goes up to 1000 pulls (and no further)', () => {
+    expect(GACHA.autoMaxPulls).toContain(1000);
+    const s = produce(createNewGame('t'), (d) => void (d.player.gold = 1e9));
+    const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'ss', maxPulls: 5000 }), makeCtx(seeded(77), 1_700_000_000_000));
+    expect(out.results.length).toBeLessThanOrEqual(1000);
+    if (out.stopReason === 'max') expect(out.results.length).toBe(1000);
+    expect(out.spent).toBe(out.results.length * GACHA.auto);
+    expect(s1.gacha.history.length).toBeLessThanOrEqual(200);
   });
 });

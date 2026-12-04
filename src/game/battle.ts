@@ -108,7 +108,7 @@ export function spawnMonster(defId: string, level: number, opts: { elite?: boole
 // ─────────────────────────────────────────────────────────────
 // Battle state
 // ─────────────────────────────────────────────────────────────
-export type BattleKind = 'field' | 'tower' | 'arena' | 'training';
+export type BattleKind = 'field' | 'tower' | 'arena' | 'training' | 'mine';
 
 export interface BattleSetup {
   kind: BattleKind;
@@ -120,7 +120,7 @@ export interface BattleSetup {
   bg: BgId;
   staminaSpent: number;
   firstClear?: boolean;
-  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number };
+  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number };
 }
 
 export interface Buff {
@@ -991,5 +991,6 @@ export function totalRewards(b: BattleState) {
     exp += m.exp;
     gold += m.gold;
   }
-  return { exp, gold };
+  const mod = b.setup.modifiers;
+  return { exp: Math.round(exp * (mod.expMult ?? 1)), gold: Math.round(gold * (mod.goldMult ?? 1)) };
 }

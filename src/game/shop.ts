@@ -123,7 +123,7 @@ export function autoGachaMaxCost(maxPulls: number) {
  * rarity (or better) appears, `maxPulls` is reached, or gold runs out.
  */
 export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoGachaResult {
-  const maxPulls = Math.max(1, Math.min(100, Math.floor(opts.maxPulls)));
+  const maxPulls = Math.max(1, Math.min(GACHA.autoMaxCap, Math.floor(opts.maxPulls)));
   if (s.player.gold < GACHA.auto) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${GACHA.auto} G)`);
   const target = RARITIES.indexOf(opts.stopAt);
   const results: GachaResult[] = [];
