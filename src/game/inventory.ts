@@ -300,7 +300,8 @@ export interface SynthResult {
   sameSlot: boolean;
 }
 
-export function synthesize(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
+/** One synthesis without toast/sfx (shared by single and batch synthesis). */
+function synthOnce(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
   const chk = checkSynthesis(s, uids);
   if (!chk.ok) throw new GameError(chk.reason);
   spendGold(s, chk.cost!);
@@ -312,9 +313,15 @@ export function synthesize(s: GameState, ctx: Ctx, uids: string[]): SynthResult 
   s.inventory.push({ uid: newUid, itemId: item.id, qty: 1, plus, obtainedAt: ctx.now });
   if (!s.discovered.includes(item.id)) s.discovered.push(item.id);
   s.stats.synthesized += 1;
-  toast(ctx, 'item', great ? 'SYNTHESIS — 대성공!' : 'SYNTHESIS SUCCESS', `${item.name}${plus ? ' +' + plus : ''} (${RARITY_INFO[item.rarity].ko})`);
-  sfx(ctx, great || RARITIES.indexOf(item.rarity) >= 4 ? 'gachaLegend' : 'gachaRare');
   return { uid: newUid, itemId: item.id, plus, great, sameSlot: !!chk.slot };
+}
+
+export function synthesize(s: GameState, ctx: Ctx, uids: string[]): SynthResult {
+  const r = synthOnce(s, ctx, uids);
+  const item = getItem(r.itemId);
+  toast(ctx, 'item', r.great ? 'SYNTHESIS — 대성공!' : 'SYNTHESIS SUCCESS', `${item.name}${r.plus ? ' +' + r.plus : ''} (${RARITY_INFO[item.rarity].ko})`);
+  sfx(ctx, r.great || RARITIES.indexOf(item.rarity) >= 4 ? 'gachaLegend' : 'gachaRare');
+  return r;
 }
 
 /**
@@ -340,6 +347,188 @@ export function autoPickSynth(s: GameState, rarity: Rarity): string[] {
     if (!best || trio.reduce((a, e) => a + score(e), 0) < best.reduce((a, e) => a + score(e), 0)) best = trio;
   }
   return (best ?? sorted.slice(0, SYNTH_COUNT)).map((e) => e.uid);
+}
+
+// ── Batch synthesis (일괄 합성) ─────────────────────────────
+// Merges every trio of a rarity at once. Trios are formed so the results stay as
+// useful as possible: same slot + same family first, then same slot, then (unless
+// `sameSlotOnly`) whatever is left. With a higher `target`, the results — and any
+// other eligible pieces of the next rarity — keep merging up to that rarity.
+// Never touches equipped, locked or unique items; upgraded (+1 or more) items only
+// with `includeUpgraded` (pieces made by this batch are always eligible).
+
+export interface BatchSynthOptions {
+  /** Highest rarity to create. Defaults to one step above the materials. */
+  target?: Rarity;
+  /** Also use pieces upgraded to +1 or more. */
+  includeUpgraded?: boolean;
+  /** Only merge three pieces of the same slot (results keep their slot). */
+  sameSlotOnly?: boolean;
+}
+
+/** A synthesis material: a real inventory entry, or (in previews) a piece the batch will make. */
+interface SynthToken {
+  uid: string;
+  slot: string;
+  fam: string;
+  score: number;
+}
+
+const synthScore = (e: InventoryEntry) => e.plus * 1e6 + itemValue(getItem(e.itemId), e.plus);
+
+/** Entries a batch may use as materials of one rarity. */
+export function batchSynthEligible(s: GameState, rarity: Rarity, opts: BatchSynthOptions = {}, made?: Set<string>): InventoryEntry[] {
+  return synthCandidates(s, rarity).filter((e) => !getItem(e.itemId).unique && (e.plus === 0 || opts.includeUpgraded || made?.has(e.uid)));
+}
+
+function toTokens(entries: InventoryEntry[]): SynthToken[] {
+  return entries.map((e) => {
+    const d = getItem(e.itemId);
+    return { uid: e.uid, slot: d.slot || '', fam: d.kind || d.material || d.accKind || '', score: synthScore(e) };
+  });
+}
+
+/** Splits tokens into trios: same slot + family, then same slot, then mixed. */
+function planTrios(tokens: SynthToken[], sameSlotOnly: boolean): SynthToken[][] {
+  const trios: SynthToken[][] = [];
+  const byScore = (list: SynthToken[]) => list.slice().sort((a, b) => a.score - b.score || (a.uid < b.uid ? -1 : 1));
+  const group = (list: SynthToken[], key: (t: SynthToken) => string) => {
+    const m = new Map<string, SynthToken[]>();
+    for (const t of list) {
+      const k = key(t);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(t);
+    }
+    return m;
+  };
+  const takeTrios = (list: SynthToken[]) => {
+    const n = Math.floor(list.length / SYNTH_COUNT) * SYNTH_COUNT;
+    for (let i = 0; i < n; i += SYNTH_COUNT) trios.push(list.slice(i, i + SYNTH_COUNT));
+    return list.slice(n);
+  };
+  let rest: SynthToken[] = [];
+  for (const [k, list] of group(byScore(tokens), (t) => (t.fam ? `${t.slot}|${t.fam}` : ''))) {
+    if (!k) rest.push(...list);
+    else rest.push(...takeTrios(list));
+  }
+  const left: SynthToken[] = [];
+  for (const list of group(byScore(rest), (t) => t.slot).values()) left.push(...takeTrios(list));
+  rest = left;
+  if (!sameSlotOnly) takeTrios(byScore(rest));
+  return trios;
+}
+
+const rarityIdx = (r: Rarity) => RARITIES.indexOf(r);
+
+/** The batch target, clamped to (material rarity, mythic]. */
+function batchTarget(rarity: Rarity, target?: Rarity): Rarity {
+  const next = nextRarity(rarity) ?? rarity;
+  if (!target || rarityIdx(target) <= rarityIdx(rarity)) return next;
+  return target;
+}
+
+export interface BatchSynthStep {
+  /** Material rarity of this step. */
+  rarity: Rarity;
+  trios: number;
+  cost: number;
+  /** Trios that could not be done for lack of gold. */
+  skippedForGold: number;
+}
+
+export interface BatchSynthPreview {
+  steps: BatchSynthStep[];
+  trios: number;
+  cost: number;
+  /** Materials of the starting rarity that will be used. */
+  materials: number;
+  /** The batch stops early because gold runs out. */
+  shortOfGold: boolean;
+  /** Pieces of the starting rarity skipped because they are upgraded / unique. */
+  skippedUpgraded: number;
+  skippedUnique: number;
+}
+
+/** What a batch synthesis would do (the pieces it makes are counted, not rolled). */
+export function batchSynthPreview(s: GameState, rarity: Rarity, opts: BatchSynthOptions = {}): BatchSynthPreview {
+  const target = batchTarget(rarity, opts.target);
+  const steps: BatchSynthStep[] = [];
+  let gold = s.player.gold;
+  let carry: SynthToken[] = [];
+  let materials = 0;
+  let n = 0;
+  for (let r: Rarity | null = rarity; r && r !== 'mythic' && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
+    const trios = planTrios([...toTokens(batchSynthEligible(s, r, opts)), ...carry], !!opts.sameSlotOnly);
+    const cost = SYNTH_COST[r];
+    const done = Math.min(trios.length, Math.floor(gold / cost));
+    gold -= done * cost;
+    if (r === rarity) materials = done * SYNTH_COUNT;
+    steps.push({ rarity: r, trios: done, cost: done * cost, skippedForGold: trios.length - done });
+    carry = trios.slice(0, done).map((t) => ({ uid: `made${n++}`, slot: t.every((x) => x.slot === t[0].slot) ? t[0].slot : '?', fam: '', score: 0 }));
+    if (done < trios.length || !carry.length) break;
+  }
+  const all = synthCandidates(s, rarity);
+  return {
+    steps,
+    trios: steps.reduce((a, x) => a + x.trios, 0),
+    cost: steps.reduce((a, x) => a + x.cost, 0),
+    materials,
+    shortOfGold: steps.some((x) => x.skippedForGold > 0),
+    skippedUpgraded: opts.includeUpgraded ? 0 : all.filter((e) => e.plus > 0 && !getItem(e.itemId).unique).length,
+    skippedUnique: all.filter((e) => getItem(e.itemId).unique).length,
+  };
+}
+
+export interface BatchSynthResult {
+  /** Every synthesis done, in order. */
+  results: SynthResult[];
+  /** The pieces still in the inventory at the end (not used up by a later step). */
+  final: SynthResult[];
+  steps: BatchSynthStep[];
+  spent: number;
+  great: number;
+  stoppedForGold: boolean;
+}
+
+export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: BatchSynthOptions = {}): BatchSynthResult {
+  if (rarity === 'mythic') throw new GameError('신화 등급은 더 이상 합성할 수 없습니다.');
+  const target = batchTarget(rarity, opts.target);
+  const results: SynthResult[] = [];
+  const steps: BatchSynthStep[] = [];
+  const made = new Set<string>();
+  let stoppedForGold = false;
+  for (let r: Rarity | null = rarity; r && r !== 'mythic' && rarityIdx(r) < rarityIdx(target); r = nextRarity(r)) {
+    const trios = planTrios(toTokens(batchSynthEligible(s, r, opts, made)), !!opts.sameSlotOnly);
+    const cost = SYNTH_COST[r];
+    let done = 0;
+    for (const t of trios) {
+      if (s.player.gold < cost) {
+        stoppedForGold = true;
+        break;
+      }
+      const res = synthOnce(s, ctx, t.map((x) => x.uid));
+      results.push(res);
+      made.add(res.uid);
+      done++;
+    }
+    steps.push({ rarity: r, trios: done, cost: done * cost, skippedForGold: trios.length - done });
+    if (stoppedForGold || !done) break;
+  }
+  if (!results.length) throw new GameError(stoppedForGold ? '골드가 부족합니다.' : `합성할 ${RARITY_INFO[rarity].ko} 장비 ${SYNTH_COUNT}개 묶음이 없습니다.`);
+  const alive = new Set(s.inventory.map((e) => e.uid));
+  const final = results.filter((r) => alive.has(r.uid));
+  const spent = steps.reduce((a, x) => a + x.cost, 0);
+  const great = results.filter((r) => r.great).length;
+  const best = final.reduce((b, r) => (!b || rarityIdx(getItem(r.itemId).rarity) > rarityIdx(getItem(b.itemId).rarity) ? r : b), null as SynthResult | null)!;
+  const bestDef = getItem(best.itemId);
+  toast(
+    ctx,
+    'item',
+    `일괄 합성 ${results.length}회 완료`,
+    `${spent.toLocaleString()} G 사용${great ? ` · 대성공 ${great}회` : ''} · 최고 ${bestDef.name}${best.plus ? ' +' + best.plus : ''} (${RARITY_INFO[bestDef.rarity].ko})`,
+  );
+  sfx(ctx, great || rarityIdx(bestDef.rarity) >= 4 ? 'gachaLegend' : 'gachaRare');
+  return { results, final, steps, spent, great, stoppedForGold };
 }
 
 // ── Characters ───────────────────────────────────────────────

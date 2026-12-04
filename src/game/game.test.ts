@@ -14,7 +14,7 @@ import { startTowerBattle, finishBattle, startFieldBattle, continueTower } from 
 import { floorInfo, floorAccess, spinSlots, towerNextStep } from './tower';
 import { gachaPull, buyItem, autoGacha } from './shop';
 import { GACHA } from '../data/world';
-import { equip, upgradeItem, useItem, synthesize, checkSynthesis, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
+import { equip, upgradeItem, useItem, synthesize, checkSynthesis, batchSynthesize, batchSynthPreview, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
 import { MONSTERS } from '../data/monsters';
 import { MONSTER_SKILLS } from '../data/monsterSkills';
 import { getItem, ITEMS } from '../data/items';
@@ -402,6 +402,96 @@ describe('synthesis', () => {
     expect(checkSynthesis(s, ['x', 'y', 'start_w']).ok).toBe(false); // start_w is equipped
     expect(checkSynthesis(s, ['m1', 'm2', 'm3']).ok).toBe(false);
     expect(() => run(s, (d, c) => synthesize(d, c, ['x', 'y', 'm1']))).toThrow();
+  });
+});
+
+describe('batch synthesis', () => {
+  const push = (d: GameState, uid: string, itemId: string, plus = 0, locked = false) => d.inventory.push({ uid, itemId, qty: 1, plus, obtainedAt: 0, ...(locked ? { locked } : {}) });
+
+  it('merges every trio of a rarity, skipping locked, upgraded and unique pieces', () => {
+    let s = createNewGame('t');
+    s = produce(s, (d) => {
+      d.player.gold = 100000;
+      for (let i = 0; i < 7; i++) push(d, 'h' + i, 'h_leather');
+      push(d, 'up', 'h_leather', 2);
+      push(d, 'lk', 'h_leather', 0, true);
+    });
+    const pv = batchSynthPreview(s, 'common');
+    expect(pv.trios).toBe(2);
+    expect(pv.cost).toBe(2 * SYNTH_COST.common);
+    expect(pv.materials).toBe(6);
+    expect(pv.skippedUpgraded).toBe(1);
+    const n = s.inventory.length;
+    const { s: s1, out } = run(s, (d, c) => batchSynthesize(d, c, 'common'));
+    expect(out.results.length).toBe(2);
+    expect(out.final.length).toBe(2);
+    expect(out.results.every((r) => getItem(r.itemId).rarity === 'uncommon' && getItem(r.itemId).slot === 'helmet')).toBe(true);
+    expect(s1.inventory.length).toBe(n - 4);
+    expect(s1.player.gold).toBe(100000 - 2 * SYNTH_COST.common);
+    expect(s1.stats.synthesized).toBe(2);
+    // the upgraded, locked and one leftover piece are still there
+    expect(['up', 'lk'].every((u) => s1.inventory.some((e) => e.uid === u))).toBe(true);
+    expect(s1.inventory.filter((e) => /^h\d$/.test(e.uid)).length).toBe(1);
+    // includeUpgraded uses the +2 piece too
+    expect(batchSynthPreview(s, 'common', { includeUpgraded: true }).trios).toBe(2);
+    expect(batchSynthPreview(s, 'common', { includeUpgraded: true }).materials).toBe(6);
+  });
+
+  it('never uses equipped or unique items and keeps same-slot trios together', () => {
+    let s = createNewGame('t');
+    const uniq = ITEMS.find((i) => i.category === 'equipment' && i.unique && i.rarity !== 'mythic');
+    s = produce(s, (d) => {
+      d.player.gold = 100000;
+      for (let i = 0; i < 3; i++) push(d, 'h' + i, 'h_leather');
+      for (let i = 0; i < 2; i++) push(d, 'b' + i, 'a_tunic');
+      push(d, 'x', 'h_leather');
+      if (uniq) {
+        push(d, 'u1', uniq.id);
+      }
+    });
+    const pvAll = batchSynthPreview(s, 'common');
+    const pvSlot = batchSynthPreview(s, 'common', { sameSlotOnly: true });
+    expect(pvSlot.trios).toBe(1);
+    expect(pvAll.trios).toBe(2);
+    const { s: s1 } = run(s, (d, c) => batchSynthesize(d, c, 'common', { sameSlotOnly: true }));
+    expect(s1.inventory.some((e) => e.uid === 'start_w')).toBe(true);
+    expect(s1.inventory.filter((e) => e.uid.startsWith('b')).length).toBe(2);
+    if (uniq) expect(s1.inventory.some((e) => e.uid === 'u1')).toBe(true);
+  });
+
+  it('chains up to the target rarity and matches the preview', () => {
+    let s = createNewGame('t');
+    s = produce(s, (d) => {
+      d.player.gold = 1_000_000;
+      for (let i = 0; i < 9; i++) push(d, 'h' + i, 'h_leather');
+    });
+    const pv = batchSynthPreview(s, 'common', { target: 'rare' });
+    expect(pv.steps.map((x) => x.trios)).toEqual([3, 1]);
+    for (const seed of [1, 2, 3]) {
+      const { s: s1, out } = run(s, (d, c) => batchSynthesize(d, c, 'common', { target: 'rare' }), makeCtx(seeded(seed), 1));
+      expect(out.results.length).toBe(4);
+      expect(out.final.length).toBe(1);
+      expect(getItem(out.final[0].itemId).rarity).toBe('rare');
+      expect(getItem(out.final[0].itemId).slot).toBe('helmet');
+      expect(s1.player.gold).toBe(1_000_000 - 3 * SYNTH_COST.common - SYNTH_COST.uncommon);
+    }
+  });
+
+  it('stops when gold runs out and refuses when nothing can be merged', () => {
+    let s = createNewGame('t');
+    s = produce(s, (d) => {
+      d.player.gold = SYNTH_COST.common * 2 + 10;
+      for (let i = 0; i < 12; i++) push(d, 'h' + i, 'h_leather');
+    });
+    const pv = batchSynthPreview(s, 'common');
+    expect(pv.trios).toBe(2);
+    expect(pv.shortOfGold).toBe(true);
+    const { s: s1, out } = run(s, (d, c) => batchSynthesize(d, c, 'common'));
+    expect(out.results.length).toBe(2);
+    expect(out.stoppedForGold).toBe(true);
+    expect(s1.player.gold).toBe(10);
+    expect(() => run(s1, (d, c) => batchSynthesize(d, c, 'common'))).toThrow();
+    expect(() => run(createNewGame('t'), (d, c) => batchSynthesize(d, c, 'rare'))).toThrow();
   });
 });
 
