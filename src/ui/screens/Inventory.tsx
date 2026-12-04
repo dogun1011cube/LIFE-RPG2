@@ -1,17 +1,18 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { getItem, ITEMS, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import { isEquipped } from '../../game/core';
-import type { ChestResult } from '../../game/inventory';
-import { equip, MAX_PLUS, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useItem } from '../../game/inventory';
+import type { BulkOpenResult } from '../../game/inventory';
+import { equip, isBulkOpenable, MAX_PLUS, openMany, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useItem } from '../../game/inventory';
 import { scaledStats } from '../../game/progression';
 import { RARITIES } from '../../game/types';
 import type { EquipPosition, InventoryEntry } from '../../game/types';
 import { act, useGame } from '../../store/store';
-import { Btn, calmClass, HeroSprite, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
+import { Btn, calmClass, HeroSprite, ItemIcon, ItemSlot, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
 import { equippedFor, StatCompare } from './Shop';
 import { SynthesisPanel } from './SynthesisPanel';
 import { familyLabel, GearCodex, GearFamilyLine, SetBonusSummary } from '../GearInfo';
+import { OpenResultModal } from './OpenResult';
 
 type Filter = 'all' | 'equipment' | 'consumable' | 'special' | 'cosmetic' | 'synth' | 'codex';
 
@@ -39,7 +40,7 @@ export function Inventory() {
   const s = useGame();
   const [filter, setFilter] = useState<Filter>('all');
   const [sel, setSel] = useState<string | null>(null);
-  const [chest, setChest] = useState<ChestResult | null>(null);
+  const [opened, setOpened] = useState<BulkOpenResult | null>(null);
 
   const equippedSet = useMemo(() => new Set(Object.values(s.player.equipment).filter(Boolean) as string[]), [s.player.equipment]);
   // sorted once per change (keys precomputed — the comparator used to look everything up again)
@@ -63,8 +64,17 @@ export function Inventory() {
 
   const doUse = () => {
     if (!selEntry) return;
-    const r = act((d, c) => useItem(d, c, selEntry.uid));
-    if (r.ok && r.value.chest) setChest(r.value.chest);
+    act((d, c) => useItem(d, c, selEntry.uid));
+  };
+  /** Opens `n` chests / eggs of the selected stack at once. */
+  const doOpen = async (n: number) => {
+    if (!selEntry || !def) return;
+    if (n >= 100) {
+      const ok = await confirmDialog({ title: '한 번에 열기', text: `${def.name} ${n.toLocaleString()}개를 한 번에 엽니다. 진행할까요?`, ok: '열기' });
+      if (!ok) return;
+    }
+    const r = act((d, c) => openMany(d, c, selEntry.uid, n));
+    if (r.ok) setOpened(r.value);
   };
 
   const cosmetics = ITEMS.filter((i) => i.category === 'cosmetic');
@@ -122,7 +132,7 @@ export function Inventory() {
                       .map((c) => {
                         const owned = s.ownedCosmetics.includes(c.id);
                         return (
-                          <button key={c.id} className={`cos-chip ${s.player.cosmetics[kind] === c.id ? 'on' : ''}`} disabled={!owned} onClick={() => act((d, cx) => setCosmetic(d, cx, kind, c.id))} title={owned ? c.desc : '소환에서 획득 가능'}>
+                          <button key={c.id} className={`cos-chip ${s.player.cosmetics[kind] === c.id ? 'on' : ''}`} disabled={!owned} onClick={() => act((d, cx) => setCosmetic(d, cx, kind, c.id))} title={owned ? c.desc : c.gemPrice ? `상점 → GEMS에서 보석 ${c.gemPrice}개로 구매` : '소환에서 획득 가능'}>
                             <ItemIcon item={c} size={18} />
                             <RarityText rarity={c.rarity}>{owned ? c.cosmetic!.value.startsWith('#') || c.cosmetic!.value === 'rainbow' ? c.name.replace(/^칭호: /, '') : c.cosmetic!.value : '???'}</RarityText>
                           </button>
@@ -131,7 +141,7 @@ export function Inventory() {
                   </div>
                 </div>
               ))}
-              <div className="tiny dim">외형 아이템은 소환의 제단(가챠)에서만 얻을 수 있어요.</div>
+              <div className="tiny dim">외형 아이템은 소환의 제단(가챠)에서 얻을 수 있어요. 보석 전용 외형은 상점 → GEMS 탭에서 보석으로 살 수 있어요.</div>
             </div>
           )}
         </Win>
@@ -199,10 +209,27 @@ export function Inventory() {
                         ))}
                     </>
                   ))}
-                {def.use && (
+                {def.use && !isBulkOpenable(def) && (
                   <Btn variant="green" onClick={doUse}>
-                    {def.use.type === 'chest' ? '열기' : '사용'}
+                    사용
                   </Btn>
+                )}
+                {isBulkOpenable(def) && (
+                  <>
+                    <Btn variant="green" onClick={() => doOpen(1)}>
+                      열기
+                    </Btn>
+                    {selEntry.qty >= 20 && (
+                      <Btn variant="green" size="sm" onClick={() => doOpen(10)}>
+                        10개 열기
+                      </Btn>
+                    )}
+                    {selEntry.qty > 1 && (
+                      <Btn variant="gold" size="sm" onClick={() => doOpen(selEntry.qty)}>
+                        모두 열기 ×{selEntry.qty.toLocaleString()}
+                      </Btn>
+                    )}
+                  </>
                 )}
                 <Btn variant="ghost" size="sm" onClick={() => act((d, c) => toggleLock(d, c, selEntry.uid))} sfx={null}>
                   <PixelIcon icon="lock" tint={selEntry.locked ? '#ffd43b' : '#8d94c4'} size={14} /> {selEntry.locked ? '잠금 해제' : '잠금'}
@@ -250,28 +277,7 @@ export function Inventory() {
         </Win>
       </div>
 
-      {chest && (
-        <Modal title="TREASURE OPENED!" color="gold" onClose={() => setChest(null)}>
-          <div className="treasure-open">
-            <PixelIcon icon="chest" tint="#ffd43b" size={64} />
-          </div>
-          <div className="col">
-            <div>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={18} /> <b className="gold-t">+{chest.gold} G</b>
-            </div>
-            {chest.items.map((id, i) => (
-              <div key={i} className="row">
-                <ItemIcon item={id} size={28} /> <RarityText rarity={getItem(id).rarity}>{getItem(id).name}</RarityText>
-              </div>
-            ))}
-          </div>
-          <div className="modal-actions">
-            <Btn variant="gold" onClick={() => setChest(null)}>
-              확인
-            </Btn>
-          </div>
-        </Modal>
-      )}
+      {opened && <OpenResultModal r={opened} onClose={() => setOpened(null)} />}
     </div>
   );
 }

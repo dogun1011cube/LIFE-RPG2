@@ -7,6 +7,7 @@ import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
+import { GEM_EGG_WEIGHTS } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
@@ -15,6 +16,13 @@ import { RARITIES } from './types';
 
 export function petLabel(p: Pick<PetEntry, 'kind' | 'rarity'>) {
   return `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
+}
+
+/** Gem spirit egg: a random elemental spirit of Legendary or higher. */
+export function hatchGemEgg(s: GameState, ctx: Ctx): PetEntry {
+  const kind = pick(ctx.rng, ELEMENTAL_PETS);
+  const rarity = weighted(ctx.rng, GEM_EGG_WEIGHTS);
+  return addPet(s, ctx, kind, rarity);
 }
 
 export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity): PetEntry {

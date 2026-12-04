@@ -64,7 +64,7 @@ export type IconId =
   | 'helmet' | 'armor' | 'robe' | 'gloves' | 'boots'
   | 'ring' | 'amulet' | 'charm' | 'hourglass' | 'seal'
   | 'potion' | 'ether' | 'elixir' | 'scroll' | 'bomb' | 'flask'
-  | 'chest' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
+  | 'chest' | 'egg' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
 
 /** Flat bonus block used by equipment and derived stats. */
 export interface StatBlock {
@@ -99,10 +99,14 @@ export interface StatBlock {
   defPct?: number; // % DEF
 }
 
+export type ChestTier = 'bronze' | 'silver' | 'gold' | 'gem';
+
 export type ConsumableEffect =
   | { type: 'heal'; hp?: number; mp?: number; full?: boolean }
   | { type: 'studyBuff'; expPct?: number; goldPct?: number }
-  | { type: 'chest'; tier: 'bronze' | 'silver' | 'gold' }
+  | { type: 'chest'; tier: ChestTier }
+  /** Hatches a random elemental pet (gem shop egg). */
+  | { type: 'petEgg' }
   | { type: 'battleBuff'; atkPct?: number; defPct?: number; turns: number }
   | { type: 'escape' }
   | { type: 'exp'; amount: number }
@@ -145,6 +149,8 @@ export interface ItemDef {
   loot?: boolean;
   /** Unique reward (cannot be bought, never from gacha). */
   unique?: boolean;
+  /** Sold only in the gem shop, for this many gems (never for gold, never from gacha / drops). */
+  gemPrice?: number;
 }
 
 export interface InventoryEntry {
@@ -223,6 +229,8 @@ export interface PlayerState {
   hp: number;
   mp: number;
   gold: number;
+  /** Gems: bought with gold (see GEM_RATE), spent in the gem shop. */
+  gems: number;
   /** Removed feature — old saves may still carry the number; it is unused. */
   stamina?: number;
   equipment: Record<EquipPosition, string | null>;
@@ -259,6 +267,9 @@ export interface LifetimeStats {
   autoGachaRuns: number;
   mineRuns: number;
   petMerges: number;
+  /** Gems bought with gold / spent in the gem shop. */
+  gemsBought: number;
+  gemsSpent: number;
 }
 
 export interface TowerState {

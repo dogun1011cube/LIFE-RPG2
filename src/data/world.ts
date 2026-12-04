@@ -1,4 +1,4 @@
-import type { RankId, Rarity } from '../game/types';
+import type { ChestTier, RankId, Rarity } from '../game/types';
 
 export type BgId = 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower' | 'mine' | 'f4' | 'f7' | 'f13' | 'summit';
 
@@ -84,10 +84,12 @@ export const GACHA = {
 };
 
 // ── Treasure chests ─────────────────────────────────────────
-export const CHESTS: Record<'bronze' | 'silver' | 'gold', { gold: [number, number]; items: number; weights: [Rarity, number][]; guarantee?: Rarity[] }> = {
+export const CHESTS: Record<ChestTier, { gold: [number, number]; items: number; weights: [Rarity, number][]; guarantee?: Rarity[] }> = {
   bronze: { gold: [150, 450], items: 1, weights: [['common', 50], ['uncommon', 35], ['rare', 13], ['epic', 2]] },
   silver: { gold: [500, 1300], items: 2, weights: [['uncommon', 40], ['rare', 40], ['epic', 17], ['legendary', 3]] },
   gold: { gold: [1500, 3250], items: 2, weights: [['rare', 45], ['epic', 40], ['legendary', 13], ['mythic', 2]], guarantee: ['epic', 'legendary', 'mythic'] },
+  // gem shop only: 3 items, Mythic+ guaranteed, a chance at the ascended grades
+  gem: { gold: [4000, 8000], items: 3, weights: [['legendary', 45], ['mythic', 35], ['s', 14], ['ss', 5], ['sss', 1]], guarantee: ['mythic', 's', 'ss', 'sss'] },
 };
 
 // ── Floor-7 slot machine ────────────────────────────────────

@@ -1,11 +1,12 @@
 import { getItem, ITEMS, itemValue, RARITY_INFO } from '../data/items';
 import { CHESTS } from '../data/world';
-import type { Ctx } from './core';
-import { addItem, clampVitals, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
+import type { Ctx, GrantCache } from './core';
+import { addItem, clampVitals, grantCache, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
 import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
-import type { AccessoryKind, ArmorMaterial, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
+import { hatchGemEgg, petLabel } from './pets';
+import type { AccessoryKind, ArmorMaterial, ChestTier, EquipPosition, GameState, InventoryEntry, ItemDef, PetEntry, Rarity, WeaponKind } from './types';
 import { RARITIES, TOP_RARITY } from './types';
 
 export const MAX_PLUS = 10;
@@ -151,19 +152,74 @@ export interface ChestResult {
   items: string[];
 }
 
-export function openChest(s: GameState, ctx: Ctx, tier: 'bronze' | 'silver' | 'gold'): ChestResult {
+/** Rolls one chest's contents and adds the items; the gold is returned unpaid (raw). */
+function rollChest(s: GameState, ctx: Ctx, tier: ChestTier, cache?: GrantCache) {
   const cfg = CHESTS[tier];
-  const gold = gainGold(s, randInt(ctx.rng, cfg.gold[0], cfg.gold[1]) * goldScale(s), true);
+  const rawGold = randInt(ctx.rng, cfg.gold[0], cfg.gold[1]) * goldScale(s);
   const items: string[] = [];
   for (let i = 0; i < cfg.items; i++) {
     let rarity = weighted(ctx.rng, cfg.weights);
     if (i === 0 && cfg.guarantee && !cfg.guarantee.includes(rarity)) rarity = cfg.guarantee[0];
     const it = rollItemOfRarity(ctx.rng, rarity, { gacha: true });
-    addItem(s, it.id, 1, ctx, false);
+    addItem(s, it.id, 1, ctx, false, cache);
     items.push(it.id);
   }
   s.stats.chestsOpened += 1;
-  return { gold, items };
+  return { rawGold, items };
+}
+
+export function openChest(s: GameState, ctx: Ctx, tier: ChestTier): ChestResult {
+  const r = rollChest(s, ctx, tier);
+  return { gold: gainGold(s, r.rawGold, true), items: r.items };
+}
+
+export interface BulkOpenResult {
+  itemId: string;
+  opened: number;
+  gold: number;
+  /** Item ids from chests, in order. */
+  items: string[];
+  /** Pets hatched from eggs. */
+  pets: PetEntry[];
+}
+
+/** Item ids that can be opened many at a time (chests, gem eggs). */
+export function isBulkOpenable(def: ItemDef) {
+  return def.use?.type === 'chest' || def.use?.type === 'petEgg';
+}
+
+/**
+ * Opens `count` chests / eggs of one stack at once (capped at the stack size).
+ * Items go in with one shared lookup cache, the gold is paid once, one toast.
+ */
+export function openMany(s: GameState, ctx: Ctx, uid: string, count: number): BulkOpenResult {
+  const idx = plain(s.inventory).findIndex((x) => x.uid === uid);
+  if (idx < 0) throw new GameError('아이템을 찾을 수 없습니다.');
+  const { itemId, qty } = plain(s.inventory)[idx];
+  const def = getItem(itemId);
+  const u = def.use;
+  if (!u || (u.type !== 'chest' && u.type !== 'petEgg')) throw new GameError('한 번에 열 수 없는 아이템입니다.');
+  const n = Math.max(1, Math.min(qty, Math.floor(count) || 1));
+  const cache = grantCache(s);
+  let raw = 0;
+  const items: string[] = [];
+  const pets: PetEntry[] = [];
+  for (let i = 0; i < n; i++) {
+    if (u.type === 'chest') {
+      const r = rollChest(s, ctx, u.tier, cache);
+      raw += r.rawGold;
+      items.push(...r.items);
+    } else pets.push(hatchGemEgg(s, ctx));
+  }
+  // removed after rolling: a chest can roll more of the same chest (they stack on this entry)
+  removeEntries(s, new Map([[uid, n]]));
+  const gold = raw ? gainGold(s, raw, true) : 0;
+  s.stats.itemsUsed += n;
+  const best = [...items.map((id) => getItem(id).rarity), ...pets.map((p) => p.rarity)].reduce<Rarity | null>((b, r) => (!b || RARITIES.indexOf(r) > RARITIES.indexOf(b) ? r : b), null);
+  const what = u.type === 'chest' ? `+${gold.toLocaleString()} G · 아이템 ${items.length}개` : `펫 ${pets.length}마리${n === 1 ? ` (${petLabel(pets[0])})` : ''}`;
+  toast(ctx, 'item', `${def.name}${n > 1 ? ' ×' + n : ''} 열기`, `${what}${best ? ` · 최고 ${RARITY_INFO[best].ko}` : ''}`);
+  sfx(ctx, best && RARITIES.indexOf(best) >= RARITIES.indexOf('legendary') ? 'gachaLegend' : 'chest');
+  return { itemId, opened: n, gold, items, pets };
 }
 
 export interface UseResult {
@@ -213,6 +269,12 @@ export function useItem(s: GameState, ctx: Ctx, uid: string): UseResult {
       const chest = openChest(s, ctx, u.tier);
       res = { kind: 'chest', text: `+${chest.gold} G`, chest };
       sfx(ctx, 'chest');
+      break;
+    }
+    case 'petEgg': {
+      const pet = hatchGemEgg(s, ctx);
+      res = { kind: 'pet', text: `${petLabel(pet)} 탄생!` };
+      sfx(ctx, 'gachaRare');
       break;
     }
     case 'realReward': {

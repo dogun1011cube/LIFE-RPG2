@@ -3460,3 +3460,53 @@ body.reduce-motion .autohunt-stage * {
 body.reduce-motion .attend-cell.next {
   animation: none;
 }
+
+/* ── gems ── */
+.gem-t {
+  color: #66d9ff;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gem-t.red-t {
+  color: var(--red, #ff6b6b);
+}
+.hud-pill.gem {
+  color: #66d9ff;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #1b6f8f;
+}
+.tab.gem-tab:not(.on) {
+  color: #66d9ff;
+}
+.gem-shop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gem-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 2px #1b6f8f;
+}
+.gem-rate .arrow {
+  color: var(--muted, #8d94c4);
+}
+.open-result .pet-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.open-result .pet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
