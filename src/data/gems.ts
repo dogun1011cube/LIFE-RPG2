@@ -1,7 +1,7 @@
 import type { ItemDef, Rarity, StatBlock } from '../game/types';
 
 /** Gold for one gem. Gems can only be bought with gold — never sold back. */
-export const GEM_RATE = 100_000;
+export const GEM_RATE = 6_000_000;
 
 /** Most gems one exchange can buy (keeps the number input sane). */
 export const GEM_EXCHANGE_MAX = 1_000_000;

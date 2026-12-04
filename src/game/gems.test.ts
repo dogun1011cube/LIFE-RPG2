@@ -53,13 +53,14 @@ const qtyOf = (s: GameState, id: string) => s.inventory.filter((e) => e.itemId =
 const entry = (s: GameState, uid: string) => s.inventory.find((e) => e.uid === uid) as InventoryEntry;
 
 describe('gems', () => {
-  it('100,000 gold buy one gem, one way', () => {
-    const s = game(250_000);
+  it('6,000,000 gold buy one gem, one way', () => {
+    expect(GEM_RATE).toBe(6_000_000);
+    const s = game(2.5 * GEM_RATE);
     expect(maxGemExchange(s)).toBe(2);
     const { s: s1, out } = run(s, (d, c) => exchangeGems(d, c, 2));
     expect(out).toBe(2);
     expect(s1.player.gems).toBe(2);
-    expect(s1.player.gold).toBe(250_000 - 2 * GEM_RATE);
+    expect(s1.player.gold).toBe(0.5 * GEM_RATE);
     expect(s1.stats.gemsBought).toBe(2);
     expect(() => run(s, (d, c) => exchangeGems(d, c, 3))).toThrow('골드가 부족');
     expect(() => run(s, (d, c) => exchangeGems(d, c, 0))).toThrow();
