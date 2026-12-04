@@ -90,6 +90,17 @@ export function iconPalette(tint: string): Record<string, string> {
     g: '#ffd43b',
     w: '#ffffff',
     s: '#ffd8a8',
+    // fixed colours (not tinted) — used by the GOD pet icon
+    r: '#ff4d6d',
+    o: '#ff922b',
+    y: '#fff3bf',
+    e: '#69db7c',
+    c: '#4dd8ff',
+    b: '#5c7cfa',
+    v: '#b197fc',
+    p: '#f783ac',
+    h: '#5f3dc4',
+    n: '#c5f6fa',
   };
 }
 

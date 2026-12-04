@@ -843,6 +843,26 @@ export const ICONS: Record<string, string[]> = {
     '...kmmmmkkk.',
     '....kkkk..kk',
   ],
+  // GOD: halo + crown, odd eyes (angel blue / devil red), golden hair, angel wings
+  // on the left, devil wings on the right, and a rainbow gem on the chest. 16×16.
+  pet_god: [
+    'w..............h',
+    'nw..gggggggg..hv',
+    'nnwg..gwwg..ghvh',
+    '.nnwkgcggcgk.vh.',
+    'w.nwkllssllkhv.h',
+    'nw..klcssrlk..hv',
+    'nnwwklssssllkvhh',
+    '.nnwwkkmmkkhvvh.',
+    '...nwkmpcmkhv...',
+    'wnnwkmmoemmkhvvh',
+    '.nnwkmlmmlmkhvh.',
+    '..n.kmmmmmmk.h..',
+    '...kmmmmmmmmk...',
+    '..kmlmmmmmmlmk..',
+    '..kdmmdmmdmmdk..',
+    '...kkkkkkkkkk...',
+  ],
   helmet: [
     '............',
     '...kkkkkk...',

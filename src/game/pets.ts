@@ -1,6 +1,6 @@
 import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
-import { CHAR_GACHA, ELEMENTAL_PETS, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
 import { CHARACTERS, getCharacter } from '../data/characters';
@@ -14,8 +14,9 @@ import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, P
 // and the two new summon banners (pets, characters).
 // ─────────────────────────────────────────────────────────────
 
+/** "신화 Undine" — the GOD is just "GOD" (its grade and name are the same word). */
 export function petLabel(p: Pick<PetEntry, 'kind' | 'rarity'>) {
-  return `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
+  return PETS[p.kind].god ? PETS[p.kind].name : `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
 }
 
 export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity, awaken = 0): PetEntry {
@@ -285,6 +286,51 @@ export function fusePets(s: GameState, ctx: Ctx, result: PetKind): PetEntry {
   s.stats.petMerges += 1;
   toast(ctx, 'item', 'SECRET FUSION!!', `${PETS[result].name} 강림! (${f.needs.map((k) => PETS[k].name).join(' + ')})`);
   sfx(ctx, 'gachaLegend');
+  return pet;
+}
+
+// ── Divine fusion (신의 융합 → GOD) ─────────────────────────
+/**
+ * The 6 Universal Secret pets the divine fusion would use (3 Angels + 3 Devils),
+ * or null if any are missing. Per kind the most-awakened one goes first (the
+ * GOD inherits the highest level), the rest are the least-awakened ones.
+ */
+export function godFusionMaterials(s: GameState): PetEntry[] | null {
+  const mats = petMaterials(s);
+  const out: PetEntry[] = [];
+  for (const [kind, n] of GOD_FUSION.needs) {
+    const list = mats.filter((p) => p.kind === kind && p.rarity === GOD_FUSION.from);
+    if (list.length < n) return null;
+    const best = list.reduce((a, b) => (awakenLevel(b) > awakenLevel(a) ? b : a));
+    const rest = list.filter((p) => p !== best).sort((a, b) => awakenLevel(a) - awakenLevel(b));
+    out.push(best, ...rest.slice(0, n - 1));
+  }
+  return out;
+}
+
+/** How many of each divine-fusion material the player has right now (not deployed / locked). */
+export function godFusionCounts(s: GameState): Record<string, number> {
+  const mats = petMaterials(s);
+  const out: Record<string, number> = {};
+  for (const [kind] of GOD_FUSION.needs) out[kind] = mats.filter((p) => p.kind === kind && p.rarity === GOD_FUSION.from).length;
+  return out;
+}
+
+/** 3 Universal Secret Angels + 3 Universal Secret Devils → GOD (GOD grade). Returns the new GOD. */
+export function fuseGod(s: GameState, ctx: Ctx): PetEntry {
+  const mats = godFusionMaterials(s);
+  if (!mats) {
+    const need = GOD_FUSION.needs.map(([k, n]) => `${PETS[k].name} ${n}마리`).join(' + ');
+    throw new GameError(`${PET_RARITY_INFO[GOD_FUSION.from].ko} ${need}가 필요해요. (출전·잠금 중인 펫 제외)`);
+  }
+  const ids = new Set(mats.map((p) => p.uid));
+  const awaken = Math.max(0, ...mats.map(awakenLevel));
+  s.pets = s.pets.filter((p) => !ids.has(p.uid));
+  const pet = addPet(s, ctx, GOD_FUSION.result, GOD_FUSION.rarity, awaken);
+  s.stats.petMerges += 1;
+  s.stats.godFusions = (s.stats.godFusions || 0) + 1;
+  toast(ctx, 'item', '✦ GOD DESCENDS ✦', `창세의 신 GOD 강림!! (유니버셜 시크릿 천사 ×3 + 악마 ×3)`);
+  sfx(ctx, 'godDescend');
   return pet;
 }
 

@@ -3,6 +3,7 @@ import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
 import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
 import type { GameState, LifetimeStats, Settings } from './types';
+import { TOP_RARITY } from './types';
 import { unlockStage } from './progression';
 
 export const SAVE_VERSION = 3;
@@ -31,6 +32,7 @@ export function defaultStats(): LifetimeStats {
     autoGachaRuns: 0,
     mineRuns: 0,
     petMerges: 0,
+    godFusions: 0,
     gemsBought: 0,
     gemsSpent: 0,
     runeMerges: 0,
@@ -154,6 +156,9 @@ export function normalizeState(raw: unknown): GameState {
   if (s.player.activePet && !s.pets.some((p) => p.uid === s.player.activePet)) s.player.activePet = null;
   // awakening levels: old saves had `awakened: true` (= level 1)
   for (const p of s.pets) {
+    // the GOD grade belongs to the GOD pet only (and the GOD pet is always GOD grade)
+    if (p.kind === 'god') p.rarity = 'god';
+    else if (p.rarity === 'god') p.rarity = TOP_RARITY;
     const lv = awakenLevel(p);
     delete p.awakened;
     if (lv > 0) p.awaken = lv;

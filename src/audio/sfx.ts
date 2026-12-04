@@ -211,6 +211,18 @@ export function playSfx(name: SfxName) {
       tone(N(48), 0.9, { vol: 0.12, delay: 0.5, type: 'triangle' });
       noise(0.6, { vol: 0.1, freq: 7000, type: 'highpass', delay: 0.45 });
       break;
+    case 'godDescend': {
+      // GOD: low rumble → rising sweep → bright fanfare → sustained "choir" chord + sparkles
+      noise(1.4, { vol: 0.22, freq: 160, type: 'lowpass' });
+      tone(N(-12), 1.3, { vol: 0.14, slide: N(24), type: 'sawtooth', attack: 0.4 });
+      arp([N(12), N(16), N(19), N(24), N(28), N(31), N(36), N(40), N(43), N(48)], 0.055, { vol: 0.16 });
+      const fan = [N(24), N(28), N(31), N(36)];
+      fan.forEach((f, i) => tone(f, 1.6, { vol: 0.09, type: 'triangle', delay: 0.62 + i * 0.02, attack: 0.08 }));
+      [N(19), N(24), N(28)].forEach((f) => tone(f, 1.9, { vol: 0.07, type: 'sine', delay: 0.7, attack: 0.3 }));
+      for (let i = 0; i < 6; i++) tone(N(48 + (i % 3) * 4), 0.12, { vol: 0.08, type: 'triangle', delay: 0.9 + i * 0.11 });
+      noise(1.0, { vol: 0.1, freq: 8000, type: 'highpass', delay: 0.6 });
+      break;
+    }
     case 'door':
       noise(0.4, { vol: 0.25, freq: 300, type: 'lowpass' });
       tone(N(-12), 0.3, { vol: 0.15, type: 'triangle' });

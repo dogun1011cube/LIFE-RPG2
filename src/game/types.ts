@@ -281,6 +281,8 @@ export interface LifetimeStats {
   autoGachaRuns: number;
   mineRuns: number;
   petMerges: number;
+  /** Divine fusions (GOD pets made). */
+  godFusions: number;
   /** Gems bought with gold / spent in the gem shop. */
   gemsBought: number;
   gemsSpent: number;
@@ -430,4 +432,4 @@ export type SfxName =
   | 'levelUp' | 'rankUp' | 'item' | 'coin' | 'study' | 'quest'
   | 'gachaCharge' | 'gachaReveal' | 'gachaRare' | 'gachaLegend'
   | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest'
-  | 'skill' | 'ultimate' | 'explode' | 'zap';
+  | 'skill' | 'ultimate' | 'explode' | 'zap' | 'godDescend';
