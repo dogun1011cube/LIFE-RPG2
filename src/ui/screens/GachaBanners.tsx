@@ -297,10 +297,11 @@ export function PetBanner() {
           </div>
           <div className="sep" />
           <div className="tiny muted">
-            · 여섯 정령이 같은 확률로 나와요. 신화·시크릿 등급은 소환으로는 나오지 않고 <b>합성</b>으로만 만들 수 있어요.
+            · 여섯 정령이 같은 확률로 나와요. 신화 이상 등급은 소환으로는 나오지 않고 <b>합성</b>으로만 만들 수 있어요.
             <br />· {PET_GACHA.pity}회 동안 영웅 이상이 안 나오면 다음 소환은 영웅 확정. 10회 소환은 희귀 이상 1마리 확정.
-            <br />· 같은 정령·같은 등급 3마리 → 한 등급 위 (펫 화면에서 합성).
+            <br />· 같은 정령·같은 등급 3마리 → 한 등급 위 (펫 화면에서 합성). 정령은 신화 → <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span>까지.
             <br />· 신화 <b>물+바람+빛</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>천사 (SECRET)</span>, 신화 <b>불+어둠+파괴</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>악마 (SECRET)</span>
+            <br />· 천사·악마 3마리 → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>
           </div>
         </div>
       </Win>

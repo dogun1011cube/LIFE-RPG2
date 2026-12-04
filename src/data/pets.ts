@@ -1,31 +1,46 @@
 import type { AtkType } from './characters';
 import type { Rarity, StatBlock } from '../game/types';
+import { RARITIES, TOP_RARITY } from '../game/types';
+import { RARITY_INFO } from './items';
 
 // ─────────────────────────────────────────────────────────────
 // PETS — six elemental spirits + two Secret-grade fusions.
-//   • 3 pets of the same spirit and grade → 1 of the next grade (up to Mythic)
+//   • 3 pets of the same spirit and grade → 1 of the next grade (up to Ultra S)
 //   • Mythic Undine + Bell + Licht        → Angel   (Secret)
 //   • Mythic Salamander + Yami + Zagred   → Devil   (Secret)
+//   • 3 Angels / 3 Devils of a grade      → next grade (up to Universal Secret)
 // One pet joins the adventure at a time: it gives a passive stat bonus and
 // acts every battle turn. Effects scale with the grade (PET_GRADE_MULT).
 // ─────────────────────────────────────────────────────────────
 
 export type PetKind = 'undine' | 'salamander' | 'bell' | 'yami' | 'licht' | 'zagred' | 'angel' | 'devil';
-export type PetRarity = Rarity | 'secret';
-export const PET_RARITIES: PetRarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'secret'];
+/** Pets share the item grades (Secret and above are mostly for Angel / Devil). */
+export type PetRarity = Rarity;
+export const PET_RARITIES: PetRarity[] = RARITIES;
 
-export const PET_RARITY_INFO: Record<PetRarity, { ko: string; en: string; color: string }> = {
-  common: { ko: '일반', en: 'COMMON', color: '#c3c8d4' },
-  uncommon: { ko: '고급', en: 'UNCOMMON', color: '#51cf66' },
-  rare: { ko: '희귀', en: 'RARE', color: '#4dabf7' },
-  epic: { ko: '영웅', en: 'EPIC', color: '#b57bff' },
-  legendary: { ko: '전설', en: 'LEGENDARY', color: '#ffc531' },
-  mythic: { ko: '신화', en: 'MYTHIC', color: '#ff4d6d' },
-  secret: { ko: '시크릿', en: 'SECRET', color: '#f8f0ff' },
-};
+export const PET_RARITY_INFO: Record<PetRarity, { ko: string; en: string; short: string; color: string }> = RARITY_INFO;
 
 /** Effect multiplier per grade. */
-export const PET_GRADE_MULT: Record<PetRarity, number> = { common: 1, uncommon: 1.5, rare: 2.2, epic: 3.2, legendary: 4.6, mythic: 6.5, secret: 10 };
+export const PET_GRADE_MULT: Record<PetRarity, number> = {
+  common: 1,
+  uncommon: 1.5,
+  rare: 2.2,
+  epic: 3.2,
+  legendary: 4.6,
+  mythic: 6.5,
+  s: 7.2,
+  ss: 7.9,
+  sss: 8.6,
+  ultra: 9.3,
+  secret: 10,
+  supersecret: 14,
+  universal: 20,
+};
+
+/** Highest grade an elemental spirit can be merged to (Secret+ belongs to Angel / Devil). */
+export const ELEMENTAL_MAX_RARITY: PetRarity = 'ultra';
+/** Angel / Devil are born Secret and merge up to Universal Secret. */
+export const SECRET_PET_MIN_RARITY: PetRarity = 'secret';
 
 /** What the pet does on each battle turn (values at common grade; × grade multiplier). */
 export interface PetAction {
@@ -171,7 +186,15 @@ export function petAction(kind: PetKind, rarity: PetRarity): PetAction {
   };
 }
 
-export function nextPetRarity(r: PetRarity): PetRarity | null {
-  if (r === 'mythic' || r === 'secret') return null;
-  return PET_RARITIES[PET_RARITIES.indexOf(r) + 1];
+/**
+ * Grade a trio of this pet merges into, or null at the cap:
+ *   spirits: … → Mythic → S → SS → SSS → Ultra S (cap)
+ *   Angel / Devil: Secret → Super Secret → Universal Secret (cap)
+ */
+export function nextPetRarity(r: PetRarity, kind?: PetKind): PetRarity | null {
+  const i = PET_RARITIES.indexOf(r);
+  const secretKind = kind ? !!PETS[kind].secret : i >= PET_RARITIES.indexOf(SECRET_PET_MIN_RARITY);
+  const cap = secretKind ? TOP_RARITY : ELEMENTAL_MAX_RARITY;
+  if (i < 0 || i >= PET_RARITIES.indexOf(cap)) return null;
+  return PET_RARITIES[i + 1];
 }

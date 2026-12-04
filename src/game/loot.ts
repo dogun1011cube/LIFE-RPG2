@@ -7,7 +7,7 @@ import { pick, weighted } from './rng';
 /** Rarity weights for monster drops depending on monster level. */
 export function dropRarityWeights(level: number, boost = 0): [Rarity, number][] {
   const l = level + boost;
-  const w: Record<Rarity, number> = {
+  const w: Partial<Record<Rarity, number>> = {
     common: Math.max(5, 60 - l * 1.1),
     uncommon: 30,
     rare: 6 + l * 0.4,
@@ -15,7 +15,7 @@ export function dropRarityWeights(level: number, boost = 0): [Rarity, number][] 
     legendary: Math.min(12, Math.max(0, (l - 48) * 0.07)),
     mythic: Math.min(2, Math.max(0, (l - 90) * 0.01)),
   };
-  return RARITIES.map((r) => [r, w[r]] as [Rarity, number]).filter(([, v]) => v > 0);
+  return RARITIES.map((r) => [r, w[r] ?? 0] as [Rarity, number]).filter(([, v]) => v > 0);
 }
 
 export function lootPool(rarity: Rarity, opts: { gacha?: boolean; maxLevel?: number } = {}): ItemDef[] {

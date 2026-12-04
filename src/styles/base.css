@@ -46,6 +46,13 @@
   --r-epic: #b57bff;
   --r-legendary: #ffc531;
   --r-mythic: #ff4d6d;
+  --r-s: #ff922b;
+  --r-ss: #f783ac;
+  --r-sss: #3bc9db;
+  --r-ultra: #a9e34b;
+  --r-secret: #f8f0ff;
+  --r-supersecret: #e599f7;
+  --r-universal: #fff3bf;
   --notch: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 2px 4px, 2px 2px, 4px 2px);
   --font: 'Galmuri11', 'Galmuri9', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace;
   color-scheme: dark;

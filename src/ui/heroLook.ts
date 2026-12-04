@@ -2,6 +2,7 @@ import { getCharacter } from '../data/characters';
 import { getItem, RARITY_INFO } from '../data/items';
 import type { HeroSpriteId } from '../render/sprites';
 import type { GameState } from '../game/types';
+import { isMythicPlus } from '../game/types';
 import { shade } from '../render/draw';
 
 /** Sprite palette of the hero, derived from equipped gear & cosmetics. */
@@ -37,6 +38,7 @@ export function heroPalette(s: GameState): Record<string, string> {
   if (weapon) {
     pal.m = weapon.rarity === 'common' ? weapon.tint || '#dee2e6' : RARITY_INFO[weapon.rarity].color;
     if (weapon.rarity === 'mythic') pal.m = '#ff4d6d';
+    else if (isMythicPlus(weapon.rarity)) pal.m = weapon.tint || RARITY_INFO[weapon.rarity].color;
   }
   const helmet = eq('helmet');
   if (helmet) pal.h = helmet.tint || RARITY_INFO[helmet.rarity].color;

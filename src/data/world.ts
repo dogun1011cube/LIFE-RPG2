@@ -43,6 +43,8 @@ export const GACHA = {
     ['epic', 7.5],
     ['legendary', 2.2],
     ['mythic', 0.3],
+    ['s', 0.05],
+    ['ss', 0.01],
   ] as [Rarity, number][],
 };
 

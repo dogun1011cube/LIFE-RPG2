@@ -27,7 +27,7 @@ export const ARMOR_MATERIALS: Record<ArmorMaterial, ArmorMaterialDef> = {
 };
 export const ARMOR_MATERIAL_ORDER: ArmorMaterial[] = ['cloth', 'leather', 'mail', 'plate'];
 
-const DEFAULT_ICON: Record<ArmorSlot, Record<ArmorMaterial, IconId>> = {
+export const DEFAULT_ICON: Record<ArmorSlot, Record<ArmorMaterial, IconId>> = {
   helmet: { cloth: 'hood', leather: 'helmet', mail: 'helmet', plate: 'helmet' },
   armor: { cloth: 'robe', leather: 'vest', mail: 'armor', plate: 'plate' },
   gloves: { cloth: 'gloves', leather: 'gloves', mail: 'gloves', plate: 'gauntlet' },

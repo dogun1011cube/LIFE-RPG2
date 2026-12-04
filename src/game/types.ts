@@ -5,8 +5,32 @@ import type { PetKind, PetRarity } from '../data/pets';
 // LIFE RPG — core type definitions
 // ─────────────────────────────────────────────────────────────
 
-export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
-export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+/**
+ * Item / pet grades, low → high. Above Mythic: S, SS, SSS, Ultra S, Secret,
+ * Super Secret and Universal Secret (only through synthesis, plus a tiny chance
+ * of S / SS in the equipment summon).
+ */
+export type Rarity =
+  | 'common'
+  | 'uncommon'
+  | 'rare'
+  | 'epic'
+  | 'legendary'
+  | 'mythic'
+  | 's'
+  | 'ss'
+  | 'sss'
+  | 'ultra'
+  | 'secret'
+  | 'supersecret'
+  | 'universal';
+export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal'];
+/** Grades above Mythic. */
+export const ASCENDED_RARITIES: Rarity[] = ['s', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal'];
+export const TOP_RARITY: Rarity = 'universal';
+export const rarityRank = (r: Rarity) => RARITIES.indexOf(r);
+/** True for Mythic and every grade above it. */
+export const isMythicPlus = (r: Rarity) => RARITIES.indexOf(r) >= RARITIES.indexOf('mythic');
 
 export type StatKey = 'str' | 'int' | 'dex' | 'luk';
 export const STAT_KEYS: StatKey[] = ['str', 'int', 'dex', 'luk'];
