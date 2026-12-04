@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { BattleSetup } from '../game/battle';
 import type { DaySummary } from '../game/types';
 
@@ -16,7 +16,7 @@ export interface ConfirmReq {
 export interface UIState {
   screen: Screen;
   battle: BattleSetup | null;
-  dayFlow: null | 'summary' | 'sleeping' | 'morning';
+  dayFlow: null | 'summary' | 'morning';
   morning: DaySummary | null;
   confirm: ConfirmReq | null;
   towerFocus: number | null;
@@ -76,4 +76,34 @@ export function confirmDialog(opts: Omit<ConfirmReq, 'resolve'>): Promise<boolea
       },
     });
   });
+}
+
+/**
+ * Letter hotkey that also works while a Korean IME is active (matches the
+ * physical key, e.g. 'KeyG', so ㅎ still counts as G). Ignored while typing,
+ * while a confirm / day-flow overlay is open, and on auto-repeat.
+ */
+export function isHotkey(e: KeyboardEvent, letter: string) {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const L = letter.toUpperCase();
+  if (e.code !== 'Key' + L && e.key.toUpperCase() !== L) return false;
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  if (ui.confirm || ui.dayFlow) return false;
+  return true;
+}
+
+export function useHotkey(letter: string, fn: () => void, enabled = true) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isHotkey(e, letter)) return;
+      e.preventDefault();
+      ref.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [letter, enabled]);
 }

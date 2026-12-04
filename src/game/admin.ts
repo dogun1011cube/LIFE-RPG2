@@ -3,7 +3,7 @@ import { ITEMS } from '../data/items';
 import { FLOOR_BOSSES, MONSTERS } from '../data/monsters';
 import { ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { fullHeal, staminaMax, toast } from './core';
+import { fullHeal, toast } from './core';
 import { addPet } from './pets';
 import { expForLevel } from './progression';
 import { uid as makeUid } from './rng';
@@ -62,9 +62,8 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
   for (const k of ELEMENTAL_PETS) addPet(s, ctx, k, ELEMENTAL_MAX_RARITY);
   s.player.activePet = angel.uid;
   angel.locked = true;
-  // full vitals & stamina, everything announced already
+  // full vitals, everything announced already
   fullHeal(s);
-  s.player.stamina = Math.max(s.player.stamina, staminaMax(s));
   s.rankSeen = 'SSS';
   s.stageSeen = 'SSS';
   toast(ctx, 'rank', 'ADMIN', '모든 것이 최대치가 되었습니다!');

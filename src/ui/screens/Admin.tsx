@@ -67,7 +67,6 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
         <span>DEF {d.def}</span>
         <span>CRIT {d.crit}%</span>
         <span>골드 {st.player.gold.toLocaleString()} G</span>
-        <span>기력 {st.player.stamina}</span>
         <span>DAY {st.day.number}</span>
         <span>
           연속 {st.streak.current}일 (최고 {st.streak.longest})

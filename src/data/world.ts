@@ -1,29 +1,62 @@
 import type { RankId, Rarity } from '../game/types';
 
-export type BgId = 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower' | 'f4' | 'f7' | 'f13' | 'summit';
+export type BgId = 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower' | 'mine' | 'f4' | 'f7' | 'f13' | 'summit';
 
 export interface LocationDef {
-  id: 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower';
+  id: 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'mine' | 'tower';
   name: string;
   nameEn: string;
   desc: string;
-  kind: 'town' | 'training' | 'field' | 'arena' | 'tower';
+  kind: 'town' | 'training' | 'field' | 'arena' | 'mine' | 'tower';
   unlock?: { rank?: RankId; floor?: number; text: string };
   pool?: string[];
   levelRange?: [number, number];
-  stamina: number;
   bg: BgId;
   map: { x: number; y: number }; // % position on the world map
 }
 
 export const LOCATIONS: LocationDef[] = [
-  { id: 'town', name: '시작의 마을', nameEn: 'TOWN', desc: '모험가들이 쉬어 가는 마을. 여관에서 쉬고, 상점과 소환의 제단을 이용할 수 있다.', kind: 'town', stamina: 0, bg: 'town', map: { x: 22, y: 70 } },
-  { id: 'training', name: '훈련장', nameEn: 'TRAINING GROUND', desc: '허수아비를 상대로 스킬을 연습한다. 기력이 들지 않는다. 자동사냥을 켜 두면 게임을 꺼도 골드·EXP·아이템이 쌓인다.', kind: 'training', stamina: 0, bg: 'training', map: { x: 10, y: 45 } },
-  { id: 'forest', name: '속삭이는 숲', nameEn: 'WHISPERING FOREST', desc: '슬라임과 고블린, 도깨비불이 사는 숲. 몬스터 레벨이 나보다 조금 낮게 맞춰진다. (Lv 1~20)', kind: 'field', pool: ['slime_green', 'slime_blue', 'goblin', 'goblin_archer', 'wisp', 'slime_red'], levelRange: [1, 20], stamina: 1, bg: 'forest', map: { x: 40, y: 50 } },
-  { id: 'dungeon', name: '잊혀진 지하묘지', nameEn: 'FORGOTTEN CATACOMBS', desc: '해골과 암흑기사가 잠든 지하묘지. 좋은 장비를 떨어뜨린다. (Lv 10 이상, 상한 없음)', kind: 'field', pool: ['skeleton', 'skeleton_warrior', 'skeleton_mage', 'imp', 'dark_knight', 'gargoyle', 'wraith', 'black_paladin', 'golem'], levelRange: [10, 1000000], stamina: 1, bg: 'dungeon', unlock: { rank: 'D', text: 'Lv 10 · 탑 10층 · 보스 1종 달성 시 해금' }, map: { x: 62, y: 76 } },
-  { id: 'arena', name: '투기장', nameEn: 'ARENA', desc: '강화된 엘리트 몬스터와 싸운다. 기력 2, 보상 2배, 영웅 장비 확률 상승.', kind: 'arena', stamina: 2, bg: 'arena', unlock: { rank: 'C', floor: 13, text: 'Lv 15 · 탑 15층 · 보스 3종 달성 시 해금' }, map: { x: 80, y: 52 } },
-  { id: 'tower', name: '시련의 탑', nameEn: 'TOWER OF TRIALS', desc: '구름 너머로 끝없이 솟은 탑. 100층 정상에 무엇이 있는지 아무도 모른다.', kind: 'tower', stamina: 2, bg: 'tower', map: { x: 58, y: 22 } },
+  { id: 'town', name: '시작의 마을', nameEn: 'TOWN', desc: '모험가들이 쉬어 가는 마을. 여관에서 쉬고, 상점과 소환의 제단을 이용할 수 있다.', kind: 'town', bg: 'town', map: { x: 22, y: 70 } },
+  { id: 'training', name: '훈련장', nameEn: 'TRAINING GROUND', desc: '허수아비를 상대로 스킬을 연습한다. 자동사냥을 켜 두면 게임을 꺼도 골드·EXP·아이템이 쌓인다.', kind: 'training', bg: 'training', map: { x: 10, y: 45 } },
+  { id: 'forest', name: '속삭이는 숲', nameEn: 'WHISPERING FOREST', desc: '슬라임과 고블린, 도깨비불이 사는 숲. 몬스터 레벨이 나보다 조금 낮게 맞춰진다. (Lv 1~20)', kind: 'field', pool: ['slime_green', 'slime_blue', 'goblin', 'goblin_archer', 'wisp', 'slime_red'], levelRange: [1, 20], bg: 'forest', map: { x: 40, y: 50 } },
+  { id: 'dungeon', name: '잊혀진 지하묘지', nameEn: 'FORGOTTEN CATACOMBS', desc: '해골과 암흑기사가 잠든 지하묘지. 좋은 장비를 떨어뜨린다. (Lv 10 이상, 상한 없음)', kind: 'field', pool: ['skeleton', 'skeleton_warrior', 'skeleton_mage', 'imp', 'dark_knight', 'gargoyle', 'wraith', 'black_paladin', 'golem'], levelRange: [10, 1000000], bg: 'dungeon', unlock: { rank: 'D', text: 'Lv 10 · 탑 10층 · 보스 1종 달성 시 해금' }, map: { x: 62, y: 76 } },
+  { id: 'arena', name: '투기장', nameEn: 'ARENA', desc: '강화된 엘리트 몬스터와 싸운다. 보상 2배, 영웅 장비 확률 상승.', kind: 'arena', bg: 'arena', unlock: { rank: 'C', floor: 13, text: 'Lv 15 · 탑 15층 · 보스 3종 달성 시 해금' }, map: { x: 80, y: 52 } },
+  { id: 'mine', name: '황금 광산', nameEn: 'GOLDEN MINE', desc: '금맥을 지키는 황금 몬스터들이 우글거리는 광산. 몬스터를 연달아 쓰러뜨리면 골드가 쏟아진다. 깊이 내려갈수록 강하지만 골드 배율이 커진다. (EXP는 적게 줌)', kind: 'mine', bg: 'mine', map: { x: 27, y: 24 } },
+  { id: 'tower', name: '시련의 탑', nameEn: 'TOWER OF TRIALS', desc: '구름 너머로 끝없이 솟은 탑. 100층 정상에 무엇이 있는지 아무도 모른다.', kind: 'tower', bg: 'tower', map: { x: 58, y: 22 } },
 ];
+
+// ── Golden Mine (황금 광산) ─────────────────────────────────
+export interface MineDepth {
+  depth: number;
+  name: string;
+  desc: string;
+  /** Monster level = player level + this. */
+  levelOffset: number;
+  waves: number;
+  /** Gold multiplier on everything the run drops. */
+  goldMult: number;
+  minLevel: number;
+  /** The last wave is this monster (elite). */
+  finale?: string;
+}
+
+export const MINE = {
+  pool: ['slime_gold', 'goblin_miner', 'gem_imp', 'golem_gold'],
+  /** Chance per wave that a Treasure Goblin shows up instead. */
+  goblinChance: 0.1,
+  /** Mine runs are about gold: EXP is cut. */
+  expMult: 0.5,
+  depths: [
+    { depth: 1, name: '얕은 갱도', desc: '입구 근처의 갱도. 몬스터가 나보다 조금 약하다.', levelOffset: -2, waves: 3, goldMult: 1, minLevel: 1 },
+    { depth: 2, name: '깊은 갱도', desc: '어둠 속에서 금빛이 번쩍인다. 나와 같은 레벨의 몬스터.', levelOffset: 0, waves: 3, goldMult: 2.5, minLevel: 10 },
+    { depth: 3, name: '황금 광맥', desc: '벽 전체가 금으로 된 광맥. 몬스터가 더 강하고 4연전.', levelOffset: 2, waves: 4, goldMult: 4.5, minLevel: 25 },
+    { depth: 4, name: '용의 금고', desc: '광산 최심부. 마지막에 금화 더미 위에 잠든 황금 용이 깨어난다.', levelOffset: 3, waves: 4, goldMult: 7.5, minLevel: 40, finale: 'gold_dragon' },
+  ] as MineDepth[],
+};
+
+export function getMineDepth(depth: number): MineDepth {
+  return MINE.depths.find((d) => d.depth === depth) ?? MINE.depths[0];
+}
 
 export function getLocation(id: string) {
   return LOCATIONS.find((l) => l.id === id)!;
@@ -34,7 +67,9 @@ export const GACHA = {
   single: 150,
   multi: 1350,
   auto: 250, // per pull — auto summon is a premium convenience (single 150, 10-pull 135)
-  autoMaxPulls: [10, 30, 50, 100] as const,
+  autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000] as const,
+  /** Hard cap for one auto-summon run. */
+  autoMaxCap: 1000,
   pity: 60, // guaranteed Legendary+ after this many pulls without one
   rates: [
     ['common', 45],
@@ -50,9 +85,9 @@ export const GACHA = {
 
 // ── Treasure chests ─────────────────────────────────────────
 export const CHESTS: Record<'bronze' | 'silver' | 'gold', { gold: [number, number]; items: number; weights: [Rarity, number][]; guarantee?: Rarity[] }> = {
-  bronze: { gold: [30, 90], items: 1, weights: [['common', 50], ['uncommon', 35], ['rare', 13], ['epic', 2]] },
-  silver: { gold: [100, 260], items: 2, weights: [['uncommon', 40], ['rare', 40], ['epic', 17], ['legendary', 3]] },
-  gold: { gold: [300, 650], items: 2, weights: [['rare', 45], ['epic', 40], ['legendary', 13], ['mythic', 2]], guarantee: ['epic', 'legendary', 'mythic'] },
+  bronze: { gold: [150, 450], items: 1, weights: [['common', 50], ['uncommon', 35], ['rare', 13], ['epic', 2]] },
+  silver: { gold: [500, 1300], items: 2, weights: [['uncommon', 40], ['rare', 40], ['epic', 17], ['legendary', 3]] },
+  gold: { gold: [1500, 3250], items: 2, weights: [['rare', 45], ['epic', 40], ['legendary', 13], ['mythic', 2]], guarantee: ['epic', 'legendary', 'mythic'] },
 };
 
 // ── Floor-7 slot machine ────────────────────────────────────

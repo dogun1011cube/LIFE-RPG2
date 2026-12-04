@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { getMonster, MONSTERS } from '../../data/monsters';
 import { RARITY_INFO } from '../../data/items';
-import { LOCATIONS } from '../../data/world';
+import { LOCATIONS, MINE } from '../../data/world';
 import type { LocationDef } from '../../data/world';
-import { locationUnlocked, startFieldBattle } from '../../game/encounters';
+import { locationUnlocked, mineDepthStatus, mineGoldEstimate, startFieldBattle, startMineBattle } from '../../game/encounters';
 import { deriveStats } from '../../game/progression';
 import { seeded } from '../../game/rng';
 import { act, useGame } from '../../store/store';
@@ -18,6 +18,7 @@ const NODE_ICON: Record<string, [string, string]> = {
   forest: ['star', '#69db7c'],
   dungeon: ['skull', '#e9ecef'],
   arena: ['crown', '#ff8787'],
+  mine: ['coin', '#ffd43b'],
   tower: ['tower', '#b197fc'],
 };
 
@@ -65,6 +66,28 @@ function drawMap(c: HTMLCanvasElement) {
     ctx.fillStyle = '#2b8a3e';
     ctx.fillRect(tx - 1, ty - 4, 3, 2);
   }
+  // golden mine (mountains with gold veins + a mine entrance)
+  {
+    const [gx, gy] = [Math.round(0.27 * W), Math.round(0.24 * H) + 6];
+    for (let i = 0; i < 5; i++) {
+      const mx = gx - 22 + i * 11;
+      const my = gy + (i % 2) * 3;
+      for (let r = 0; r < 13; r++) {
+        ctx.fillStyle = r < 3 ? '#ffe066' : r % 4 === 1 ? '#f08c00' : '#8d6e63';
+        ctx.fillRect(mx - r, my - 13 + r, r * 2 + 1, 1);
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = rng() < 0.5 ? '#ffd43b' : '#fff3bf';
+      ctx.fillRect(gx - 26 + Math.floor(rng() * 50), gy - 10 + Math.floor(rng() * 12), 1, 1);
+    }
+    ctx.fillStyle = '#1a1208';
+    ctx.fillRect(gx - 3, gy - 5, 7, 6);
+    ctx.fillStyle = '#c46b00';
+    ctx.fillRect(gx - 4, gy - 6, 9, 1);
+    ctx.fillRect(gx - 4, gy - 6, 1, 7);
+    ctx.fillRect(gx + 4, gy - 6, 1, 7);
+  }
   // tower
   ctx.fillStyle = '#2a2250';
   ctx.fillRect(180, 8, 12, 40);
@@ -96,6 +119,8 @@ function drawMap(c: HTMLCanvasElement) {
   road(P('forest'), P('dungeon'));
   road(P('dungeon'), P('arena'));
   road(P('forest'), P('arena'));
+  road(P('training'), P('mine'));
+  road(P('forest'), P('mine'));
   // clouds
   for (let i = 0; i < 8; i++) {
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
@@ -108,6 +133,10 @@ export function BattleMenu() {
   const [tab, setTab] = useState<'map' | 'bestiary'>('map');
   const [sel, setSel] = useState<string>('forest');
   const [mon, setMon] = useState<string | null>(null);
+  const [depth, setDepth] = useState<number>(() => {
+    const lv = deriveStats(s).level;
+    return [...MINE.depths].reverse().find((x) => lv >= x.minLevel)?.depth ?? 1;
+  });
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (tab === 'map' && ref.current) drawMap(ref.current);
@@ -119,7 +148,7 @@ export function BattleMenu() {
   const enter = (l: LocationDef) => {
     if (l.kind === 'tower') return go('tower');
     if (l.kind === 'town') return;
-    const r = act((dd, c) => startFieldBattle(dd, c, l.id));
+    const r = act((dd, c) => (l.kind === 'mine' ? startMineBattle(dd, c, depth) : startFieldBattle(dd, c, l.id)));
     if (r.ok) setUI({ battle: r.value });
   };
 
@@ -167,23 +196,39 @@ export function BattleMenu() {
               </div>
             )}
             {loc.kind === 'arena' && <div className="small muted">몬스터 레벨: {d.level + 1} (정예)</div>}
-            {loc.pool && (
+            {loc.kind === 'mine' && (
+              <div className="mine-depths">
+                {MINE.depths.map((dp) => {
+                  const st = mineDepthStatus(s, dp.depth);
+                  const est = mineGoldEstimate(s, dp.depth);
+                  return (
+                    <button key={dp.depth} className={`mine-depth ${depth === dp.depth ? 'on' : ''} ${st.ok ? '' : 'locked'}`} onClick={() => setDepth(dp.depth)} disabled={!st.ok}>
+                      <span className="mine-depth-n">B{dp.depth}</span>
+                      <span className="grow col0">
+                        <b>{dp.name}</b>
+                        <span className="tiny muted">{st.ok ? `몬스터 Lv ${est.level} · ${dp.waves}연전${dp.finale ? ' + 황금 용' : ''}` : st.reason}</span>
+                      </span>
+                      <span className="col0" style={{ alignItems: 'flex-end' }}>
+                        <b className="gold-t">×{dp.goldMult}</b>
+                        {st.ok && <span className="tiny gold-t">≈ {est.gold.toLocaleString()} G</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+                <div className="tiny dim">
+                  {MINE.depths.find((x) => x.depth === depth)?.desc} 웨이브 사이에 HP·MP가 회복되지 않고, 도망치면 보상이 없어요. 웨이브마다 {Math.round(MINE.goblinChance * 100)}% 확률로 황금 고블린 등장!
+                </div>
+              </div>
+            )}
+            {(loc.pool || loc.kind === 'mine') && (
               <div className="loc-mons">
-                {loc.pool.map((id) => (
+                {(loc.pool ?? [...MINE.pool, 'goblin_gold', 'gold_dragon']).map((id) => (
                   <span key={id} className="loc-mon" title={s.monsters[id]?.seen ? getMonster(id).name : '???'}>
                     <MonsterSprite id={id} scale={2} silhouette={!s.monsters[id]?.seen} />
                   </span>
                 ))}
               </div>
             )}
-            <div className="row wrap" style={{ marginTop: 8 }}>
-              <span className="chip">
-                <PixelIcon icon="bolt" tint="#9be15d" size={14} /> 기력 {loc.stamina}
-              </span>
-              <span className="chip">
-                보유 <b>{s.player.stamina}</b>
-              </span>
-            </div>
             {!unlocked && <div className="warn-line">{loc.unlock?.text}</div>}
             {loc.kind === 'training' && <AutoHuntPanel />}
             {loc.kind !== 'town' && (
@@ -206,17 +251,9 @@ export function BattleMenu() {
                   </Btn>
                 </>
               ) : (
-                <Btn variant={loc.kind === 'tower' ? 'purple' : 'red'} size="lg" disabled={!unlocked || s.day.status === 'sleeping'} onClick={() => enter(loc)} sfx="confirm">
-                  {loc.kind === 'tower' ? '탑으로 이동' : loc.kind === 'training' ? '훈련 시작' : '전투 시작!'}
+                <Btn variant={loc.kind === 'tower' ? 'purple' : 'red'} size="lg" disabled={!unlocked} onClick={() => enter(loc)} sfx="confirm">
+                  {loc.kind === 'tower' ? '탑으로 이동' : loc.kind === 'training' ? '훈련 시작' : loc.kind === 'mine' ? `채굴 시작! (B${depth})` : '전투 시작!'}
                 </Btn>
-              )}
-              {s.player.stamina < loc.stamina && loc.stamina > 0 && (
-                <div className="tiny gold-t">
-                  기력이 부족해요. 공부 10분마다 기력 1을 얻습니다.{' '}
-                  <a href="#" onClick={(e) => (e.preventDefault(), go('study'))}>
-                    공부하러 가기 →
-                  </a>
-                </div>
               )}
             </div>
           </Win>

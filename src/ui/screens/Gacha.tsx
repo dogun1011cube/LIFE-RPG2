@@ -10,7 +10,7 @@ import { act, useGame } from '../../store/store';
 import { AscendedLayers, Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
 import { CharBanner, PetBanner } from './GachaBanners';
 import { bestTier, CardStars, StarFall } from '../StarFall';
-import { confirmDialog } from '../uiStore';
+import { confirmDialog, useHotkey } from '../uiStore';
 
 const AUTO_TARGETS: Rarity[] = ['rare', 'epic', 'legendary', 'mythic', 's', 'ss'];
 const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
@@ -20,6 +20,12 @@ const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
 };
 
 type Phase = 'idle' | 'charge' | 'reveal';
+type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: Rarity; max: number };
+
+/** Cells revealed per tick in an auto-summon result, so even 1000 pulls finish in ~2.5 s. */
+function autoRevealStep(total: number) {
+  return Math.max(1, Math.ceil(total / 70));
+}
 
 /** Equipment banner (장비 소환): gear, consumables and cosmetics. */
 function EquipBanner() {
@@ -31,6 +37,7 @@ function EquipBanner() {
   const [auto, setAuto] = useState<AutoGachaResult | null>(null);
   const [autoTarget, setAutoTarget] = useState<Rarity>('legendary');
   const [autoMax, setAutoMax] = useState<number>(30);
+  const [last, setLast] = useState<LastPull | null>(null);
 
   const best = results.reduce((a, r) => Math.max(a, RARITIES.indexOf(r.rarity)), 0);
   const bestColor = RARITY_INFO[RARITIES[best]].color;
@@ -38,6 +45,7 @@ function EquipBanner() {
   const pull = (n: 1 | 10) => {
     const r = act((d, c) => gachaPull(d, c, n));
     if (!r.ok) return;
+    setLast({ kind: 'pull', n });
     setAuto(null);
     setResults(r.value);
     setFlipped(0);
@@ -45,20 +53,25 @@ function EquipBanner() {
   };
 
 
-  const startAuto = async () => {
-    const maxCost = autoGachaMaxCost(autoMax);
-    const ok = await confirmDialog({
-      title: '자동 소환',
-      text: `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax}회 자동으로 소환합니다.\n1회 ${GACHA.auto} G (일반 소환 ${GACHA.single} G보다 비쌈) · 최대 ${maxCost.toLocaleString()} G\n목표 등급이 나오거나 골드가 떨어지면 바로 멈춥니다.`,
-      ok: '자동 소환 시작',
-    });
-    if (!ok) return;
-    const r = act((d, c) => autoGacha(d, c, { stopAt: autoTarget, maxPulls: autoMax }));
+  const runAuto = (target: Rarity, max: number) => {
+    const r = act((d, c) => autoGacha(d, c, { stopAt: target, maxPulls: max }));
     if (!r.ok) return;
+    setLast({ kind: 'auto', target, max });
     setAuto(r.value);
     setResults(r.value.results);
     setFlipped(0);
     setPhase('charge');
+  };
+
+  const startAuto = async () => {
+    const maxCost = autoGachaMaxCost(autoMax);
+    const ok = await confirmDialog({
+      title: '자동 소환',
+      text: `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax}회 자동으로 소환합니다.\n1회 ${GACHA.auto} G (일반 소환 ${GACHA.single} G보다 비쌈) · 최대 ${maxCost.toLocaleString()} G\n목표 등급이 나오거나 골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      ok: '자동 소환 시작',
+    });
+    if (!ok) return;
+    runAuto(autoTarget, autoMax);
   };
 
   useEffect(() => {
@@ -68,8 +81,12 @@ function EquipBanner() {
       () => {
         const r = results[flipped];
         const ri = RARITIES.indexOf(r.rarity);
-        if (!isAuto || ri >= 2 || flipped === results.length - 1) playSfx(ri >= 4 ? 'gachaLegend' : ri >= 2 ? 'gachaRare' : 'gachaReveal');
-        setFlipped(flipped + 1);
+        const step = isAuto ? autoRevealStep(results.length) : 1;
+        const batch = results.slice(flipped, flipped + step);
+        const top = Math.max(ri, ...batch.map((x) => RARITIES.indexOf(x.rarity)));
+        const end = Math.min(results.length, flipped + step);
+        if (!isAuto || top >= 2 || end === results.length) playSfx(top >= 4 ? 'gachaLegend' : top >= 2 ? 'gachaRare' : 'gachaReveal');
+        setFlipped(end);
       },
       isAuto ? (results.length > 40 ? 35 : 70) : flipped === 0 ? 150 : 230,
     );
@@ -77,6 +94,25 @@ function EquipBanner() {
   }, [phase, flipped, results, auto]);
 
   const done = phase === 'reveal' && flipped >= results.length;
+  const busy = phase === 'charge' || (phase === 'reveal' && !done);
+  const lastCost = !last ? GACHA.single : last.kind === 'auto' ? GACHA.auto : last.n === 10 ? GACHA.multi : GACHA.single;
+  const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max}회 · ${RARITY_INFO[last.target].ko} 이상` : `${last.n}회`;
+  const repeat = () => {
+    if (!last || last.kind === 'pull') pull(last?.kind === 'pull' ? last.n : 1);
+    else runAuto(last.target, last.max);
+  };
+  // G: skip the card reveal, then pull again with the same setting
+  // (the star-fall listens for any key itself and skips on its own)
+  useHotkey('g', () => {
+    if (phase === 'charge') return;
+    if (phase === 'reveal' && !done) {
+      setFlipped(results.length);
+      return;
+    }
+    if (s.player.gold < lastCost) return;
+    playSfx('confirm');
+    repeat();
+  });
   const equipHistory = s.gacha.history.filter((h) => (h.banner ?? 'equip') === 'equip' && !h.itemId.startsWith('pet:') && getItem(h.itemId).category !== 'character');
 
   return (
@@ -167,10 +203,15 @@ function EquipBanner() {
               닫기
             </Btn>
           )}
-          <Btn variant="purple" size="lg" disabled={phase === 'charge' || (phase === 'reveal' && !done) || s.player.gold < GACHA.single} onClick={() => pull(1)}>
+          {done && last && (
+            <Btn variant="green" size="lg" disabled={s.player.gold < lastCost} onClick={repeat}>
+              이어서 소환 · {lastLabel} <span className="kbd">G</span>
+            </Btn>
+          )}
+          <Btn variant="purple" size="lg" disabled={busy || s.player.gold < GACHA.single} onClick={() => pull(1)}>
             1회 소환 · {GACHA.single} G
           </Btn>
-          <Btn variant="gold" size="lg" disabled={phase === 'charge' || (phase === 'reveal' && !done) || s.player.gold < GACHA.multi} onClick={() => pull(10)}>
+          <Btn variant="gold" size="lg" disabled={busy || s.player.gold < GACHA.multi} onClick={() => pull(10)}>
             10회 소환 · {GACHA.multi} G <span className="kbd">희귀 1개 이상 확정</span>
           </Btn>
         </div>
@@ -200,17 +241,20 @@ function EquipBanner() {
               </select>
             </label>
             <span className="grow" />
-            <Btn variant="red" disabled={phase === 'charge' || (phase === 'reveal' && !done) || s.player.gold < GACHA.auto} onClick={startAuto} sfx="confirm">
+            <Btn variant="red" disabled={busy || s.player.gold < GACHA.auto} onClick={startAuto} sfx="confirm">
               자동 소환 시작
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요. 편한 대신 일반 소환보다 1회당 {GACHA.auto - GACHA.single} G 비쌉니다.
+            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요. 편한 대신 일반 소환보다 1회당 {GACHA.auto - GACHA.single} G 비쌉니다.
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
             보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b>
+          </span>
+          <span className="tiny dim">
+            <span className="kbd">G</span> 이어서 소환
           </span>
           <span className="muted">
             전설 천장까지 <b className="gold-t">{GACHA.pity - s.gacha.pity}</b>회 · 총 {s.gacha.pulls}회 소환

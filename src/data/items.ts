@@ -45,7 +45,7 @@ export const ITEMS: ItemDef[] = [
   I({ id: 'x_smoke', name: '연막탄', nameEn: 'Smoke Bomb', desc: '보스가 아닌 전투에서 반드시 도망칠 수 있다.', category: 'consumable', rarity: 'common', price: 40, icon: 'bomb', tint: '#868e96', shop: 'consumables', use: { type: 'escape' }, battle: true, loot: true, gacha: true }),
   I({ id: 's_focus', name: '집중의 두루마리', nameEn: 'Scroll of Focus', desc: '다음 공부 기록의 EXP +30%.', category: 'consumable', rarity: 'uncommon', price: 110, icon: 'scroll', tint: '#ffa8a8', shop: 'consumables', use: { type: 'studyBuff', expPct: 30 }, loot: true, gacha: true }),
   I({ id: 's_gold', name: '황금의 두루마리', nameEn: 'Scroll of Gold', desc: '다음 공부 기록의 골드 +50%.', category: 'consumable', rarity: 'uncommon', price: 90, icon: 'scroll', tint: '#ffd43b', shop: 'consumables', use: { type: 'studyBuff', goldPct: 50 }, loot: true, gacha: true }),
-  I({ id: 'd_stamina', name: '기력 드링크', nameEn: 'Stamina Drink', desc: '기력을 5 회복한다. (상점 판매 안 함)', category: 'consumable', rarity: 'rare', price: 150, icon: 'drink', tint: '#94d82d', use: { type: 'stamina', amount: 5 }, loot: true, gacha: true }),
+  I({ id: 'd_stamina', name: '활력 드링크', nameEn: 'Vitality Drink', desc: 'HP를 300, MP를 80 회복한다. (상점 판매 안 함)', category: 'consumable', rarity: 'rare', price: 150, icon: 'drink', tint: '#94d82d', use: { type: 'heal', hp: 300, mp: 80 }, battle: true, loot: true, gacha: true }),
   I({ id: 'd_tome', name: '경험의 서', nameEn: 'Tome of Experience', desc: '읽으면 즉시 EXP 150을 얻는다.', category: 'consumable', rarity: 'epic', price: 600, icon: 'book', tint: '#b57bff', use: { type: 'exp', amount: 150 }, loot: true, gacha: true }),
 
   // ───────────── SPECIAL (chests & reward coupons) ─────────────

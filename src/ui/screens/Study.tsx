@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { canonicalSubject, STAT_LABEL, STUDY_SECONDS_PER_TRAINING_POINT } from '../../data/subjects';
 import { goalSeconds } from '../../game/day';
-import { subjectTotals } from '../../game/progression';
+import { levelFromExp, subjectTotals } from '../../game/progression';
 import {
   addCustomSubject,
   addDefaultSubjects,
@@ -16,6 +16,7 @@ import {
   previewStudyReward,
   recordStudy,
   startTimer,
+  studyGoldPerMinute,
   timerElapsedMs,
   todayRecords,
   todaySeconds,
@@ -78,7 +79,6 @@ export function Study() {
   const totals = useMemo(() => subjectTotals(s), [s.study]); // eslint-disable-line react-hooks/exhaustive-deps
   const todaySub = todaySubjects(s);
   const recs = todayRecords(s).slice().reverse();
-  const sleeping = s.day.status === 'sleeping';
   const elapsed = Math.floor(timerElapsedMs(s, now) / 1000);
   const timerOn = !!s.timer;
   const running = !!s.timer?.startedAt;
@@ -117,7 +117,6 @@ export function Study() {
     <div className="study">
       <div className="study-left">
         <Win title="RECORD STUDY" sub="공부 기록" color="gold">
-          {sleeping && <div className="warn-line">잠든 상태에서는 기록할 수 없어요. 상단의 DAY 버튼으로 먼저 일어나세요.</div>}
           <div className="tiny muted">과목 선택</div>
           <div className="subject-chips">
             {visible.map((x) => (
@@ -187,9 +186,6 @@ export function Study() {
                 <PixelIcon icon="coin" tint="#ffcf4a" size={16} /> <b className="gold-t">+{preview.gold} G</b>
               </span>
               <span>
-                <PixelIcon icon="bolt" tint="#9be15d" size={16} /> 기력 <b className="green-t">+{preview.stamina}</b>
-              </span>
-              <span>
                 <PixelIcon icon="heart" tint="#ff5a6e" size={16} /> HP <b>+{preview.healPct}%</b>
               </span>
             </div>
@@ -210,11 +206,11 @@ export function Study() {
               오늘 더 기록할 수 있는 시간: {fmtDuration(dayLeft, true)} (RPG 하루 최대 24시간)
             </div>
           )}
-          <Btn variant="gold" size="lg" block onClick={submit} disabled={sleeping || seconds < 60 || !resolved || seconds > dayLeft} sfx={null}>
+          <Btn variant="gold" size="lg" block onClick={submit} disabled={seconds < 60 || !resolved || seconds > dayLeft} sfx={null}>
             <PixelIcon icon="book" tint="#2a1a00" size={20} /> RECORD STUDY {seconds >= 60 ? `· ${resolved} ${fmtDuration(seconds, showSec)}` : ''}
           </Btn>
           <div className="tiny dim" style={{ marginTop: 6 }}>
-            1분 = 1 EXP · 0.5 G · 10분마다 기력 1 · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
+            1분 = 1 EXP · {Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp))).toLocaleString()} G (레벨이 오를수록 증가) · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
           </div>
         </Win>
 
@@ -225,7 +221,7 @@ export function Study() {
           </div>
           <div className="row wrap">
             {!running ? (
-              <Btn variant="green" onClick={() => act((d) => startTimer(d, s.timer?.subject || resolved, Date.now()))} disabled={sleeping || (!resolved && !timerOn)}>
+              <Btn variant="green" onClick={() => act((d) => startTimer(d, s.timer?.subject || resolved, Date.now()))} disabled={!resolved && !timerOn}>
                 ▶ {timerOn ? '재개' : '시작'}
               </Btn>
             ) : (
@@ -283,14 +279,14 @@ export function Study() {
                       <b>{r.subject}</b> <span className="muted">{fmtDuration(r.seconds, true)}</span>
                     </div>
                     <div className="tiny dim">
-                      {new Date(r.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · EXP +{r.exp} · +{r.gold} G · 기력 +{r.stamina}
+                      {new Date(r.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · EXP +{r.exp} · +{r.gold} G
                     </div>
                   </div>
                   <button
                     className="btn ghost sm"
                     title="기록 삭제 (보상도 함께 회수)"
                     onClick={async () => {
-                      if (await confirmDialog({ title: '기록 삭제', text: `${r.subject} ${fmtDuration(r.seconds, true)} 기록을 삭제할까요?\n받은 EXP ${r.exp}, ${r.gold} G, 기력 ${r.stamina}도 회수됩니다.`, ok: '삭제', danger: true }))
+                      if (await confirmDialog({ title: '기록 삭제', text: `${r.subject} ${fmtDuration(r.seconds, true)} 기록을 삭제할까요?\n받은 EXP ${r.exp}, ${r.gold} G도 회수됩니다.`, ok: '삭제', danger: true }))
                         act((d) => deleteStudyRecord(d, r.id));
                     }}
                   >

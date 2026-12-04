@@ -7,8 +7,8 @@ import type { GameState } from './types';
 // ─────────────────────────────────────────────────────────────
 // Training ground auto-hunt (자동사냥): rewards build up over real time —
 // even while the game is closed — up to IDLE.maxHours, and are collected
-// with "수령". Free (no stamina). Studying still gives what hunting can't
-// (stamina, stat training, streaks), so the gold rate can be generous.
+// with "수령". Free. Studying still gives what hunting can't
+// (stat training, streaks), so the gold rate can be generous.
 // ─────────────────────────────────────────────────────────────
 
 export const IDLE = {
@@ -20,7 +20,7 @@ export const IDLE = {
 export function idleRates(s: GameState) {
   const level = levelFromExp(s.player.totalExp);
   return {
-    goldPerMin: 15 + level * 0.5,
+    goldPerMin: 20 + level * 1,
     expPerMin: 5 + level * 0.1,
     monsterLevel: Math.max(1, level - 2),
   };

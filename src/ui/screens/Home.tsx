@@ -1,22 +1,24 @@
 import { getRank, nextRank, stageReqText } from '../../data/ranks';
-import { GameError, spendGold, staminaMax, fullHeal, sfx, toast } from '../../game/core';
-import { goalSeconds } from '../../game/day';
+import { GameError, spendGold, fullHeal, sfx, toast } from '../../game/core';
+import { goalSeconds, msUntilNextDay } from '../../game/day';
 import { currentRank, deriveStats, levelProgress, unlockStage } from '../../game/progression';
 import { allQuestStatus } from '../../game/quests';
+import { ATTENDANCE_CYCLE, ATTENDANCE_ITEMS, attendanceGold, attendanceStatus, claimAttendance } from '../../game/attendance';
+import { levelFromExp } from '../../game/progression';
 import { fmtClock, fmtDuration, todaySeconds, todaySubjects, totalSeconds } from '../../game/study';
 import { floorInfo } from '../../game/tower';
 import { act, useGame } from '../../store/store';
-import { Bar, Btn, PixelIcon, RankBadge, Ticker, Win } from '../components';
+import { Bar, Btn, PixelIcon, RankBadge, Ticker, useNow, Win } from '../components';
 import { heroAura, heroPalette, heroSprite, heroTitle } from '../heroLook';
 import { Stage } from '../Stage';
 import { go, setUI } from '../uiStore';
 
 const TIPS = [
-  '공부 10분 = 기력 1. 기력으로 몬스터와 싸우고 탑을 오른다.',
+  '전투는 언제든 자유롭게! 황금 광산에서 골드를 캐고, 탑을 마음껏 올라라.',
   '과목마다 훈련되는 능력치가 다르다. 국어·화학 → 지능, 물리·지구과학 → 힘, 수학·영어 → 민첩, 생명과학·한국사·사탐 → 행운.',
   '같은 과목을 2시간 공부할 때마다 해당 능력치가 영구히 1 오른다.',
   '공부하면 HP와 MP도 회복된다. (1분 = 1%)',
-  '자정이 지나도 하루는 끝나지 않는다. 잠들고 일어날 때 새 RPG 하루가 시작된다.',
+  '자정이 지나도 하루는 끝나지 않는다. [날짜 넘기기]를 누르면 바로 새 RPG 하루가 시작되고, 18시간 뒤에 다시 넘길 수 있다.',
   '캐릭터는 5명, 공격 유형도 5가지! 몬스터의 약점에 맞는 캐릭터를 출전시키면 피해가 30% 늘어난다.',
   '전투 중 Q·W·E·R 키로 스킬을 바로 쓸 수 있다. 쿨타임과 MP를 잘 관리하자.',
   '몬스터는 HP가 절반이 되면 궁극기를 예고한다. 예고가 뜨면 다음 턴에 방어하라!',
@@ -79,7 +81,7 @@ export function Home() {
           <div className="stage-day">
             <div className="tiny muted">CURRENT RPG DAY</div>
             <div className="big gold-t shadow-t">DAY {s.day.number}</div>
-            <div className="tiny">{s.day.status === 'sleeping' ? '잠든 중' : '활동 중'} · 연속 {s.streak.current}일</div>
+            <div className="tiny">활동 중 · 연속 {s.streak.current}일</div>
           </div>
         </div>
         <div className="stage-actions">
@@ -149,7 +151,6 @@ export function Home() {
             <Bar kind="hp" value={s.player.hp} max={d.maxHp} label={`HP ${s.player.hp} / ${d.maxHp}`} size="tall" />
             <Bar kind="mp" value={s.player.mp} max={d.maxMp} label={`MP ${s.player.mp} / ${d.maxMp}`} size="tall" />
             <Bar kind="exp" value={lp.into} max={lp.need} label={`EXP ${lp.into} / ${lp.need} (${Math.floor(lp.pct * 100)}%)`} size="tall" />
-            <Bar kind="st" value={s.player.stamina} max={staminaMax(s)} label={`기력 ${s.player.stamina} / ${staminaMax(s)}`} size="tall" />
           </div>
           <div className="home-res">
             <div>
@@ -158,7 +159,7 @@ export function Home() {
               <b className="gold-t big">
                 <Ticker value={s.player.gold} />
               </b>
-              <span className="tiny muted">오늘 +{s.day.goldEarned}</span>
+              <span className="tiny muted">오늘 +{s.day.goldEarned.toLocaleString()}</span>
             </div>
             <div>
               <PixelIcon icon="hourglass" tint="#ffd8a8" size={20} />
@@ -172,21 +173,21 @@ export function Home() {
           </div>
           <Bar kind="st" value={Math.min(today, goal)} max={goal} label={today >= goal ? '★ 목표 달성' : `${Math.floor((today / goal) * 100)}%`} />
           <div className="row" style={{ marginTop: 10 }}>
-            <Btn size="sm" variant="ghost" onClick={rest} disabled={s.day.status === 'sleeping'}>
+            <Btn size="sm" variant="ghost" onClick={rest}>
               <PixelIcon icon="heart" tint="#ff5a6e" size={14} /> 여관 휴식 ({cost} G)
             </Btn>
-            <Btn size="sm" variant="ghost" onClick={() => setUI({ dayFlow: s.day.status === 'sleeping' ? 'sleeping' : 'summary' })}>
-              <PixelIcon icon="moon" tint="#ffe066" size={14} /> {s.day.status === 'sleeping' ? '일어나기' : '하루 마감'}
-            </Btn>
+            <DayChangeBtn />
           </div>
         </Win>
+
+        <AttendanceCard />
 
         <Win title="TOWER" sub="시련의 탑" right={<span className="chip">최고 {s.tower.highestCleared}F</span>}>
           <div className="row">
             <div className="grow">
               <div className="small muted">다음 목표</div>
               <div className="gold-t">{nf.name}</div>
-              <div className="tiny muted">{nf.zone} · 몬스터 Lv {nf.level} · 기력 {nf.stamina}</div>
+              <div className="tiny muted">{nf.zone} · 몬스터 Lv {nf.level}</div>
             </div>
             <Btn size="sm" variant="purple" onClick={() => go('tower')}>
               입장
@@ -220,5 +221,54 @@ export function Home() {
         </div>
       </div>
     </div>
+  );
+}
+
+function fmtGold(n: number) {
+  return n >= 1_000_000 ? (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + 'M' : n >= 10_000 ? Math.round(n / 1000) + 'K' : n.toLocaleString();
+}
+
+/** Daily attendance: a 7-day cycle of growing gold rewards (+ chests on days 3·5·7). */
+function AttendanceCard() {
+  const s = useGame();
+  const st = attendanceStatus(s);
+  const level = levelFromExp(s.player.totalExp);
+  return (
+    <Win title="ATTENDANCE" sub="출석 보상" color={st.canClaim ? 'gold' : undefined} right={<span className="chip">누적 {s.attendance.total}일</span>}>
+      <div className="attend-row">
+        {ATTENDANCE_CYCLE.map((_, i) => {
+          const k = i + 1;
+          const done = k <= st.done || (st.claimedToday && k <= st.next);
+          const next = st.canClaim && k === st.next;
+          return (
+            <div key={k} className={`attend-cell ${done ? 'done' : ''} ${next ? 'next' : ''} ${k === 7 ? 'big' : ''}`}>
+              <span className="attend-day">{k}일</span>
+              <PixelIcon icon={ATTENDANCE_ITEMS[k] ? 'chest' : 'coin'} tint={ATTENDANCE_ITEMS[k] === 'chest_gold' ? '#ffd43b' : ATTENDANCE_ITEMS[k] === 'chest_silver' ? '#dee2e6' : ATTENDANCE_ITEMS[k] ? '#e8590c' : '#ffcf4a'} size={18} />
+              <span className="attend-g">{fmtGold(attendanceGold(level, k))}</span>
+              {done && <span className="attend-check">✓</span>}
+            </div>
+          );
+        })}
+      </div>
+      <Btn block variant={st.canClaim ? 'gold' : 'ghost'} disabled={!st.canClaim} onClick={() => act((d, c) => claimAttendance(d, c))} sfx={null}>
+        {st.canClaim ? `${st.next}일차 출석 보상 받기 · +${st.gold.toLocaleString()} G` : '오늘 출석 완료 — 새 RPG 하루에 다시 받아요'}
+      </Btn>
+      <div className="tiny dim" style={{ marginTop: 4 }}>
+        RPG 하루마다 1번. 이어서 받으면 보상이 커지고, 3·5·7일차엔 보물상자! 하루를 건너뛰면 1일차부터 다시 시작해요.
+      </div>
+    </Win>
+  );
+}
+
+/** "날짜 넘기기" with the remaining cooldown (the date changes right away, then 18h). */
+function DayChangeBtn() {
+  const s = useGame();
+  useNow(30000); // re-render every 30 s for the countdown
+  const wait = msUntilNextDay(s, Date.now());
+  const m = Math.ceil(wait / 60000);
+  return (
+    <Btn size="sm" variant={wait > 0 ? 'ghost' : 'purple'} onClick={() => setUI({ dayFlow: 'summary' })} title="오늘의 결산 · 날짜 넘기기">
+      <PixelIcon icon="sun" tint="#ffcf4a" size={14} /> {wait > 0 ? `날짜 넘기기 (${Math.floor(m / 60)}시간 ${m % 60}분 후)` : '날짜 넘기기'}
+    </Btn>
   );
 }

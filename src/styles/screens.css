@@ -203,11 +203,6 @@
   text-align: left;
   flex: none;
 }
-.hud-day.sleeping {
-  box-shadow: inset 0 0 0 2px var(--purple);
-  animation: pulseGlow 2s infinite;
-  --glow: rgba(155, 107, 255, 0.7);
-}
 .hud-day:hover {
   filter: brightness(1.2);
 }
@@ -872,6 +867,46 @@
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 8px;
+}
+.mine-depths {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+.mine-depth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #0d0a04;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #5c4313;
+}
+.mine-depth:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px #c46b00;
+}
+.mine-depth.on {
+  background: linear-gradient(90deg, #2b1d05, #3d2a07);
+  box-shadow: inset 0 0 0 2px #ffd43b, 0 0 10px rgba(255, 212, 59, 0.35);
+}
+.mine-depth.locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.mine-depth-n {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font-weight: 700;
+  color: #1a1208;
+  background: linear-gradient(180deg, #ffe066, #f08c00);
+  box-shadow: inset 0 0 0 2px #000;
 }
 .loc-mon {
   padding: 4px;
@@ -3362,4 +3397,55 @@ body.reduce-motion .gcard.open .gstar {
 }
 body.reduce-motion .autohunt-stage * {
   animation: none !important;
+}
+
+/* ═════════════ ATTENDANCE ═════════════ */
+.attend-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.attend-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 3px;
+  background: #0a0e26;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.attend-cell.big {
+  background: radial-gradient(circle at 50% 30%, rgba(255, 212, 59, 0.22), transparent 70%), #0a0e26;
+  box-shadow: inset 0 0 0 1px #8a6d1d;
+}
+.attend-cell.done {
+  opacity: 0.55;
+}
+.attend-cell.next {
+  box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px rgba(255, 207, 74, 0.55);
+  animation: pulseGlow 1.4s infinite;
+  --glow: rgba(255, 207, 74, 0.8);
+}
+.attend-day {
+  font-size: 10px;
+  color: var(--muted, #8d94c4);
+}
+.attend-g {
+  font-size: 10px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.attend-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  color: #69db7c;
+  text-shadow: 1px 1px 0 #000;
+}
+body.reduce-motion .attend-cell.next {
+  animation: none;
 }

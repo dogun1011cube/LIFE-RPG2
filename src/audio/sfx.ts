@@ -115,6 +115,26 @@ export function playSfx(name: SfxName) {
       tone(N(24), 0.16, { vol: 0.2, slide: N(0) });
       tone(N(36), 0.1, { vol: 0.15, delay: 0.05, type: 'triangle' });
       break;
+    case 'skill':
+      noise(0.22, { vol: 0.18, freq: 2600, type: 'bandpass' });
+      tone(N(12), 0.22, { vol: 0.12, slide: N(31), type: 'triangle' });
+      tone(N(24), 0.12, { vol: 0.08, delay: 0.12, type: 'square' });
+      break;
+    case 'ultimate':
+      tone(N(-12), 0.9, { vol: 0.2, slide: N(12), type: 'sawtooth', attack: 0.05 });
+      noise(0.7, { vol: 0.16, freq: 1800, type: 'bandpass', delay: 0.05 });
+      arp([N(12), N(19), N(24), N(31), N(36)], 0.07, { vol: 0.13, type: 'square' });
+      tone(N(36), 0.5, { vol: 0.1, delay: 0.38, type: 'triangle' });
+      break;
+    case 'explode':
+      noise(0.55, { vol: 0.55, freq: 500, type: 'lowpass' });
+      tone(N(-12), 0.45, { vol: 0.28, slide: N(-36), type: 'square' });
+      noise(0.25, { vol: 0.2, freq: 5000, type: 'highpass', delay: 0.02 });
+      break;
+    case 'zap':
+      noise(0.09, { vol: 0.3, freq: 6000, type: 'highpass' });
+      tone(N(40), 0.08, { vol: 0.1, slide: N(16), type: 'sawtooth' });
+      break;
     case 'magic':
       tone(N(24), 0.3, { vol: 0.16, slide: N(36), type: 'triangle' });
       tone(N(31), 0.3, { vol: 0.1, slide: N(43), type: 'sine', delay: 0.05 });

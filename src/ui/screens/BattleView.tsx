@@ -7,7 +7,7 @@ import type { BattleEvent, BattleSetup, BattleState, PlayerAction } from '../../
 import { activeSkills, createBattle, resolveTurn, skillState } from '../../game/battle';
 import { removeEntry } from '../../game/core';
 import type { BattleResult } from '../../game/encounters';
-import { continueTower, finishBattle, startFieldBattle, startTowerBattle } from '../../game/encounters';
+import { continueTower, finishBattle, startFieldBattle, startMineBattle, startTowerBattle } from '../../game/encounters';
 import { deriveStats } from '../../game/progression';
 import { towerNextStep } from '../../game/tower';
 import { PETS } from '../../data/pets';
@@ -15,7 +15,7 @@ import { BattleScene, MELEE_FX } from '../../render/BattleScene';
 import { act, getState, useGame } from '../../store/store';
 import { Bar, Btn, ItemIcon, PixelIcon, RarityText } from '../components';
 import { heroAura, heroPalette, heroSprite } from '../heroLook';
-import { go, setUI } from '../uiStore';
+import { go, isHotkey, setUI } from '../uiStore';
 
 type Menu = 'main' | 'item';
 
@@ -108,7 +108,15 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pAttack': {
         const melee = MELEE_FX.includes(ev.fx);
-        later(melee ? (ev.hitIndex === 0 ? 150 : 0) : 260, () => {
+        if (scene.skill) {
+          // skill hits: sound and HP bar follow the animation's moment of impact
+          scene.onImpact = (big) => {
+            if (ev.miss) return playSfx('miss');
+            playSfx(big ? 'explode' : ev.crit ? 'crit' : ev.fx === 'chain' ? 'zap' : melee ? 'sword' : ev.type === 'holy' ? 'heal' : 'magic');
+            setTimeout(() => playSfx(getMonster(battleRef.current!.monster.defId).family === 'slime' ? 'slime' : 'hit'), 60);
+            setMHp(ev.mHp);
+          };
+        } else later(melee ? (ev.hitIndex === 0 ? 150 : 0) : 260, () => {
           if (ev.miss) playSfx('miss');
           else {
             playSfx(ev.crit ? 'crit' : melee ? 'sword' : ev.type === 'holy' ? 'heal' : 'magic');
@@ -141,6 +149,10 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         setPMp(ev.pMp);
         if (ev.hp) pushLog(`HP ${ev.hp} 회복!`, 'good');
         if (ev.mp) pushLog(`MP ${ev.mp} 회복!`, 'good');
+        await scene.play(ev);
+        return;
+      case 'pSkill':
+        playSfx(ev.ult ? 'ultimate' : 'skill');
         await scene.play(ev);
         return;
       case 'pBuff':
@@ -267,7 +279,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
       if (result || busy) return;
       if (e.key === 'Escape') setMenu('main');
       if (menu !== 'main') return;
-      const k = e.key.toUpperCase();
+      // physical key, so Q/W/E/R also work while a Korean IME is on (ㅂ/ㅈ/ㄷ/ㄱ)
+      const k = e.code.startsWith('Key') ? e.code.slice(3) : e.key.toUpperCase();
       const cur = battleRef.current;
       if ((SKILL_KEYS as string[]).includes(k) && cur) {
         const sk = activeSkills(cur.player.charId).find((x) => x.key === k);
@@ -285,7 +298,9 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
 
   const close = () => setUI({ battle: null });
   const again = () => {
-    const r = act((d, c) => (setup.kind === 'tower' && setup.floor ? startTowerBattle(d, c, setup.floor) : startFieldBattle(d, c, setup.locationId)));
+    const r = act((d, c) =>
+      setup.kind === 'tower' && setup.floor ? startTowerBattle(d, c, setup.floor) : setup.kind === 'mine' ? startMineBattle(d, c, setup.modifiers.mineDepth ?? 1) : startFieldBattle(d, c, setup.locationId),
+    );
     if (r.ok) setUI({ battle: { ...r.value } });
   };
   const goFloor = (f: number) => {
@@ -294,11 +309,29 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   };
   // continue climbing straight from the result screen
   const towerNext = setup.kind === 'tower' && result?.outcome === 'victory' ? towerNextStep(s, setup.floor || 0) : null;
-  const climbBlock = towerNext?.kind === 'battle' ? (s.day.status !== 'active' ? '잠든 상태에서는 전투할 수 없어요.' : s.player.stamina < towerNext.stamina ? `기력 부족 (필요 ${towerNext.stamina} · 보유 ${s.player.stamina})` : null) : null;
   const climb = () => {
     const r = act((d, c) => continueTower(d, c, setup.floor || 0));
     if (r.ok) setUI({ battle: { ...r.value } });
   };
+  const canAgain = setup.kind === 'field' || setup.kind === 'arena' || setup.kind === 'mine';
+  // N on the result screen: tower → next floor right away; elsewhere → fight again
+  useEffect(() => {
+    if (!result) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isHotkey(e, 'n')) return;
+      e.preventDefault();
+      if (towerNext?.kind === 'battle') {
+        playSfx('stairs');
+        climb();
+      } else if (towerNext?.kind === 'visit') goFloor(towerNext.floor);
+      else if (canAgain || setup.kind === 'training') {
+        playSfx('click');
+        again();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const def = getMonster(mon.defId);
   const ch = getCharacter(battle.player.charId);
@@ -515,9 +548,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
               <div className="climb-info tiny">
                 {towerNext.kind === 'battle' && (
                   <>
-                    HP <b className={s.player.hp < deriveStats(s).maxHp * 0.35 ? 'red-t' : ''}>{s.player.hp}</b>/{deriveStats(s).maxHp} · MP {s.player.mp}/{deriveStats(s).maxMp} · 기력 <b className={climbBlock ? 'red-t' : ''}>{s.player.stamina}</b> (다음 층 {towerNext.stamina})
-                    {climbBlock && <div className="red-t">{climbBlock}</div>}
-                    {!climbBlock && <div className="dim">HP·MP는 그대로 이어집니다. Enter = 바로 도전</div>}
+                    HP <b className={s.player.hp < deriveStats(s).maxHp * 0.35 ? 'red-t' : ''}>{s.player.hp}</b>/{deriveStats(s).maxHp} · MP {s.player.mp}/{deriveStats(s).maxMp}
+                    <div className="dim">HP·MP는 그대로 이어집니다. N 또는 Enter = 바로 도전</div>
                   </>
                 )}
                 {towerNext.kind === 'visit' && <span className="dim">{towerNext.floor}층은 선택이 필요한 층이라 탑 화면에서 진행해요.</span>}
@@ -526,26 +558,26 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             )}
             <div className="modal-actions" style={{ justifyContent: 'center' }}>
               {towerNext?.kind === 'battle' && (
-                <Btn variant="purple" onClick={climb} sfx="stairs" disabled={!!climbBlock} autoFocus={!climbBlock}>
-                  {towerNext.treasure ? `${towerNext.treasure}F 보물 열고 ${towerNext.floor}F 도전 ▶` : `다음 층 바로 도전 (${towerNext.floor}F) ▶`}
+                <Btn variant="purple" onClick={climb} sfx="stairs" autoFocus>
+                  {towerNext.treasure ? `${towerNext.treasure}F 보물 열고 ${towerNext.floor}F 도전 ▶` : `다음 층 바로 도전 (${towerNext.floor}F) ▶`} <span className="kbd">N</span>
                 </Btn>
               )}
               {towerNext?.kind === 'visit' && (
                 <Btn variant="purple" onClick={() => goFloor(towerNext.floor)} sfx="stairs">
-                  {towerNext.floor}F로 이동 ▶
+                  {towerNext.floor}F로 이동 ▶ <span className="kbd">N</span>
                 </Btn>
               )}
-              {(setup.kind === 'field' || setup.kind === 'arena') && s.player.stamina >= setup.staminaSpent && s.day.status === 'active' && (
+              {canAgain && (
                 <Btn variant="red" onClick={again}>
-                  다시 싸우기 (기력 {setup.staminaSpent})
+                  다시 싸우기 <span className="kbd">N</span>
                 </Btn>
               )}
               {setup.kind === 'training' && (
                 <Btn variant="ghost" onClick={again}>
-                  다시 훈련
+                  다시 훈련 <span className="kbd">N</span>
                 </Btn>
               )}
-              <Btn variant="gold" onClick={close} sfx="confirm" autoFocus={!(towerNext?.kind === 'battle' && !climbBlock)}>
+              <Btn variant="gold" onClick={close} sfx="confirm" autoFocus={towerNext?.kind !== 'battle'}>
                 {result.outcome === 'defeat' ? '마을로 돌아가기' : setup.kind === 'tower' ? '탑으로 나가기' : '계속'}
               </Btn>
             </div>

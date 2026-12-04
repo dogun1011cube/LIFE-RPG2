@@ -1,6 +1,5 @@
 import { getItem, RARITY_INFO } from '../data/items';
-import { getRank } from '../data/ranks';
-import { deriveStats, unlockStage } from './progression';
+import { deriveStats, levelFromExp } from './progression';
 import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
@@ -40,6 +39,19 @@ export function gainExp(s: GameState, amount: number, source: ExpSource) {
   return amount;
 }
 
+/**
+ * Level scaling for fixed gold rewards (chests, quests, the slot machine,
+ * attendance): rewards grow with the player so they stay worth collecting.
+ */
+export function goldScale(s: GameState) {
+  return 1 + levelFromExp(s.player.totalExp) / 20;
+}
+
+/** Gold for reaching level `L` (paid for every level gained). */
+export function levelUpGold(L: number) {
+  return 200 * L + 5 * L * L;
+}
+
 /** Adds gold. `applyBonus` applies the LUK/equipment gold bonus. Returns gold actually gained. */
 export function gainGold(s: GameState, amount: number, applyBonus = false) {
   let g = Math.max(0, amount);
@@ -59,23 +71,6 @@ export function spendGold(s: GameState, amount: number) {
   s.player.gold -= amount;
   s.stats.goldSpent += amount;
   s.day.goldSpent += amount;
-}
-
-export function staminaMax(s: GameState) {
-  return getRank(unlockStage(s)).staminaMax;
-}
-
-/** Natural stamina gains are capped; bonus sources (quests, items) may exceed the cap. */
-export function gainStamina(s: GameState, amount: number, capped: boolean) {
-  const before = s.player.stamina;
-  if (capped) {
-    const max = staminaMax(s);
-    if (before >= max) return 0;
-    s.player.stamina = Math.min(max, before + amount);
-  } else {
-    s.player.stamina = before + amount;
-  }
-  return s.player.stamina - before;
 }
 
 export function clampVitals(s: GameState) {

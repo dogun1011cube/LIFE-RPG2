@@ -4,7 +4,7 @@ import { ITEMS } from '../data/items';
 import type { BgId, QuizQ, SlotSymbol } from '../data/world';
 import { QUIZ, SLOT_SYMBOLS, SLOT_WEIGHTS } from '../data/world';
 import type { Ctx } from './core';
-import { addItem, GameError, gainExp, gainGold, sfx, toast } from './core';
+import { addItem, GameError, gainExp, gainGold, goldScale, sfx, toast } from './core';
 import { deriveStats, unlockStage } from './progression';
 import { pickBalanced } from './loot';
 import { hashStr, pick, seeded, weighted } from './rng';
@@ -27,7 +27,6 @@ export interface FloorInfo {
   level: number;
   waves: string[];
   elite: boolean;
-  stamina: number;
   sealRank?: RankId;
   canEscape: boolean;
   firstClear: FloorReward;
@@ -81,7 +80,7 @@ export function floorInfo(f: number): FloorInfo {
   const level = monsterLevelForFloor(f);
   const rng = seeded(hashStr('floor' + f));
   const zone = zoneName(f);
-  const base: FloorReward = { exp: 10 + 6 * f, gold: 20 + 10 * f, items: [] };
+  const base: FloorReward = { exp: 10 + 6 * f, gold: Math.round((60 + 30 * f) * (1 + f / 50)), items: [] };
   const info: FloorInfo = {
     floor: f,
     type,
@@ -91,7 +90,6 @@ export function floorInfo(f: number): FloorInfo {
     level,
     waves: [],
     elite: false,
-    stamina: 2,
     sealRank: sealRankFor(f),
     canEscape: true,
     firstClear: base,
@@ -108,7 +106,6 @@ export function floorInfo(f: number): FloorInfo {
     case 'elite': {
       info.waves = [f === 5 ? 'slime_king' : pick(rng, towerPool(f))];
       info.elite = f !== 5;
-      info.stamina = 3;
       info.name = `${f}층 · 정예`;
       info.desc = f === 5 ? '푸른 수정 왕관을 쓴 슬라임 킹이 기다리고 있다.' : '강화된 정예 몬스터가 지키는 층.';
       info.firstClear = { exp: Math.round(base.exp * 1.6), gold: Math.round(base.gold * 1.6), items: [['p_small', 2]] };
@@ -117,7 +114,6 @@ export function floorInfo(f: number): FloorInfo {
     case 'boss': {
       const boss = FLOOR_BOSSES[f] ?? pick(rng, ['dk_commander', 'abyss_dragon', 'archdemon', 'void_reaper', 'ancient_golem', 'frost_queen']);
       info.waves = [boss];
-      info.stamina = 3;
       info.canEscape = false;
       info.name = `${f}층 · BOSS`;
       info.desc = '탑의 수호자가 기다리는 보스 층. 도망칠 수 없다.';
@@ -125,27 +121,23 @@ export function floorInfo(f: number): FloorInfo {
       break;
     }
     case 'treasure':
-      info.stamina = 1;
       info.name = `${f}층 · 보물고`;
       info.desc = '먼지 쌓인 보물상자가 놓여 있다.';
       info.firstClear = { exp: base.exp, gold: base.gold, items: [[f >= 50 ? 'chest_gold' : f >= 20 ? 'chest_silver' : 'chest_bronze', 1]] };
       break;
     case 'event':
-      info.stamina = 1;
       info.eventId = EVENT_IDS[hashStr('ev' + f) % EVENT_IDS.length];
       info.name = `${f}층 · 이벤트`;
       info.desc = EVENTS[info.eventId].title;
       info.firstClear = { exp: Math.round(base.exp * 0.5), gold: Math.round(base.gold * 0.5), items: [] };
       break;
     case 'merchant':
-      info.stamina = 1;
       info.name = `${f}층 · 떠돌이 상인`;
       info.desc = '보스 층을 앞두고 상인이 좌판을 펼쳤다. 특별 할인!';
       info.firstClear = { exp: Math.round(base.exp * 0.5), gold: Math.round(base.gold * 0.3), items: [] };
       break;
     case 'special':
       info.special = f as 4 | 7 | 13;
-      info.stamina = 3;
       info.canEscape = false;
       if (f === 4) {
         info.name = '4층 · 死 망자의 회랑';
@@ -195,32 +187,28 @@ export interface TowerNext {
   floor: number;
   /** Unopened treasure floor opened on the way. */
   treasure?: number;
-  /** Stamina the whole step costs (treasure + battle). */
-  stamina: number;
   reason?: string;
 }
 
 export function towerNextStep(s: GameState, from: number): TowerNext {
   let virtualHighest = Math.max(s.tower.highestCleared, from);
   let treasure: number | undefined;
-  let stamina = 0;
   for (let f = from + 1; f <= from + 12; f++) {
     const seal = sealRankFor(f);
-    if (f > virtualHighest + 1) return { kind: 'locked', floor: f, stamina: 0, reason: '아래층을 먼저 돌파하세요.' };
-    if (seal && !rankAtLeast(unlockStage(s), seal)) return { kind: 'locked', floor: f, stamina: 0, reason: `봉인됨 — ${stageReqText(seal)} 달성 시 해제` };
+    if (f > virtualHighest + 1) return { kind: 'locked', floor: f, reason: '아래층을 먼저 돌파하세요.' };
+    if (seal && !rankAtLeast(unlockStage(s), seal)) return { kind: 'locked', floor: f, reason: `봉인됨 — ${stageReqText(seal)} 달성 시 해제` };
     const info = floorInfo(f);
-    if (info.waves.length && info.special !== 13) return { kind: 'battle', floor: f, treasure, stamina: stamina + info.stamina };
+    if (info.waves.length && info.special !== 13) return { kind: 'battle', floor: f, treasure };
     const cleared = f <= s.tower.highestCleared;
     if (info.type === 'treasure' && !cleared && treasure === undefined) {
       treasure = f;
-      stamina += info.stamina;
       virtualHighest = Math.max(virtualHighest, f);
       continue;
     }
     if (cleared && (info.type === 'treasure' || info.type === 'event' || info.type === 'merchant')) continue;
-    return { kind: 'visit', floor: treasure ?? f, stamina: 0 };
+    return { kind: 'visit', floor: treasure ?? f };
   }
-  return { kind: 'visit', floor: from + 1, stamina: 0 };
+  return { kind: 'visit', floor: from + 1 };
 }
 
 /** Grants first-clear rewards & advances progress. Returns reward summary lines. */
@@ -463,7 +451,7 @@ export function spinSlots(s: GameState, ctx: Ctx): SlotResult {
     items.push('p_small');
     text = '꽝… 위로의 물약을 받았다.';
   }
-  const g = gold ? gainGold(s, gold) : 0;
+  const g = gold ? gainGold(s, gold * 10 * goldScale(s)) : 0;
   for (const id of items) addItem(s, id, 1, ctx, false);
   sfx(ctx, gold >= 300 || count('seven') === 3 ? 'gachaLegend' : 'coin');
   return { reels, text, gold: g, items };

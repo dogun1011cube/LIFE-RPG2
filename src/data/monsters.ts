@@ -42,9 +42,17 @@ export const MONSTERS: MonsterDef[] = [
 
   // ── Goblins ──
   M({ id: 'goblin', name: '고블린', nameEn: 'Goblin', family: 'goblin', sprite: 'goblin', rarity: 'common', hp: 0.9, atk: 1.0, def: 0.8, skills: ['ambush', 'steal'], skillRate: 0.3, desc: '반짝이는 것을 좋아하는 교활한 고블린. 골드를 훔친다.' }),
+  M({ id: 'goblin_gold', name: '황금 고블린', nameEn: 'Treasure Goblin', family: 'goblin', sprite: 'goblin', colors: { s: '#f08c00', t: '#fcc419', c: '#fff3bf' }, rarity: 'epic', hp: 0.75, atk: 0.6, def: 1.2, skills: ['goldrain'], skillRate: 0.3, exp: 1.5, gold: 25, desc: '금화 자루를 메고 다니는 고블린. 사냥터에서 가끔 나타나며, 쓰러뜨리면 금화가 쏟아진다!' }),
   M({ id: 'goblin_archer', name: '고블린 궁수', nameEn: 'Goblin Archer', family: 'goblin', sprite: 'goblin', colors: { s: '#5c940d', t: '#82c91e', c: '#495057' }, rarity: 'common', hp: 0.8, atk: 1.1, def: 0.7, skills: ['arrow'], skillRate: 0.4, desc: '멀리서 화살을 쏘아대는 귀찮은 고블린.' }),
   M({ id: 'hobgoblin', name: '홉고블린', nameEn: 'Hobgoblin', family: 'goblin', sprite: 'goblin', colors: { s: '#c2410c', t: '#ea580c', c: '#7c2d12' }, rarity: 'uncommon', hp: 1.25, atk: 1.1, def: 1.0, skills: ['ambush', 'heavy'], skillRate: 0.35, scale: 1.15, exp: 1.2, gold: 1.2, desc: '고블린보다 머리 하나는 큰 근육질 전사.' }),
   M({ id: 'goblin_king', name: '고블린 킹', nameEn: 'Goblin King', family: 'boss', sprite: 'goblin', crown: true, colors: { s: '#2b8a3e', t: '#40c057', c: '#862e9c' }, rarity: 'epic', hp: 2.6, atk: 1.1, def: 1.0, skills: ['ambush', 'warcry', 'heavy', 'steal'], skillRate: 0.45, boss: true, scale: 1.5, exp: 3, gold: 3, desc: '10층을 지배하는 고블린들의 왕. 훔친 보물로 왕관을 만들었다.' }),
+
+  // ── Golden Mine (황금 광산) ──
+  M({ id: 'slime_gold', name: '황금 슬라임', nameEn: 'Gold Slime', family: 'slime', sprite: 'slime', colors: { a: '#f08c00', b: '#fcc419', c: '#fff3bf', d: '#c46b00' }, rarity: 'rare', hp: 0.85, atk: 0.8, def: 0.8, skills: ['splash', 'regen'], skillRate: 0.3, exp: 0.9, gold: 4, desc: '금가루를 먹고 자란 슬라임. 몸속에서 금화가 찰랑거린다.' }),
+  M({ id: 'goblin_miner', name: '고블린 광부', nameEn: 'Goblin Miner', family: 'goblin', sprite: 'goblin', colors: { s: '#7c5c2e', t: '#a9844f', c: '#ffd43b' }, rarity: 'uncommon', hp: 1.0, atk: 1.0, def: 1.0, skills: ['ambush', 'heavy'], skillRate: 0.35, exp: 1, gold: 3.5, desc: '곡괭이를 휘두르는 광산의 고블린. 캐낸 금덩이를 허리춤에 차고 다닌다.' }),
+  M({ id: 'gem_imp', name: '보석 임프', nameEn: 'Gem Imp', family: 'magic', sprite: 'imp', colors: { r: '#0c8599', o: '#22b8cf', y: '#99e9f2' }, rarity: 'rare', hp: 0.8, atk: 1.1, def: 0.8, magic: true, float: true, skills: ['fireball', 'curse'], skillRate: 0.4, exp: 1, gold: 4.5, desc: '보석을 훔쳐 모으는 작은 악마. 쓰러뜨리면 보석이 와르르 쏟아진다.' }),
+  M({ id: 'golem_gold', name: '황금 골렘', nameEn: 'Gold Golem', family: 'magic', sprite: 'golem', colors: { a: '#c46b00', b: '#f08c00', c: '#ffe066', e: '#ffffff' }, rarity: 'epic', hp: 1.45, atk: 1.0, def: 1.5, skills: ['heavy', 'quake'], skillRate: 0.35, scale: 1.1, exp: 1.2, gold: 6, desc: '광맥에서 태어난 순금 골렘. 단단하지만 쓰러뜨리면 몸 전체가 금덩이다.' }),
+  M({ id: 'gold_dragon', name: '황금 용', nameEn: 'Golden Dragon', family: 'magic', sprite: 'dragon', colors: { a: '#c46b00', b: '#fcc419', c: '#fff3bf', e: '#ff6b6b' }, rarity: 'legendary', hp: 1.6, atk: 0.95, def: 1.1, skills: ['breath', 'heavy'], skillRate: 0.45, elite: true, scale: 1.4, exp: 2, gold: 15, desc: '용의 금고 깊은 곳, 금화 더미 위에서 잠든 용. 비늘 하나하나가 금화다.' }),
 
   // ── Skeletons ──
   M({ id: 'skeleton', name: '스켈레톤', nameEn: 'Skeleton', family: 'skeleton', sprite: 'skeleton', rarity: 'common', hp: 1.0, atk: 1.0, def: 1.0, skills: ['bonethrow', 'reassemble'], skillRate: 0.3, desc: '덜그럭거리는 해골 병사. 한 번 쓰러져도 다시 조립된다.' }),

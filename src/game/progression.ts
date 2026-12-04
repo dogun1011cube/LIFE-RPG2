@@ -170,7 +170,7 @@ export function currentRank(state: GameState): RankId {
   return computeRank(levelFromExp(state.player.totalExp), state.tower.highestCleared, bossCount(state));
 }
 
-/** Content unlock stage (base thresholds): gates shop items, areas, tower seals, stamina cap. */
+/** Content unlock stage (base thresholds): gates shop items, areas, tower seals. */
 export function unlockStage(state: GameState): RankId {
   return computeUnlockStage(levelFromExp(state.player.totalExp), state.tower.highestCleared, bossCount(state));
 }

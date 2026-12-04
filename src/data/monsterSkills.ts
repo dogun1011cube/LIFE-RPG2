@@ -65,6 +65,30 @@ export const MONSTER_SKILLS: Record<string, MonsterSkillSet> = {
     { name: '급소 찌르기', desc: '방어의 틈을 노린다. (1.3배, 방어 40% 무시)', power: 1.3, pierce: 0.4, fx: 'melee' },
     { name: '도적의 연격', desc: '눈에 보이지 않는 연속 공격 후 골드를 훔친다. (0.6 × 4회)', power: 0.6, hits: 4, steal: true, charge: true, fx: 'melee' },
   ),
+  slime_gold: S(
+    { name: '금가루 뿌리기', desc: '반짝이는 금가루를 뿌린다. 2턴간 공격력 −15%.', power: 0.9, curse: { pct: 15, turns: 2 }, fx: 'gold' },
+    { name: '황금 분열', desc: '금빛으로 갈라져 연속으로 덮친다. (0.75 × 3회)', power: 0.75, hits: 3, charge: true, fx: 'gold' },
+  ),
+  gem_imp: S(
+    { name: '보석 탄환', desc: '날카로운 보석 조각을 쏜다. (마법 1.3배)', power: 1.3, magic: true, fx: 'magic' },
+    { name: '프리즘 폭발', desc: '보석에 모은 빛을 터뜨린다. (마법 2.2배)', power: 2.2, magic: true, charge: true, fx: 'magic' },
+  ),
+  golem_gold: S(
+    { name: '순금 주먹', desc: '무거운 금덩이 주먹. (1.5배)', power: 1.5, fx: 'melee' },
+    { name: '황금 갑주', desc: '몸을 금으로 덮어 3턴간 방어력 +50%, HP 15% 회복.', buffDef: { pct: 50, turns: 3 }, heal: 15, fx: 'gold' },
+  ),
+  gold_dragon: S(
+    { name: '금화 브레스', desc: '녹인 금을 내뿜는다. (마법 1.4배)', power: 1.4, magic: true, fx: 'breath' },
+    { name: '황금 종말', desc: '금고의 금화를 전부 녹여 쏟아낸다. (1.0 × 4회)', power: 1.0, hits: 4, charge: true, fx: 'gold' },
+  ),
+  goblin_gold: S(
+    { name: '금화 던지기', desc: '자루에서 금화를 한 움큼 꺼내 던진다. (1.1배)', power: 1.1, fx: 'gold' },
+    { name: '돈벼락', desc: '금화 자루를 통째로 쏟아붓는다. (0.5 × 4회)', power: 0.5, hits: 4, charge: true, fx: 'gold' },
+  ),
+  goblin_miner: S(
+    { name: '곡괭이 찍기', desc: '곡괭이로 방어구 틈을 찍는다. (1.3배, 방어 30% 무시)', power: 1.3, pierce: 0.3, fx: 'melee' },
+    { name: '갱도 붕괴', desc: '천장을 무너뜨려 돌덩이를 쏟는다. (0.7 × 3회)', power: 0.7, hits: 3, charge: true, fx: 'melee' },
+  ),
   goblin_archer: S(
     { name: '독화살', desc: '독을 바른 화살. 3턴간 중독(5%).', power: 0.9, poison: { pct: 5, turns: 3 }, fx: 'melee' },
     { name: '화살비', desc: '하늘에서 화살이 쏟아진다. (0.55 × 5회)', power: 0.55, hits: 5, charge: true, fx: 'melee' },

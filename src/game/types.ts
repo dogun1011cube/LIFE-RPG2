@@ -101,7 +101,6 @@ export interface StatBlock {
 
 export type ConsumableEffect =
   | { type: 'heal'; hp?: number; mp?: number; full?: boolean }
-  | { type: 'stamina'; amount: number }
   | { type: 'studyBuff'; expPct?: number; goldPct?: number }
   | { type: 'chest'; tier: 'bronze' | 'silver' | 'gold' }
   | { type: 'battleBuff'; atkPct?: number; defPct?: number; turns: number }
@@ -175,7 +174,8 @@ export interface StudyRecord {
   at: number; // real timestamp
   exp: number;
   gold: number;
-  stamina: number;
+  /** Old records only (stamina was removed). */
+  stamina?: number;
   bonusPct: number; // total EXP bonus applied
   legacy?: boolean;
 }
@@ -197,6 +197,7 @@ export interface DaySummary {
 
 export interface DayState {
   number: number;
+  /** Always 'active' now ('sleeping' only in old saves; normalised on load). */
   status: 'active' | 'sleeping';
   startedAt: number;
   sleptAt: number | null;
@@ -222,7 +223,8 @@ export interface PlayerState {
   hp: number;
   mp: number;
   gold: number;
-  stamina: number;
+  /** Removed feature — old saves may still carry the number; it is unused. */
+  stamina?: number;
   equipment: Record<EquipPosition, string | null>;
   cosmetics: { title: string | null; cape: string | null; aura: string | null };
   /** Character used in battle (shares level / EXP / gear). */
@@ -255,6 +257,7 @@ export interface LifetimeStats {
   daysCompleted: number;
   synthesized: number;
   autoGachaRuns: number;
+  mineRuns: number;
   petMerges: number;
 }
 
@@ -332,6 +335,8 @@ export interface GameState {
   charShards: Record<string, number>;
   /** Training ground auto-hunt: when the current hunt started (null = not hunting). */
   idle: { startedAt: number | null };
+  /** Daily attendance (출석 보상): one claim per RPG day, 7-day cycle. */
+  attendance: { lastDay: number; streak: number; total: number };
   stats: LifetimeStats;
   /** Item ids ever obtained (codex). */
   discovered: string[];
@@ -374,13 +379,13 @@ export interface DerivedStats {
 
 // ── Game events (for notifications / overlays) ──────────────
 export type ToastKind =
-  | 'study' | 'exp' | 'gold' | 'level' | 'quest' | 'item' | 'rank' | 'tower' | 'info' | 'warn' | 'save' | 'stamina';
+  | 'study' | 'exp' | 'gold' | 'level' | 'quest' | 'item' | 'rank' | 'tower' | 'info' | 'warn' | 'save';
 
 export type GameEvent =
   | { type: 'toast'; kind: ToastKind; title: string; text?: string }
   | { type: 'levelUp'; from: number; to: number; gains: Record<string, number>; rewards: string[] }
   | { type: 'rankUp'; from: RankId; to: RankId }
-  | { type: 'studyReward'; record: StudyRecord; hpRestored: number; staminaGained: number; trainingNotes: string[] }
+  | { type: 'studyReward'; record: StudyRecord; hpRestored: number; trainingNotes: string[] }
   | { type: 'sfx'; name: SfxName };
 
 export type SfxName =
@@ -389,4 +394,5 @@ export type SfxName =
   | 'monsterAttack' | 'playerHurt' | 'defeatMonster' | 'victory' | 'defeat'
   | 'levelUp' | 'rankUp' | 'item' | 'coin' | 'study' | 'quest'
   | 'gachaCharge' | 'gachaReveal' | 'gachaRare' | 'gachaLegend'
-  | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest';
+  | 'door' | 'stairs' | 'sleep' | 'wake' | 'slime' | 'upgradeOk' | 'upgradeFail' | 'chest'
+  | 'skill' | 'ultimate' | 'explode' | 'zap';

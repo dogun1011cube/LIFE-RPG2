@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { playSfx } from '../audio/sfx';
-import { staminaMax } from '../game/core';
 import { currentRank, deriveStats, levelProgress } from '../game/progression';
 import { claimableCount } from '../game/quests';
 import { fmtClock, todaySeconds } from '../game/study';
@@ -64,7 +63,6 @@ const SCREENS: Record<Screen, () => React.ReactElement> = {
 
 export function Game() {
   const ui = useUI();
-  const s = useGame();
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem('lifeRPG3.screen') as Screen | null;
@@ -91,23 +89,11 @@ export function Game() {
   }, [ui.battle, ui.confirm, ui.dayFlow]);
 
   const Cur = SCREENS[ui.screen];
-  const sleeping = s.day.status === 'sleeping';
   return (
-    <div className={`game ${sleeping ? 'is-sleeping' : ''} ${ui.battle ? 'in-battle' : ''}`}>
+    <div className={`game ${ui.battle ? 'in-battle' : ''}`}>
       <Hud />
       <Nav />
       <main className="main" key={ui.transition}>
-        {sleeping && ui.screen !== 'settings' && !ui.dayFlow && (
-          <div className="sleep-banner win purple">
-            <PixelIcon icon="moon" tint="#ffe066" size={22} />
-            <span className="grow">
-              <b>잠든 상태</b> — DAY {s.day.number}가 끝났어요. 일어나면 새로운 RPG 하루가 시작됩니다.
-            </span>
-            <button className="btn gold sm" onClick={() => setUI({ dayFlow: 'sleeping' })}>
-              일어나기
-            </button>
-          </div>
-        )}
         <div className="screen-anim">
           <Cur />
         </div>
@@ -139,11 +125,11 @@ function Hud() {
         <span className="l1">LIFE</span>
         <span className="l2">RPG</span>
       </div>
-      <button className={`hud-day ${s.day.status}`} onClick={() => setUI({ dayFlow: s.day.status === 'sleeping' ? 'sleeping' : 'summary' })} title="RPG 하루 관리 (잠들기/일어나기)">
-        <PixelIcon icon={s.day.status === 'sleeping' ? 'moon' : 'sun'} tint={s.day.status === 'sleeping' ? '#ffe066' : '#ffcf4a'} size={20} />
+      <button className="hud-day active" onClick={() => setUI({ dayFlow: 'summary' })} title="오늘의 결산 · 날짜 넘기기">
+        <PixelIcon icon="sun" tint="#ffcf4a" size={20} />
         <span className="col0">
           <b>DAY {s.day.number}</b>
-          <span className="tiny">{s.day.status === 'sleeping' ? '잠든 중' : `오늘 ${fmtClock(today)}`}</span>
+          <span className="tiny">오늘 {fmtClock(today)}</span>
         </span>
       </button>
       <div className="hud-char">
@@ -170,13 +156,6 @@ function Hud() {
         <div className="hud-pill gold" title="골드">
           <PixelIcon icon="coin" tint="#ffcf4a" size={18} />
           <Ticker value={s.player.gold} />
-        </div>
-        <div className="hud-pill st" title="기력 (공부 10분 = 1)">
-          <PixelIcon icon="bolt" tint="#9be15d" size={18} />
-          <span className="num">
-            {s.player.stamina}
-            <span className="dim">/{staminaMax(s)}</span>
-          </span>
         </div>
         {timerRunning && (
           <button className="hud-pill timer" onClick={() => go('study')} title="공부 타이머 진행 중">

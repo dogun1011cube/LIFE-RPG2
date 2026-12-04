@@ -1,5 +1,5 @@
 import type { Ctx } from './core';
-import { GameError, fullHeal, gainGold, gainStamina, sfx, toast } from './core';
+import { GameError, fullHeal, gainGold, sfx, toast } from './core';
 import { claimAllDaily } from './quests';
 import { todayRecords, todaySeconds, todaySubjects } from './study';
 import type { DaySummary, GameState } from './types';
@@ -7,10 +7,9 @@ import type { DaySummary, GameState } from './types';
 /**
  * RPG DAY SYSTEM
  * ──────────────
- * The day never changes because of the real-world clock. It only changes
- * when the player explicitly goes to sleep (END DAY) and then wakes up.
- *   active ──[END DAY / 잠들기]──▶ sleeping ──[WAKE UP / 일어나기]──▶ active (day+1)
- *                    ◀──[아직 안 잤어요(취소)]──
+ * The day never changes because of the real-world clock. It changes only
+ * when the player presses "날짜 넘기기" — right away — and after that the
+ * next change is possible 18 hours later.
  */
 
 export function goalSeconds(s: GameState) {
@@ -35,54 +34,42 @@ export function daySummaryNow(s: GameState, now = Date.now()): DaySummary {
   };
 }
 
-export function goToSleep(s: GameState, ctx: Ctx) {
-  if (s.day.status === 'sleeping') throw new GameError('이미 잠든 상태입니다.');
-  s.day.status = 'sleeping';
-  s.day.sleptAt = ctx.now;
-  if (s.timer?.startedAt) {
-    s.timer.accumulated += ctx.now - s.timer.startedAt;
-    s.timer.startedAt = null;
-  }
-  sfx(ctx, 'sleep');
-}
-
-export function cancelSleep(s: GameState, ctx: Ctx) {
-  if (s.day.status !== 'sleeping') return;
-  s.day.status = 'active';
-  s.day.sleptAt = null;
-  toast(ctx, 'info', `DAY ${s.day.number} 계속`, '아직 오늘이 끝나지 않았어요.');
-}
-
-/** A new RPG day can start only this long after the current one started. */
+/** After a day change, the next one is possible only this many hours later. */
 export const DAY_MIN_HOURS = 18;
 
-/** Timestamp from which the next RPG day may start. */
+/**
+ * Timestamp from which the date may change again: 18 hours after the last
+ * change. The very first change (no finished day yet) is possible right away.
+ */
 export function nextDayAvailableAt(s: GameState) {
+  if (!s.dayHistory.length) return 0;
   return (s.day.startedAt || 0) + DAY_MIN_HOURS * 3600 * 1000;
 }
 
-/** "3시간 12분" until the next day may start (0 when it already may). */
+/** ms until the date may change again (0 when it already may). */
 export function msUntilNextDay(s: GameState, now: number) {
   return Math.max(0, nextDayAvailableAt(s) - now);
 }
 
-/** Wakes up → finalises the previous RPG day and starts the next one. */
-export function wakeUp(s: GameState, ctx: Ctx) {
+/** Changes the date right away: finalises the current RPG day and starts the next one. */
+export function advanceDay(s: GameState, ctx: Ctx) {
   const wait = msUntilNextDay(s, ctx.now);
   if (wait > 0) {
     const m = Math.ceil(wait / 60000);
-    throw new GameError(`아직 다음 날을 시작할 수 없어요. 하루가 시작되고 ${DAY_MIN_HOURS}시간이 지나야 해요. (${Math.floor(m / 60)}시간 ${m % 60}분 남음)`);
+    throw new GameError(`아직 날짜를 바꿀 수 없어요. 날짜를 바꾸고 ${DAY_MIN_HOURS}시간이 지나야 다시 바꿀 수 있어요. (${Math.floor(m / 60)}시간 ${m % 60}분 남음)`);
   }
-  if (s.day.status !== 'sleeping') {
-    // starting a new day directly also counts as having slept
-    s.day.sleptAt = ctx.now;
+  s.day.sleptAt = ctx.now;
+  // a running stopwatch is paused (its time is kept and can still be recorded)
+  if (s.timer?.startedAt) {
+    s.timer.accumulated += ctx.now - s.timer.startedAt;
+    s.timer.startedAt = null;
   }
   // 1) rewards of the finished day are never lost: auto-claim completed daily quests
   claimAllDaily(s, ctx, true);
 
   // 2) archive the finished day (records themselves are kept forever in s.study)
   const summary = daySummaryNow(s, ctx.now);
-  summary.endedAt = s.day.sleptAt ?? ctx.now;
+  summary.endedAt = ctx.now;
   s.dayHistory.push(summary);
 
   // 3) streak — based on completed RPG days, never on midnight
@@ -116,9 +103,8 @@ export function wakeUp(s: GameState, ctx: Ctx) {
 
   // 5) morning reward
   if (summary.goalMet) {
-    const g = gainGold(s, 30 + 10 * Math.min(10, s.streak.current));
-    const st = gainStamina(s, 3, false);
-    toast(ctx, 'gold', 'DAILY REWARD', `목표 달성 보상: +${g} G · 기력 +${st} · 연속 ${s.streak.current}일`);
+    const g = gainGold(s, 300 + 100 * Math.min(10, s.streak.current));
+    toast(ctx, 'gold', 'DAILY REWARD', `목표 달성 보상: +${g} G · 연속 ${s.streak.current}일`);
   } else {
     toast(ctx, 'info', `DAY ${s.day.number}`, '좋은 아침! 오늘도 한 층 더 올라가 봐요.');
   }

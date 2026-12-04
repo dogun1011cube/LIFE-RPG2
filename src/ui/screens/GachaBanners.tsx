@@ -9,7 +9,7 @@ import { charGachaPull, charShards, lockedCharacters, petGachaPull, shardRollRar
 import { CharFace } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
 import { Btn, PixelIcon, Win } from '../components';
-import { go } from '../uiStore';
+import { go, useHotkey } from '../uiStore';
 import type { StarTier } from '../StarFall';
 import { bestTier, CardStars, StarFall } from '../StarFall';
 
@@ -56,7 +56,37 @@ function useReveal() {
   const busy = phase === 'charge' || (phase === 'reveal' && !done);
   const best = cards.reduce((a, c) => (c.level > a.level ? c : a), cards[0] ?? { color: '#9b6bff', level: 0 });
   const starFall = phase === 'charge' ? <StarFall tier={bestTier(cards.map((c) => c.tier))} count={cards.length} onDone={() => setPhase('reveal')} /> : null;
-  return { phase, cards, flipped, done, busy, start, close: () => setPhase('idle'), bestColor: best?.color ?? '#9b6bff', starFall };
+  return { phase, cards, flipped, done, busy, start, close: () => setPhase('idle'), skip: () => setFlipped(cards.length), bestColor: best?.color ?? '#9b6bff', starFall };
+}
+
+/**
+ * G = "이어서 소환": skips the card reveal if it is still running, otherwise pulls
+ * again with the last count (1 or 10; 1 before the first pull).
+ */
+function useRepeatPull(r: ReturnType<typeof useReveal>, pull: (n: 1 | 10) => void, cost: (n: 1 | 10) => number, gold: number, disabled = false) {
+  const [last, setLast] = useState<1 | 10 | null>(null);
+  const doPull = (n: 1 | 10) => {
+    setLast(n);
+    pull(n);
+  };
+  const n = last ?? 1;
+  useHotkey('g', () => {
+    if (r.phase === 'charge') return;
+    if (r.busy) return r.skip();
+    if (disabled || gold < cost(n)) return;
+    playSfx('confirm');
+    doPull(n);
+  });
+  return { last, doPull, n, canRepeat: !disabled && gold >= cost(n) };
+}
+
+function RepeatBtn({ rp }: { rp: ReturnType<typeof useRepeatPull> }) {
+  if (!rp.last) return null;
+  return (
+    <Btn variant="green" size="lg" disabled={!rp.canRepeat} onClick={() => rp.doPull(rp.n)}>
+      이어서 소환 · {rp.n}회 <span className="kbd">G</span>
+    </Btn>
+  );
 }
 
 function Altar({ phase, color, hint }: { phase: string; color: string; hint: string }) {
@@ -114,6 +144,7 @@ export function CharBanner() {
   const locked = lockedCharacters(s);
   const allOwned = locked.length === 0;
   const need = CHAR_GACHA.shardsToUnlock;
+  const rp = useRepeatPull(r, (n) => pull(n), (n) => (n === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single), s.player.gold, allOwned);
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => charGachaPull(d, c, n));
     if (!res.ok) return;
@@ -153,20 +184,26 @@ export function CharBanner() {
         <Cards r={r} />
         <div className="gacha-actions">
           {r.done && (
-            <Btn variant="ghost" onClick={r.close}>
-              닫기
-            </Btn>
+            <>
+              <Btn variant="ghost" onClick={r.close}>
+                닫기
+              </Btn>
+              <RepeatBtn rp={rp} />
+            </>
           )}
-          <Btn variant="purple" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.single} onClick={() => pull(1)}>
+          <Btn variant="purple" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.single} onClick={() => rp.doPull(1)}>
             1회 소환 · {CHAR_GACHA.single} G
           </Btn>
-          <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => pull(10)}>
+          <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
           </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
             보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b>
+          </span>
+          <span className="tiny dim">
+            <span className="kbd">G</span> 이어서 소환
           </span>
           <span className="muted">{allOwned ? '모든 캐릭터 보유' : `조각 ${need}개 = 캐릭터 1명`}</span>
         </div>
@@ -227,6 +264,7 @@ export function CharBanner() {
 export function PetBanner() {
   const s = useGame();
   const r = useReveal();
+  const rp = useRepeatPull(r, (n) => pull(n), (n) => (n === 10 ? PET_GACHA.multi : PET_GACHA.single), s.player.gold);
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => petGachaPull(d, c, n));
     if (!res.ok) return;
@@ -255,21 +293,25 @@ export function PetBanner() {
               <Btn variant="ghost" onClick={r.close}>
                 닫기
               </Btn>
-              <Btn variant="green" onClick={() => go('pets')}>
+              <Btn variant="ghost" onClick={() => go('pets')}>
                 펫 관리 →
               </Btn>
+              <RepeatBtn rp={rp} />
             </>
           )}
-          <Btn variant="purple" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.single} onClick={() => pull(1)}>
+          <Btn variant="purple" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.single} onClick={() => rp.doPull(1)}>
             1회 소환 · {PET_GACHA.single} G
           </Btn>
-          <Btn variant="gold" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.multi} onClick={() => pull(10)}>
+          <Btn variant="gold" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {PET_GACHA.multi.toLocaleString()} G <span className="kbd">희귀 1마리 이상 확정</span>
           </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
             보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b> · 펫 {s.pets.length}마리
+          </span>
+          <span className="tiny dim">
+            <span className="kbd">G</span> 이어서 소환
           </span>
           <span className="muted">
             영웅 확정까지 <b className="gold-t">{PET_GACHA.pity - s.gacha.petPity}</b>회
