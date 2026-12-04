@@ -143,7 +143,6 @@ export function BattleMenu() {
   }, [tab]);
   const loc = LOCATIONS.find((l) => l.id === sel)!;
   const unlocked = locationUnlocked(s, sel);
-  const needSt = loc.kind === 'mine' ? (MINE.depths.find((x) => x.depth === depth)?.stamina ?? 1) : loc.stamina;
   const d = deriveStats(s);
 
   const enter = (l: LocationDef) => {
@@ -207,7 +206,7 @@ export function BattleMenu() {
                       <span className="mine-depth-n">B{dp.depth}</span>
                       <span className="grow col0">
                         <b>{dp.name}</b>
-                        <span className="tiny muted">{st.ok ? `몬스터 Lv ${est.level} · ${dp.waves}연전${dp.finale ? ' + 황금 용' : ''} · 기력 ${dp.stamina}` : st.reason}</span>
+                        <span className="tiny muted">{st.ok ? `몬스터 Lv ${est.level} · ${dp.waves}연전${dp.finale ? ' + 황금 용' : ''}` : st.reason}</span>
                       </span>
                       <span className="col0" style={{ alignItems: 'flex-end' }}>
                         <b className="gold-t">×{dp.goldMult}</b>
@@ -230,14 +229,6 @@ export function BattleMenu() {
                 ))}
               </div>
             )}
-            <div className="row wrap" style={{ marginTop: 8 }}>
-              <span className="chip">
-                <PixelIcon icon="bolt" tint="#9be15d" size={14} /> 기력 {needSt}
-              </span>
-              <span className="chip">
-                보유 <b>{s.player.stamina}</b>
-              </span>
-            </div>
             {!unlocked && <div className="warn-line">{loc.unlock?.text}</div>}
             {loc.kind === 'training' && <AutoHuntPanel />}
             {loc.kind !== 'town' && (
@@ -260,17 +251,9 @@ export function BattleMenu() {
                   </Btn>
                 </>
               ) : (
-                <Btn variant={loc.kind === 'tower' ? 'purple' : 'red'} size="lg" disabled={!unlocked || s.day.status === 'sleeping'} onClick={() => enter(loc)} sfx="confirm">
+                <Btn variant={loc.kind === 'tower' ? 'purple' : 'red'} size="lg" disabled={!unlocked} onClick={() => enter(loc)} sfx="confirm">
                   {loc.kind === 'tower' ? '탑으로 이동' : loc.kind === 'training' ? '훈련 시작' : loc.kind === 'mine' ? `채굴 시작! (B${depth})` : '전투 시작!'}
                 </Btn>
-              )}
-              {s.player.stamina < needSt && needSt > 0 && (
-                <div className="tiny gold-t">
-                  기력이 부족해요. 공부 10분마다 기력 1을 얻습니다.{' '}
-                  <a href="#" onClick={(e) => (e.preventDefault(), go('study'))}>
-                    공부하러 가기 →
-                  </a>
-                </div>
               )}
             </div>
           </Win>

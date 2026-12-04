@@ -284,7 +284,6 @@ export function migrateLegacy(old: Record<string, unknown>, now = Date.now()): G
       at: parseStamp(ss.time, now),
       exp: Math.floor(minutes),
       gold: Math.floor(minutes * 0.5),
-      stamina: 0,
       bonusPct: 0,
       legacy: true,
     });
@@ -301,7 +300,7 @@ export function migrateLegacy(old: Record<string, unknown>, now = Date.now()): G
   for (const [subject, total] of Object.entries(merged)) {
     const diff = total - (covered[subject] || 0);
     if (diff >= 60) {
-      records.push({ id: 'Lc' + subject, subject, seconds: diff, day: 0, at: now, exp: Math.floor(diff / 60), gold: Math.floor(diff / 120), stamina: 0, bonusPct: 0, legacy: true });
+      records.push({ id: 'Lc' + subject, subject, seconds: diff, day: 0, at: now, exp: Math.floor(diff / 60), gold: Math.floor(diff / 120), bonusPct: 0, legacy: true });
     }
   }
   records.sort((a, b) => a.at - b.at);
@@ -317,8 +316,6 @@ export function migrateLegacy(old: Record<string, unknown>, now = Date.now()): G
   s.player.gold = oldGold + Math.floor(totalMin * 0.4) + 100;
   s.stats.goldEarned = s.player.gold;
   const oldFloor = Math.max(0, Math.floor(Number(old.floor) || 0));
-  // old "floors" were 1 per 10 study-minutes == new stamina rate
-  s.player.stamina = Math.min(300, Math.max(6, oldFloor));
 
   // past days → history
   const byDay = new Map<number, StudyRecord[]>();

@@ -33,7 +33,7 @@ function playerAt(level: number, charId: string): GameState {
   s.player.activeCharacter = charId;
   s.player.totalExp = expForLevel(level);
   const studyMin = Math.round(expForLevel(level) * 0.75);
-  s.study = ['화학2', '물리1', '수학', 'KJSO'].map((sub, i) => ({ id: 'x' + i, subject: sub, seconds: Math.round((studyMin / 4) * 60), day: 1, at: 0, exp: 0, gold: 0, stamina: 0, bonusPct: 0 }));
+  s.study = ['화학2', '물리1', '수학', 'KJSO'].map((sub, i) => ({ id: 'x' + i, subject: sub, seconds: Math.round((studyMin / 4) * 60), day: 1, at: 0, exp: 0, gold: 0, bonusPct: 0 }));
   s.inventory = [];
   const eq = s.player.equipment;
   (Object.keys(eq) as (keyof typeof eq)[]).forEach((k) => (eq[k] = null));
@@ -84,7 +84,7 @@ function winRate(level: number, charId: string, floor: number, n = 150, seals = 
     const waves = info.waves.map((id, idx) =>
       spawnMonster(id, info.level + (info.type === 'boss' && floor >= 20 ? 1 : 0) - (floor === 4 && idx < info.waves.length - 1 ? 1 : 0), { elite: info.elite, weaken: floor === 13 ? seals * 0.12 : 0 }),
     );
-    let b = createBattle({ kind: 'tower', locationId: 'tower', title: '', waves, canEscape: false, bg: 'tower', staminaSpent: 0, modifiers: { curse4: floor === 4, doom13: floor === 13 } }, d, d.maxHp, d.maxMp, 0, charId);
+    let b = createBattle({ kind: 'tower', locationId: 'tower', title: '', waves, canEscape: false, bg: 'tower', modifiers: { curse4: floor === 4, doom13: floor === 13 } }, d, d.maxHp, d.maxMp, 0, charId);
     const potions = { n: 3 };
     for (let t = 0; t < 120 && !b.over; t++) b = resolveTurn(b, ai(b, potions), rng).state;
     if (b.over === 'victory') wins++;
@@ -149,7 +149,7 @@ describe('golden mine simulation', () => {
             const waves = Array.from({ length: dp.waves }, (_, w) =>
               dp.finale && w === dp.waves - 1 ? spawnMonster(dp.finale, mlv, { elite: true }) : spawnMonster(MINE.pool[Math.floor(rng() * MINE.pool.length)], mlv),
             );
-            let b = createBattle({ kind: 'mine', locationId: 'mine', title: '', waves, canEscape: true, bg: 'mine', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0, ch.id);
+            let b = createBattle({ kind: 'mine', locationId: 'mine', title: '', waves, canEscape: true, bg: 'mine', modifiers: {} }, d, d.maxHp, d.maxMp, 0, ch.id);
             const potions = { n: 3 };
             for (let t = 0; t < 160 && !b.over; t++) b = resolveTurn(b, ai(b, potions), rng).state;
             if (b.over === 'victory') wins++;

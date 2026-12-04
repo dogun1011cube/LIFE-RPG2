@@ -2,7 +2,7 @@ import { getItem } from '../data/items';
 import type { QuestDef, QuestMetric, QuestReward } from '../data/quests';
 import { QUESTS } from '../data/quests';
 import type { Ctx } from './core';
-import { addItem, GameError, gainExp, gainGold, gainStamina, goldScale, sfx, toast } from './core';
+import { addItem, GameError, gainExp, gainGold, goldScale, sfx, toast } from './core';
 import { levelFromExp, bossCount } from './progression';
 import { todayRecords, todaySeconds, todaySubjects, totalSeconds } from './study';
 import type { GameState } from './types';
@@ -78,7 +78,6 @@ export function rewardText(r: QuestReward, s?: GameState) {
   const parts: string[] = [];
   if (r.exp) parts.push(`EXP ${r.exp}`);
   if (r.gold) parts.push(`${(s ? questGold(s, r) : r.gold * QUEST_GOLD_MULT).toLocaleString()} G`);
-  if (r.stamina) parts.push(`기력 ${r.stamina}`);
   for (const [id, q] of r.items || []) parts.push(`${getItem(id).name}${q > 1 ? ' ×' + q : ''}`);
   return parts.join(' · ');
 }
@@ -86,7 +85,6 @@ export function rewardText(r: QuestReward, s?: GameState) {
 function grant(s: GameState, ctx: Ctx, r: QuestReward) {
   if (r.exp) gainExp(s, r.exp, 'quest');
   if (r.gold) gainGold(s, questGold(s, r));
-  if (r.stamina) gainStamina(s, r.stamina, false);
   for (const [id, q] of r.items || []) addItem(s, id, q, ctx, false);
 }
 

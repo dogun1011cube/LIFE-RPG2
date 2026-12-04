@@ -309,12 +309,11 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   };
   // continue climbing straight from the result screen
   const towerNext = setup.kind === 'tower' && result?.outcome === 'victory' ? towerNextStep(s, setup.floor || 0) : null;
-  const climbBlock = towerNext?.kind === 'battle' ? (s.day.status !== 'active' ? '잠든 상태에서는 전투할 수 없어요.' : s.player.stamina < towerNext.stamina ? `기력 부족 (필요 ${towerNext.stamina} · 보유 ${s.player.stamina})` : null) : null;
   const climb = () => {
     const r = act((d, c) => continueTower(d, c, setup.floor || 0));
     if (r.ok) setUI({ battle: { ...r.value } });
   };
-  const canAgain = (setup.kind === 'field' || setup.kind === 'arena' || setup.kind === 'mine') && s.player.stamina >= setup.staminaSpent && s.day.status === 'active';
+  const canAgain = setup.kind === 'field' || setup.kind === 'arena' || setup.kind === 'mine';
   // N on the result screen: tower → next floor right away; elsewhere → fight again
   useEffect(() => {
     if (!result) return;
@@ -322,10 +321,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
       if (!isHotkey(e, 'n')) return;
       e.preventDefault();
       if (towerNext?.kind === 'battle') {
-        if (!climbBlock) {
-          playSfx('stairs');
-          climb();
-        } else playSfx('error');
+        playSfx('stairs');
+        climb();
       } else if (towerNext?.kind === 'visit') goFloor(towerNext.floor);
       else if (canAgain || setup.kind === 'training') {
         playSfx('click');
@@ -551,9 +548,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
               <div className="climb-info tiny">
                 {towerNext.kind === 'battle' && (
                   <>
-                    HP <b className={s.player.hp < deriveStats(s).maxHp * 0.35 ? 'red-t' : ''}>{s.player.hp}</b>/{deriveStats(s).maxHp} · MP {s.player.mp}/{deriveStats(s).maxMp} · 기력 <b className={climbBlock ? 'red-t' : ''}>{s.player.stamina}</b> (다음 층 {towerNext.stamina})
-                    {climbBlock && <div className="red-t">{climbBlock}</div>}
-                    {!climbBlock && <div className="dim">HP·MP는 그대로 이어집니다. N 또는 Enter = 바로 도전</div>}
+                    HP <b className={s.player.hp < deriveStats(s).maxHp * 0.35 ? 'red-t' : ''}>{s.player.hp}</b>/{deriveStats(s).maxHp} · MP {s.player.mp}/{deriveStats(s).maxMp}
+                    <div className="dim">HP·MP는 그대로 이어집니다. N 또는 Enter = 바로 도전</div>
                   </>
                 )}
                 {towerNext.kind === 'visit' && <span className="dim">{towerNext.floor}층은 선택이 필요한 층이라 탑 화면에서 진행해요.</span>}
@@ -562,7 +558,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             )}
             <div className="modal-actions" style={{ justifyContent: 'center' }}>
               {towerNext?.kind === 'battle' && (
-                <Btn variant="purple" onClick={climb} sfx="stairs" disabled={!!climbBlock} autoFocus={!climbBlock}>
+                <Btn variant="purple" onClick={climb} sfx="stairs" autoFocus>
                   {towerNext.treasure ? `${towerNext.treasure}F 보물 열고 ${towerNext.floor}F 도전 ▶` : `다음 층 바로 도전 (${towerNext.floor}F) ▶`} <span className="kbd">N</span>
                 </Btn>
               )}
@@ -573,7 +569,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
               )}
               {canAgain && (
                 <Btn variant="red" onClick={again}>
-                  다시 싸우기 (기력 {setup.staminaSpent}) <span className="kbd">N</span>
+                  다시 싸우기 <span className="kbd">N</span>
                 </Btn>
               )}
               {setup.kind === 'training' && (
@@ -581,7 +577,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                   다시 훈련 <span className="kbd">N</span>
                 </Btn>
               )}
-              <Btn variant="gold" onClick={close} sfx="confirm" autoFocus={!(towerNext?.kind === 'battle' && !climbBlock)}>
+              <Btn variant="gold" onClick={close} sfx="confirm" autoFocus={towerNext?.kind !== 'battle'}>
                 {result.outcome === 'defeat' ? '마을로 돌아가기' : setup.kind === 'tower' ? '탑으로 나가기' : '계속'}
               </Btn>
             </div>

@@ -91,7 +91,6 @@ export function Tower() {
   const info = floorInfo(sel);
   const access = floorAccess(s, sel);
   const cleared = sel <= highest;
-  const sleeping = s.day.status === 'sleeping';
   const [tl, tc] = TYPE_LABEL[info.type];
 
   const challenge = (seals = 0) => {
@@ -214,9 +213,6 @@ export function Tower() {
             <span className="chip">
               몬스터 Lv <b>{info.level}</b>
             </span>
-            <span className="chip">
-              <PixelIcon icon="bolt" tint="#9be15d" size={14} /> 기력 <b>{info.stamina}</b>
-            </span>
             {!info.canEscape && <span className="chip" style={{ color: 'var(--red)' }}>도망 불가</span>}
             {info.sealRank && <span className="chip gold">봉인 해제: {stageReqText(info.sealRank)}</span>}
             {cleared ? <span className="chip" style={{ color: 'var(--green)' }}>돌파 완료</span> : sel === next ? <span className="chip gold">도전 가능</span> : null}
@@ -266,11 +262,11 @@ export function Tower() {
             {step.kind === 'battle' && (
               <div className="tiny dim">
                 <span className="kbd">N</span> 다음 층 바로 도전 ({step.treasure ? `${step.treasure}F 보물 열고 ` : ''}
-                {step.floor}F · 기력 {step.stamina})
+                {step.floor}F)
               </div>
             )}
             {(info.type === 'battle' || info.type === 'elite' || info.type === 'boss' || info.type === 'special') && (
-              <Btn variant={info.type === 'boss' || info.special ? 'red' : 'purple'} size="lg" disabled={!access.ok || sleeping} onClick={onChallenge} sfx="confirm">
+              <Btn variant={info.type === 'boss' || info.special ? 'red' : 'purple'} size="lg" disabled={!access.ok} onClick={onChallenge} sfx="confirm">
                 {cleared ? '다시 도전 (보상: 전리품만)' : info.special === 13 ? '금기의 문을 연다' : info.special === 7 ? '황금 슬라임 킹에게 도전' : '도전!'}
               </Btn>
             )}
@@ -283,13 +279,13 @@ export function Tower() {
               <Btn
                 variant="gold"
                 size="lg"
-                disabled={!access.ok || cleared || sleeping}
+                disabled={!access.ok || cleared}
                 onClick={() => {
                   const r = act((d, c) => claimTreasureFloor(d, c, sel));
                   if (r.ok) setTreasure(r.value);
                 }}
               >
-                {cleared ? '이미 열어본 상자' : `보물상자 열기 (기력 ${info.stamina})`}
+                {cleared ? '이미 열어본 상자' : '보물상자 열기'}
               </Btn>
             )}
             {info.type === 'event' && info.eventId && (
@@ -304,7 +300,7 @@ export function Tower() {
                       key={o.id}
                       variant="ghost"
                       block
-                      disabled={!access.ok || sleeping}
+                      disabled={!access.ok}
                       onClick={() => {
                         const r = act((d, c) => {
                           const text = resolveEvent(d, c, sel, o.id);
@@ -318,7 +314,7 @@ export function Tower() {
                     </Btn>
                   ))
                 )}
-                {!cleared && <div className="tiny dim">선택하면 기력 {info.stamina}을 사용하고 층을 통과합니다.</div>}
+                {!cleared && <div className="tiny dim">선택하면 층을 통과합니다.</div>}
               </div>
             )}
             {info.type === 'merchant' && (
@@ -337,8 +333,8 @@ export function Tower() {
                   </div>
                 ))}
                 {!cleared && (
-                  <Btn variant="purple" block disabled={!access.ok || sleeping} onClick={() => act((d, c) => passFloor(d, c, sel))}>
-                    계속 오르기 (기력 {info.stamina})
+                  <Btn variant="purple" block disabled={!access.ok} onClick={() => act((d, c) => passFloor(d, c, sel))}>
+                    계속 오르기
                   </Btn>
                 )}
               </div>
@@ -390,12 +386,12 @@ export function Tower() {
             <Btn variant="ghost" onClick={() => setLore(null)} sfx="cancel">
               닫기
             </Btn>
-            {lore === 13 && sel === 13 && access.ok && !sleeping && (
+            {lore === 13 && sel === 13 && access.ok && (
               <Btn variant="red" onClick={startQuiz}>
                 지식의 봉인에 도전한다
               </Btn>
             )}
-            {lore === 4 && sel === 4 && access.ok && !sleeping && (
+            {lore === 4 && sel === 4 && access.ok && (
               <Btn
                 variant="purple"
                 onClick={() => {

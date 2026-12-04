@@ -61,7 +61,6 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       hp: 133,
       mp: 34,
       gold: 100,
-      stamina: 6,
       equipment: { weapon: 'start_w', helmet: null, armor: 'start_a', gloves: null, boots: null, acc1: null, acc2: null },
       cosmetics: { title: null, cape: null, aura: null },
       activeCharacter: STARTER_CHARACTER,
@@ -156,7 +155,11 @@ export function normalizeState(raw: unknown): GameState {
   const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   s.player.totalExp = Math.max(0, num(s.player.totalExp));
   s.player.gold = Math.max(0, Math.floor(num(s.player.gold)));
-  s.player.stamina = Math.max(0, Math.floor(num(s.player.stamina)));
+  // the sleep step is gone: an old save left "sleeping" just continues its day
+  if (s.day.status !== 'active') {
+    s.day.status = 'active';
+    s.day.sleptAt = null;
+  }
   s.player.hp = num(s.player.hp, 100);
   s.player.mp = num(s.player.mp, 30);
   if (!Array.isArray(s.study)) s.study = [];

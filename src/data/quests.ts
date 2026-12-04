@@ -6,7 +6,6 @@ export type QuestMetric =
 export interface QuestReward {
   exp?: number;
   gold?: number;
-  stamina?: number;
   items?: [string, number][];
 }
 
@@ -26,9 +25,9 @@ const A = (id: string, title: string, desc: string, metric: QuestMetric, target:
 export const QUESTS: QuestDef[] = [
   // ── Daily (reset at each new RPG day) ──
   D('d_study30', '워밍업', '오늘 30분 공부하기', 'dayStudyMin', 30, { exp: 15, gold: 20 }),
-  D('d_study60', '한 시간의 집중', '오늘 1시간 공부하기', 'dayStudyMin', 60, { exp: 30, gold: 35, stamina: 2 }),
+  D('d_study60', '한 시간의 집중', '오늘 1시간 공부하기', 'dayStudyMin', 60, { exp: 30, gold: 60 }),
   D('d_study180', '몰입의 시간', '오늘 3시간 공부하기', 'dayStudyMin', 180, { exp: 80, gold: 80, items: [['p_small', 2]] }),
-  D('d_study360', '불타는 학구열', '오늘 6시간 공부하기', 'dayStudyMin', 360, { exp: 150, gold: 150, stamina: 5, items: [['chest_bronze', 1]] }),
+  D('d_study360', '불타는 학구열', '오늘 6시간 공부하기', 'dayStudyMin', 360, { exp: 150, gold: 250, items: [['chest_bronze', 1]] }),
   D('d_subjects2', '균형 잡힌 학습', '오늘 서로 다른 2과목 공부하기', 'daySubjects', 2, { gold: 30, exp: 10 }),
   D('d_records3', '꾸준한 기록', '오늘 공부 기록 3번 남기기', 'dayRecords', 3, { gold: 30, items: [['p_mana', 1]] }),
   D('d_monster1', '첫 사냥', '오늘 몬스터 1마리 처치하기', 'dayMonsters', 1, { gold: 20, items: [['p_small', 1]] }),
@@ -57,7 +56,7 @@ export const QUESTS: QuestDef[] = [
   A('a_f25', '중층의 정복자', '탑 25층 돌파', 'highestFloor', 25, { gold: 800, items: [['chest_silver', 2]] }),
   A('a_f50', '탑의 심장부', '탑 50층 돌파', 'highestFloor', 50, { gold: 2500, items: [['chest_gold', 1]] }),
   A('a_f100', '정상에 서다', '탑 100층 돌파', 'highestFloor', 100, { gold: 10000, items: [['chest_gold', 3]] }),
-  A('a_s3', '사흘의 약속', '3일 연속 목표 달성', 'streak', 3, { gold: 100, stamina: 5 }),
+  A('a_s3', '사흘의 약속', '3일 연속 목표 달성', 'streak', 3, { gold: 200 }),
   A('a_s7', '일주일의 기적', '7일 연속 목표 달성', 'streak', 7, { gold: 350, items: [['chest_bronze', 1]] }),
   A('a_s30', '습관의 완성', '30일 연속 목표 달성', 'streak', 30, { gold: 2000, items: [['chest_gold', 1]] }),
   A('a_g10', '운명을 건 자', '가챠 10회', 'gachaTotal', 10, { gold: 150 }),

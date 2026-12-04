@@ -1,6 +1,5 @@
 import { getItem, RARITY_INFO } from '../data/items';
-import { getRank } from '../data/ranks';
-import { deriveStats, levelFromExp, unlockStage } from './progression';
+import { deriveStats, levelFromExp } from './progression';
 import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
@@ -72,23 +71,6 @@ export function spendGold(s: GameState, amount: number) {
   s.player.gold -= amount;
   s.stats.goldSpent += amount;
   s.day.goldSpent += amount;
-}
-
-export function staminaMax(s: GameState) {
-  return getRank(unlockStage(s)).staminaMax;
-}
-
-/** Natural stamina gains are capped; bonus sources (quests, items) may exceed the cap. */
-export function gainStamina(s: GameState, amount: number, capped: boolean) {
-  const before = s.player.stamina;
-  if (capped) {
-    const max = staminaMax(s);
-    if (before >= max) return 0;
-    s.player.stamina = Math.min(max, before + amount);
-  } else {
-    s.player.stamina = before + amount;
-  }
-  return s.player.stamina - before;
 }
 
 export function clampVitals(s: GameState) {

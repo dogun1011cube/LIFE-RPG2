@@ -1,7 +1,7 @@
 import { getItem, ITEMS, itemValue, RARITY_INFO } from '../data/items';
 import { CHESTS } from '../data/world';
 import type { Ctx } from './core';
-import { addItem, clampVitals, GameError, gainExp, gainGold, gainStamina, goldScale, isEquipped, removeEntry, sfx, spendGold, toast } from './core';
+import { addItem, clampVitals, GameError, gainExp, gainGold, goldScale, isEquipped, removeEntry, sfx, spendGold, toast } from './core';
 import { deriveStats } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
@@ -177,12 +177,6 @@ export function useItem(s: GameState, ctx: Ctx, uid: string): UseResult {
         s.player.mp = Math.min(d.maxMp, s.player.mp + (u.mp || 0));
       }
       res = { kind: 'heal', text: `HP +${s.player.hp - hp0} · MP +${s.player.mp - mp0}` };
-      sfx(ctx, 'heal');
-      break;
-    }
-    case 'stamina': {
-      const g = gainStamina(s, u.amount, false);
-      res = { kind: 'stamina', text: `기력 +${g}` };
       sfx(ctx, 'heal');
       break;
     }

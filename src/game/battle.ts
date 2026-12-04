@@ -118,7 +118,6 @@ export interface BattleSetup {
   waves: MonsterInstance[];
   canEscape: boolean;
   bg: BgId;
-  staminaSpent: number;
   firstClear?: boolean;
   modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number };
 }

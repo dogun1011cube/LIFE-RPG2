@@ -5,7 +5,7 @@ import { createNewGame, normalizeState } from './state';
 import { makeCtx } from './core';
 import type { Ctx } from './core';
 import { recordStudy, todaySeconds, totalSeconds, deleteStudyRecord, previewStudyReward, deleteSubject, addDefaultSubjects } from './study';
-import { goToSleep, wakeUp, cancelSleep, DAY_MIN_HOURS, msUntilNextDay } from './day';
+import { advanceDay, DAY_MIN_HOURS, msUntilNextDay, nextDayAvailableAt } from './day';
 import { expForLevel, levelFromExp, deriveStats, currentRank, unlockStage } from './progression';
 import { createBattle, resolveTurn, spawnMonster, activeSkills, skillState } from './battle';
 import { ATK_TYPES, CHARACTERS, affinityMult } from '../data/characters';
@@ -45,9 +45,9 @@ import { seeded } from './rng';
 import type { GameState, Rarity } from './types';
 import { ASCENDED_RARITIES, RARITIES } from './types';
 
-/** Wakes up 18 hours (+1 ms) after the current RPG day started. */
+/** Changes the date 18 hours (+1 ms) after the current RPG day started (always allowed then). */
 function wake(s: GameState) {
-  return run(s, (d, c) => wakeUp(d, c), makeCtx(seeded(42), s.day.startedAt + DAY_MIN_HOURS * 3600 * 1000 + 1));
+  return run(s, (d, c) => advanceDay(d, c), makeCtx(seeded(42), s.day.startedAt + DAY_MIN_HOURS * 3600 * 1000 + 1));
 }
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
@@ -115,16 +115,16 @@ describe('study records', () => {
     expect(s.study[0].subject).toBe('화학Ⅱ');
   });
 
-  it('calculates rewards: 1 min = 1 EXP, (30 + 1.5×Lv) G, 10 min = 1 stamina', () => {
+  it('calculates rewards: 1 min = 1 EXP, (30 + 1.5×Lv) G', () => {
     const s0 = createNewGame('t');
     const p = previewStudyReward(s0, 60 * 60);
     expect(p.exp).toBe(60);
-    expect(p.stamina).toBe(6);
+    expect('stamina' in p).toBe(false);
     const { s } = run(s0, (d, c) => recordStudy(d, c, '수학', 3600));
     expect(s.player.totalExp).toBe(60);
     // Lv 1: 60 min × 31.5 G = 1890 G, × (1 + LUK 5 × 0.3%) = 1918.35 → 1918
     expect(s.player.gold - s0.player.gold).toBe(1918);
-    expect(s.player.stamina - s0.player.stamina).toBe(6);
+    expect(s.study[0].stamina).toBeUndefined();
   });
 
   it('rolls back rewards when deleting a record of the current day', () => {
@@ -149,29 +149,34 @@ describe('study records', () => {
     expect(todaySeconds(s)).toBe(3600);
   });
 
-  it('rejects study while asleep', () => {
-    let s = createNewGame('t');
-    ({ s } = run(s, (d, c) => goToSleep(d, c)));
-    expect(() => run(s, (d, c) => recordStudy(d, c, '수학', 600))).toThrow();
+  it('an old save left asleep is woken up on load and can study right away', () => {
+    const raw = JSON.parse(JSON.stringify(createNewGame('t')));
+    raw.day.status = 'sleeping';
+    raw.day.sleptAt = 123;
+    let s = normalizeState(raw);
+    expect(s.day.status).toBe('active');
+    expect(s.day.sleptAt).toBeNull();
+    ({ s } = run(s, (d, c) => recordStudy(d, c, '수학', 600)));
+    expect(todaySeconds(s)).toBe(600);
   });
 });
 
 describe('RPG day system', () => {
-  it('only changes day on sleep → wake, keeps records, updates streak', () => {
+  it('changes the date right away on 날짜 넘기기, keeps records, updates streak', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
       d.settings.dailyGoalMinutes = 60;
     });
     ({ s } = run(s, (d, c) => recordStudy(d, c, '수학', 90 * 60)));
     expect(s.day.number).toBe(1);
-    ({ s } = run(s, (d, c) => goToSleep(d, c)));
-    expect(s.day.status).toBe('sleeping');
-    ({ s } = run(s, (d, c) => cancelSleep(d, c)));
-    expect(s.day.status).toBe('active');
-    expect(s.day.number).toBe(1);
-    ({ s } = run(s, (d, c) => goToSleep(d, c)));
-    ({ s } = wake(s));
+    // the very first change needs no waiting
+    const t0 = s.day.startedAt + 60_000;
+    const r1 = run(s, (d, c) => advanceDay(d, c), makeCtx(seeded(1), t0));
+    s = r1.s;
     expect(s.day.number).toBe(2);
+    expect(s.day.status).toBe('active');
+    expect(s.day.startedAt).toBe(t0);
+    expect(r1.out.studySeconds).toBe(90 * 60);
     expect(s.streak.current).toBe(1);
     expect(s.dayHistory.length).toBe(1);
     expect(s.dayHistory[0].studySeconds).toBe(90 * 60);
@@ -184,7 +189,7 @@ describe('RPG day system', () => {
     expect(s.streak.longest).toBe(1);
   });
 
-  it('auto-claims unclaimed daily quests at wake-up', () => {
+  it('auto-claims unclaimed daily quests when the date changes', () => {
     let s = createNewGame('t');
     ({ s } = run(s, (d, c) => recordStudy(d, c, '수학', 35 * 60)));
     expect(metricValue(s, 'dayStudyMin')).toBe(35);
@@ -216,19 +221,15 @@ describe('battle', () => {
     const s = createNewGame('t');
     const d = deriveStats(s);
     const m = spawnMonster('slime_green', 1);
-    let b: BattleState = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', staminaSpent: 1, modifiers: {} }, d, d.maxHp, d.maxMp, 100);
+    let b: BattleState = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, d, d.maxHp, d.maxMp, 100);
     const rng = seeded(7);
     for (let i = 0; i < 30 && !b.over; i++) b = resolveTurn(b, { type: 'attack' }, rng).state;
     expect(b.over).toBe('victory');
   });
 
   it('tower floor 1 battle grants first clear and persists progress', () => {
-    let s = createNewGame('t');
-    s = produce(s, (d) => {
-      d.player.stamina = 10;
-    });
+    const s = createNewGame('t');
     const { s: s1, out: setup } = run(s, (d, c) => startTowerBattle(d, c, 1));
-    expect(s1.player.stamina).toBe(8);
     const d = deriveStats(s1);
     let b = createBattle(setup, d, s1.player.hp, s1.player.mp, s1.player.gold);
     const rng = seeded(3);
@@ -241,12 +242,12 @@ describe('battle', () => {
     expect(s2.player.totalExp).toBeGreaterThan(0);
   });
 
-  it('needs stamina to fight', () => {
+  it('fights need no stamina: a brand-new player can battle again and again', () => {
     let s = createNewGame('t');
-    s = produce(s, (d) => {
-      d.player.stamina = 0;
-    });
-    expect(() => run(s, (d, c) => startFieldBattle(d, c, 'forest'))).toThrow();
+    for (let i = 0; i < 30; i++) ({ s } = run(s, (d, c) => startFieldBattle(d, c, 'forest')));
+    for (let i = 0; i < 10; i++) ({ s } = run(s, (d, c) => startTowerBattle(d, c, 1)));
+    for (let i = 0; i < 10; i++) ({ s } = run(s, (d, c) => startMineBattle(d, c, 1)));
+    expect(s.player.gold).toBe(createNewGame('t').player.gold);
   });
 
   it('special floors 4, 7, 13 are configured', () => {
@@ -365,7 +366,6 @@ describe('save migration', () => {
     expect(s.subjects.some((x) => x.name === '국어')).toBe(true);
     expect(s.dayHistory.length).toBe(1);
     expect(s.legacy?.floor).toBe(21);
-    expect(s.player.stamina).toBe(21);
   });
 
   it('normalizeState fills missing fields without deleting data', () => {
@@ -641,7 +641,7 @@ describe('round 3: lock/sell-all, level, rank, monsters', () => {
     const m = spawnMonster('dark_knight', 1);
     m.hp = Math.floor(m.maxHp * 0.5);
     m.skillRate = 0;
-    let b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', staminaSpent: 1, modifiers: {} }, { ...d, maxHp: 99999 }, 99999, d.maxMp, 0);
+    let b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, { ...d, maxHp: 99999 }, 99999, d.maxMp, 0);
     const rng = seeded(11);
     const r1 = resolveTurn(b, { type: 'defend' }, rng);
     expect(r1.state.monster.charging).toBe('ult');
@@ -656,7 +656,7 @@ describe('round 3: lock/sell-all, level, rank, monsters', () => {
     const s = createNewGame('t');
     const d = deriveStats(s);
     const m = spawnMonster('dummy', 1);
-    let b = createBattle({ kind: 'training', locationId: 'training', title: '', waves: [m], canEscape: true, bg: 'training', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0);
+    let b = createBattle({ kind: 'training', locationId: 'training', title: '', waves: [m], canEscape: true, bg: 'training', modifiers: {} }, d, d.maxHp, d.maxMp, 0);
     b = { ...b, player: { ...b.player, poison: { pct: 10, turns: 2 } } };
     const r = resolveTurn(b, { type: 'defend' }, seeded(1));
     const dot = r.events.find((e) => e.k === 'pDot');
@@ -676,7 +676,7 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
     const d = deriveStats(s);
     const m = spawnMonster(monsterId, lvl);
     mods?.(m);
-    const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0, charId);
+    const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, d, d.maxHp, d.maxMp, 0, charId);
     return { s, d, b };
   };
 
@@ -852,7 +852,7 @@ describe('round 5: weapon kinds & many more weapons', () => {
     const d = deriveStats(s);
     const m = spawnMonster(monsterId, 20);
     m.maxHp = m.hp = 1e8;
-    return createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0, s.player.activeCharacter);
+    return createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, d, d.maxHp, d.maxMp, 0, s.player.activeCharacter);
   };
 
   it('has 100+ weapons across 15 kinds, every kind with 5+ weapons and a shop entry', () => {
@@ -1009,7 +1009,7 @@ describe('round 6: armor materials, set bonuses, accessory kinds', () => {
       m.maxHp = m.hp = 1e8;
       let total = 0;
       for (let i = 0; i < 200; i++) {
-        const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [{ ...m }], canEscape: true, bg: 'forest', staminaSpent: 0, modifiers: {} }, d, d.maxHp, d.maxMp, 0, 'swordsman');
+        const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [{ ...m }], canEscape: true, bg: 'forest', modifiers: {} }, d, d.maxHp, d.maxMp, 0, 'swordsman');
         b.player.dodge = 0; // isolate damage reduction
         const r = resolveTurn(b, { type: 'defend' }, seeded(500 + i));
         total += r.events.filter((e) => e.k === 'mAttack').reduce((a, e) => a + (e.k === 'mAttack' ? e.dmg : 0), 0);
@@ -1056,26 +1056,23 @@ describe('round 6: armor materials, set bonuses, accessory kinds', () => {
 });
 
 describe('tower: continue climbing from the result screen', () => {
-  const at = (highest: number, stamina = 50) =>
+  const at = (highest: number) =>
     produce(createNewGame('t'), (d) => {
       d.tower.highestCleared = highest;
-      d.player.stamina = stamina;
       d.player.totalExp = expForLevel(40);
     });
 
   it('goes straight to the next battle floor', () => {
     const s = at(1);
-    expect(towerNextStep(s, 1)).toMatchObject({ kind: 'battle', floor: 2, stamina: floorInfo(2).stamina });
-    const { s: s1, out } = run(s, (d, c) => continueTower(d, c, 1));
+    expect(towerNextStep(s, 1)).toMatchObject({ kind: 'battle', floor: 2 });
+    const { out } = run(s, (d, c) => continueTower(d, c, 1));
     expect(out.floor).toBe(2);
-    expect(s1.player.stamina).toBe(50 - floorInfo(2).stamina);
   });
 
   it('opens an unopened treasure floor on the way, then starts the next battle', () => {
     const s = at(2);
     const step = towerNextStep(s, 2);
     expect(step).toMatchObject({ kind: 'battle', floor: 4, treasure: 3 });
-    expect(step.stamina).toBe(floorInfo(3).stamina + floorInfo(4).stamina);
     const { s: s1, out } = run(s, (d, c) => continueTower(d, c, 2));
     expect(out.floor).toBe(4);
     expect(s1.tower.highestCleared).toBe(3);
@@ -1090,18 +1087,14 @@ describe('tower: continue climbing from the result screen', () => {
     expect(towerNextStep(at(12), 12)).toMatchObject({ kind: 'visit', floor: 13 });
   });
 
-  it('is atomic: without enough stamina nothing is spent (treasure stays closed)', () => {
-    const s = at(2, 0);
-    const r = (() => {
-      try {
-        run(s, (d, c) => continueTower(d, c, 2));
-        return 'ok';
-      } catch (e) {
-        return (e as Error).message;
-      }
-    })();
-    expect(r).toContain('기력이 부족');
-    expect(s.tower.highestCleared).toBe(2);
+  it('can keep climbing floor after floor without any cost', () => {
+    let s = at(1);
+    for (let f = 1; f < 3; f++) {
+      const { s: s1, out } = run(s, (d, c) => continueTower(d, c, f));
+      expect(out.floor).toBeGreaterThan(f);
+      s = produce(s1, (d) => void (d.tower.highestCleared = Math.max(d.tower.highestCleared, out.floor!)));
+    }
+    expect(s.tower.highestCleared).toBeGreaterThanOrEqual(3);
   });
 
   it('respects sealed floors', () => {
@@ -1209,7 +1202,7 @@ describe('pets', () => {
     const pet = s0.pets[0];
     const m = spawnMonster('slime_green', 20);
     m.maxHp = m.hp = 1e8;
-    const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', staminaSpent: 0, modifiers: {} }, withPet, withPet.maxHp, withPet.maxMp, 0, 'swordsman', pet);
+    const b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, withPet, withPet.maxHp, withPet.maxMp, 0, 'swordsman', pet);
     const r = resolveTurn(b, { type: 'defend' }, seeded(4));
     const hit = r.events.find((e) => e.k === 'petAct');
     expect(hit && hit.k === 'petAct' && hit.dmg).toBeGreaterThan(0);
@@ -1217,7 +1210,7 @@ describe('pets', () => {
     // undine heals
     const s1 = withPets([['undine', 'mythic']]);
     const d1 = deriveStats(s1);
-    const b1 = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [spawnMonster('slime_green', 1)], canEscape: true, bg: 'forest', staminaSpent: 0, modifiers: {} }, d1, 10, d1.maxMp, 0, 'swordsman', s1.pets[0]);
+    const b1 = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [spawnMonster('slime_green', 1)], canEscape: true, bg: 'forest', modifiers: {} }, d1, 10, d1.maxMp, 0, 'swordsman', s1.pets[0]);
     const r1 = resolveTurn(b1, { type: 'defend' }, seeded(4));
     expect(r1.events.some((e) => e.k === 'pHeal')).toBe(true);
     // switching the partner
@@ -1240,7 +1233,7 @@ describe('pets', () => {
 describe('admin: max out', () => {
   it('maxes everything without deleting progress', () => {
     const s0 = produce(createNewGame('관리자'), (d) => {
-      d.study.push({ id: 'keep', subject: '수학', seconds: 3600, day: 1, at: 1, exp: 60, gold: 30, stamina: 6, bonusPct: 0 });
+      d.study.push({ id: 'keep', subject: '수학', seconds: 3600, day: 1, at: 1, exp: 60, gold: 30, bonusPct: 0 });
     });
     const invBefore = s0.inventory.map((e) => e.uid);
     const { s } = run(s0, (d, c) => adminMaxOut(d, c));
@@ -1265,17 +1258,43 @@ describe('admin: max out', () => {
 });
 
 describe('day change cooldown (18h) and training ground auto-hunt', () => {
-  it('a new day starts only 18 hours after the current one started; sleeping is always allowed', () => {
+  it('the date changes right away, then the next change waits 18 hours', () => {
+    const H = 3600 * 1000;
     let s = createNewGame('t', 1_000_000);
-    const at = (h: number) => makeCtx(seeded(1), 1_000_000 + h * 3600 * 1000);
-    ({ s } = run(s, (d, c) => goToSleep(d, c), at(15))); // bed at 15h — fine
-    expect(() => run(s, (d, c) => wakeUp(d, c), at(17.9))).toThrow('18시간');
-    expect(msUntilNextDay(s, 1_000_000 + 17 * 3600 * 1000)).toBe(3600 * 1000);
-    ({ s } = run(s, (d, c) => wakeUp(d, c), at(18)));
+    const at = (h: number) => makeCtx(seeded(1), 1_000_000 + h * H);
+    // first change: immediately (no finished day yet)
+    expect(msUntilNextDay(s, 1_000_000)).toBe(0);
+    ({ s } = run(s, (d, c) => advanceDay(d, c), at(0.5)));
     expect(s.day.number).toBe(2);
-    // the next one is again 18h after this wake-up
-    expect(() => run(s, (d, c) => wakeUp(d, c), at(30))).toThrow('18시간');
-    expect(run(s, (d, c) => wakeUp(d, c), at(36)).s.day.number).toBe(3);
+    expect(s.day.startedAt).toBe(1_000_000 + 0.5 * H);
+    expect(nextDayAvailableAt(s)).toBe(1_000_000 + 18.5 * H);
+    // too early → nothing changes, the error says how long is left
+    expect(() => run(s, (d, c) => advanceDay(d, c), at(10))).toThrow('18시간');
+    expect(() => run(s, (d, c) => advanceDay(d, c), at(18.4))).toThrow('6분 남음');
+    expect(msUntilNextDay(s, 1_000_000 + 17.5 * H)).toBe(H);
+    // 18 hours after the change → changes again right away
+    ({ s } = run(s, (d, c) => advanceDay(d, c), at(18.5)));
+    expect(s.day.number).toBe(3);
+    expect(s.day.status).toBe('active');
+    expect(() => run(s, (d, c) => advanceDay(d, c), at(30))).toThrow('18시간');
+    expect(run(s, (d, c) => advanceDay(d, c), at(36.5)).s.day.number).toBe(4);
+  });
+
+  it('stamina is gone: old saves load fine, quests give no stamina, the old drink now heals', () => {
+    const raw = JSON.parse(JSON.stringify(createNewGame('old')));
+    raw.player.stamina = 57;
+    raw.inventory.push({ uid: 'dr', itemId: 'd_stamina', qty: 2, plus: 0, obtainedAt: 0 });
+    let s = normalizeState(raw);
+    s = produce(s, (d) => {
+      d.player.hp = 1;
+      d.player.mp = 0;
+    });
+    const r = run(s, (d, c) => useItem(d, c, 'dr'));
+    expect(r.s.player.hp).toBeGreaterThan(1);
+    expect(r.s.player.mp).toBeGreaterThan(0);
+    expect(r.s.inventory.find((e) => e.uid === 'dr')!.qty).toBe(1);
+    expect(getItem('d_stamina').use).toMatchObject({ type: 'heal' });
+    for (const q of QUESTS) expect(Object.keys(q.reward)).not.toContain('stamina');
   });
 
   it('auto-hunt builds up gold over real time, capped at 12 hours, and keeps hunting after a claim', () => {
@@ -1373,13 +1392,13 @@ describe('gold income round', () => {
     expect(questGold(lv1, q.reward)).toBe(Math.floor(q.reward.gold! * QUEST_GOLD_MULT * goldScale(lv1)));
     expect(questGold(lv40, q.reward)).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
     const g0 = lv40.player.gold;
-    const done = produce(lv40, (d) => void (d.study = [{ id: 'r', subject: '수학', seconds: 1800, day: d.day.number, at: 0, exp: 0, gold: 0, stamina: 0, bonusPct: 0 }]));
+    const done = produce(lv40, (d) => void (d.study = [{ id: 'r', subject: '수학', seconds: 1800, day: d.day.number, at: 0, exp: 0, gold: 0, bonusPct: 0 }]));
     const r = run(done, (d, c) => claimQuest(d, c, 'd_study30'));
     expect(r.s.player.gold - g0).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
   });
 
   it('Treasure Goblins show up in hunting grounds and drop ×25 gold', () => {
-    const s = produce(createNewGame('t'), (d) => void (d.player.stamina = 9999));
+    const s = createNewGame('t');
     let goblins = 0;
     const N = 600;
     for (let i = 0; i < N; i++) {
@@ -1396,16 +1415,15 @@ describe('golden mine, hotkeys round', () => {
   const lvState = (lv: number) =>
     produce(createNewGame('t'), (d) => {
       d.player.totalExp = expForLevel(lv);
-      d.player.stamina = 999;
     });
 
-  it('mine depths unlock by level and cost their stamina', () => {
+  it('mine depths unlock by level and cost nothing to enter', () => {
     const s = lvState(1);
     expect(mineDepthStatus(s, 1).ok).toBe(true);
     expect(mineDepthStatus(s, 2).ok).toBe(false);
     expect(() => run(s, (d, c) => startMineBattle(d, c, 2))).toThrow();
     const { s: s1, out } = run(s, (d, c) => startMineBattle(d, c, 1));
-    expect(s1.player.stamina).toBe(998);
+    expect(s1.player.gold).toBe(s.player.gold);
     expect(out.kind).toBe('mine');
     expect(out.waves.length).toBe(getMineDepth(1).waves);
     for (const m of out.waves) expect([...MINE.pool, 'goblin_gold']).toContain(m.defId);
@@ -1440,18 +1458,18 @@ describe('golden mine, hotkeys round', () => {
     expect(totalRewards(b).exp).toBe(Math.round(sumExp * MINE.expMult));
   });
 
-  it('the mine is by far the best gold per stamina', () => {
+  it('the mine is by far the best gold per run', () => {
     for (const lv of [5, 20, 60]) {
       const s = lvState(lv);
-      const forestPerStamina = monsterBase(Math.max(1, lv - 2)).gold;
+      const forestPerRun = monsterBase(Math.max(1, lv - 2)).gold;
       for (const dp of MINE.depths) {
         if (!mineDepthStatus(s, dp.depth).ok) continue;
-        expect(mineGoldEstimate(s, dp.depth).gold / dp.stamina).toBeGreaterThan(forestPerStamina * 8);
+        expect(mineGoldEstimate(s, dp.depth).gold).toBeGreaterThan(forestPerRun * 8);
       }
     }
-    // deeper is better per stamina
+    // deeper pays more per run
     const s = lvState(60);
-    const per = MINE.depths.map((dp) => mineGoldEstimate(s, dp.depth).gold / dp.stamina);
+    const per = MINE.depths.map((dp) => mineGoldEstimate(s, dp.depth).gold);
     for (let i = 1; i < per.length; i++) expect(per[i]).toBeGreaterThan(per[i - 1]);
   });
 

@@ -3,7 +3,6 @@ import type { AtkType } from '../../data/characters';
 import { ATK_INFO } from '../../data/characters';
 import { getRank, nextRank, RANK_DIFFICULTY, rankRequirement, RANKS } from '../../data/ranks';
 import { STAT_LABEL } from '../../data/subjects';
-import { staminaMax } from '../../game/core';
 import { bossCount, currentRank, deriveStats, levelProgress, unlockStage } from '../../game/progression';
 import { fmtDuration, totalSeconds } from '../../game/study';
 import { EQUIP_POSITIONS, STAT_KEYS } from '../../game/types';
@@ -155,10 +154,6 @@ export function Status() {
             <span>{s.stats.goldEarned.toLocaleString()} G</span>
             <span>총 사용 골드</span>
             <span>{s.stats.goldSpent.toLocaleString()} G</span>
-            <span>기력</span>
-            <span>
-              {s.player.stamina} / {staminaMax(s)}
-            </span>
             <span>처치한 몬스터</span>
             <span>{s.stats.monstersDefeated}</span>
             <span>승 / 패 / 도주</span>
@@ -176,7 +171,7 @@ export function Status() {
               공부 {s.stats.expFromStudy} · 전투 {s.stats.expFromBattle} · 퀘스트 {s.stats.expFromQuests}
             </span>
           </div>
-          {s.legacy && <div className="tiny dim" style={{ marginTop: 8 }}>v2에서 이전된 세이브 (당시 층 기록 {s.legacy.floor}F → 기력으로 변환)</div>}
+          {s.legacy && <div className="tiny dim" style={{ marginTop: 8 }}>v2에서 이전된 세이브 (당시 층 기록 {s.legacy.floor}F)</div>}
         </Win>
 
         <Win title="RANK" sub="캐릭터 랭크 (명예)">
@@ -215,7 +210,7 @@ export function Status() {
             <div className="gold-t small">모든 콘텐츠가 해금되었습니다!</div>
           )}
           <div className="tiny dim" style={{ marginTop: 6 }}>
-            상점 품목 · 지하묘지/투기장 · 탑 봉인 · 기력 최대치는 랭크가 아니라 이 해금 단계로 열립니다.
+            상점 품목 · 지하묘지/투기장 · 탑 봉인은 랭크가 아니라 이 해금 단계로 열립니다.
           </div>
         </Win>
 

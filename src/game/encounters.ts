@@ -11,15 +11,6 @@ import { pick, randInt } from './rng';
 import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
 import type { GameState } from './types';
 
-function requireAwake(s: GameState) {
-  if (s.day.status === 'sleeping') throw new GameError('잠든 상태에서는 전투할 수 없어요. 먼저 일어나세요!');
-}
-
-function payStamina(s: GameState, cost: number) {
-  if (s.player.stamina < cost) throw new GameError(`기력이 부족합니다. (필요 ${cost}, 보유 ${s.player.stamina}) — 공부 10분마다 기력 1을 얻어요.`);
-  s.player.stamina -= cost;
-}
-
 function ensureHp(s: GameState) {
   if (s.player.hp <= 0) s.player.hp = 1;
 }
@@ -32,17 +23,11 @@ export function locationUnlocked(s: GameState, id: string): boolean {
   return true;
 }
 
-export function towerBattleCost(s: GameState, f: number) {
-  return floorInfo(f).stamina;
-}
-
 export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seals?: number } = {}): BattleSetup {
-  requireAwake(s);
   const acc = floorAccess(s, f);
   if (!acc.ok) throw new GameError(acc.reason);
   const info = floorInfo(f);
   if (!info.waves.length) throw new GameError('이 층에는 전투가 없습니다.');
-  payStamina(s, info.stamina);
   ensureHp(s);
   const weaken = f === 13 ? Math.min(3, opts.seals || 0) * 0.12 : 0;
   const waves = info.waves.map((id, i) => {
@@ -60,7 +45,6 @@ export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seal
     waves,
     canEscape: info.canEscape,
     bg: info.bg,
-    staminaSpent: info.stamina,
     firstClear: !isCleared(s, f),
     modifiers: { curse4: f === 4, doom13: f === 13, seals: opts.seals },
   };
@@ -70,7 +54,6 @@ export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seal
 export const GOLD_GOBLIN_CHANCE = 0.06;
 
 export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): BattleSetup {
-  requireAwake(s);
   const loc = getLocation(locationId);
   if (!locationUnlocked(s, locationId)) throw new GameError(loc.unlock?.text || '잠겨 있습니다.');
   const d = deriveStats(s);
@@ -79,12 +62,10 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
   if (loc.kind === 'training') {
     waves = [spawnMonster('dummy', d.level)];
   } else if (loc.kind === 'arena') {
-    payStamina(s, loc.stamina);
     const pool = MONSTERS.filter((m) => !m.boss && m.family !== 'dummy' && !m.elite && m.id !== 'goblin_gold' && !MINE.pool.includes(m.id));
     const lv = d.level + 1;
     waves = [spawnMonster(pick(ctx.rng, pool).id, lv, { elite: true })];
   } else {
-    payStamina(s, loc.stamina);
     const [lo, hi] = loc.levelRange!;
     const lv = Math.max(lo, Math.min(hi, d.level - 2 + randInt(ctx.rng, -1, 1)));
     let pool = loc.pool!;
@@ -104,7 +85,6 @@ export function startFieldBattle(s: GameState, ctx: Ctx, locationId: string): Ba
     waves,
     canEscape,
     bg: loc.bg,
-    staminaSpent: loc.kind === 'training' ? 0 : loc.stamina,
     modifiers: {},
   };
 }
@@ -132,11 +112,9 @@ export function mineGoldEstimate(s: GameState, depth: number) {
 
 /** Multi-wave gold run in the Golden Mine. HP/MP carry over between waves. */
 export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSetup {
-  requireAwake(s);
   const dp = getMineDepth(depth);
   const st = mineDepthStatus(s, dp.depth);
   if (!st.ok) throw new GameError(st.reason);
-  payStamina(s, dp.stamina);
   ensureHp(s);
   const lv = Math.max(1, deriveStats(s).level + dp.levelOffset);
   const waves: MonsterInstance[] = [];
@@ -157,7 +135,6 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
     waves,
     canEscape: true,
     bg: 'mine',
-    staminaSpent: dp.stamina,
     modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult },
   };
 }
@@ -246,26 +223,22 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
 
 /** Treasure floors: open the chest & clear. */
 export function claimTreasureFloor(s: GameState, ctx: Ctx, f: number) {
-  requireAwake(s);
   const info = floorInfo(f);
   if (info.type !== 'treasure') throw new GameError('보물 층이 아닙니다.');
   const acc = floorAccess(s, f);
   if (!acc.ok) throw new GameError(acc.reason);
   if (isCleared(s, f)) throw new GameError('이미 열어본 보물상자입니다.');
-  payStamina(s, info.stamina);
   sfx(ctx, 'chest');
   return clearFloor(s, ctx, f);
 }
 
 /**
  * "Continue climbing" from the battle result: opens an unopened treasure floor on the
- * way (if any) and starts the next battle floor. Atomic — if anything fails (e.g. not
- * enough stamina), nothing is spent.
+ * way (if any) and starts the next battle floor.
  */
 export function continueTower(s: GameState, ctx: Ctx, from: number): BattleSetup {
   const step = towerNextStep(s, from);
   if (step.kind !== 'battle') throw new GameError(step.reason ?? `${step.floor}층은 탑 화면에서 진행해 주세요.`);
-  if (s.player.stamina < step.stamina) throw new GameError(`기력이 부족합니다. (필요 ${step.stamina}, 보유 ${s.player.stamina}) — 공부 10분마다 기력 1을 얻어요.`);
   if (step.treasure) {
     const lines = claimTreasureFloor(s, ctx, step.treasure);
     toast(ctx, 'tower', `${step.treasure}F 보물상자 개봉`, lines.join(' · '));
@@ -275,12 +248,10 @@ export function continueTower(s: GameState, ctx: Ctx, from: number): BattleSetup
 
 /** Event / merchant floors: resolve and clear. */
 export function passFloor(s: GameState, ctx: Ctx, f: number) {
-  requireAwake(s);
   const info = floorInfo(f);
   if (info.type !== 'event' && info.type !== 'merchant') throw new GameError('통과할 수 없는 층입니다.');
   const acc = floorAccess(s, f);
   if (!acc.ok) throw new GameError(acc.reason);
   if (isCleared(s, f)) return [];
-  payStamina(s, info.stamina);
   return clearFloor(s, ctx, f);
 }

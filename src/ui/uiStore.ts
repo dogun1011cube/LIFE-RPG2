@@ -16,7 +16,7 @@ export interface ConfirmReq {
 export interface UIState {
   screen: Screen;
   battle: BattleSetup | null;
-  dayFlow: null | 'summary' | 'sleeping' | 'morning';
+  dayFlow: null | 'summary' | 'morning';
   morning: DaySummary | null;
   confirm: ConfirmReq | null;
   towerFocus: number | null;

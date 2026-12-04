@@ -28,7 +28,6 @@ const TOAST_STYLE: Record<ToastKind, { color: string; icon: string; tint: string
   info: { color: '#5663c7', icon: 'sun', tint: '#ffd43b' },
   warn: { color: '#ff4d6d', icon: 'skull', tint: '#e9ecef' },
   save: { color: '#3ddc84', icon: 'gem', tint: '#3ddc84' },
-  stamina: { color: '#9be15d', icon: 'bolt', tint: '#9be15d' },
 };
 
 let toastId = 1;
@@ -109,7 +108,7 @@ export function Toasts() {
 type Big =
   | { kind: 'level'; from: number; to: number; gains: Record<string, number>; rewards: string[] }
   | { kind: 'rank'; from: RankId; to: RankId }
-  | { kind: 'study'; record: StudyRecord; hp: number; stamina: number; notes: string[] };
+  | { kind: 'study'; record: StudyRecord; hp: number; notes: string[] };
 
 export function BigOverlays() {
   const [queue, setQueue] = useState<Big[]>([]);
@@ -117,7 +116,7 @@ export function BigOverlays() {
     return onEvents((events) => {
       const add: Big[] = [];
       for (const e of events) {
-        if (e.type === 'studyReward') add.push({ kind: 'study', record: e.record, hp: e.hpRestored, stamina: e.staminaGained, notes: e.trainingNotes });
+        if (e.type === 'studyReward') add.push({ kind: 'study', record: e.record, hp: e.hpRestored, notes: e.trainingNotes });
       }
       for (const e of events) {
         if (e.type === 'levelUp') add.push({ kind: 'level', from: e.from, to: e.to, gains: e.gains, rewards: e.rewards });
@@ -160,10 +159,6 @@ function StudyReward({ data, onDone }: { data: Extract<Big, { kind: 'study' }>; 
           </div>
           <div className="sr-row gold">
             <PixelIcon icon="coin" tint="#ffcf4a" size={20} /> GOLD <b>+<Ticker value={shown ? r.gold : 0} /></b>
-          </div>
-          <div className="sr-row st">
-            <PixelIcon icon="bolt" tint="#9be15d" size={20} /> 기력 <b>+{data.stamina}</b>
-            {data.stamina === 0 && r.seconds >= 600 && <span className="tiny muted">(최대치)</span>}
           </div>
           {data.hp > 0 && (
             <div className="sr-row hp">
@@ -305,7 +300,7 @@ export function RealRewardWatcher() {
         <div className="big row" style={{ margin: '10px 0', justifyContent: 'center' }}>
           <PixelIcon icon="hourglass" tint="#ffd8a8" size={28} /> {ended} 시간이 끝났어요!
         </div>
-        <p className="muted">즐거웠죠? 이제 다시 탑을 오를 시간이에요. 공부하면 기력과 EXP가 쌓입니다.</p>
+        <p className="muted">즐거웠죠? 이제 다시 탑을 오를 시간이에요. 공부하면 EXP와 골드가 쌓입니다.</p>
         <div className="modal-actions" style={{ justifyContent: 'center' }}>
           <Btn
             variant="gold"

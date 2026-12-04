@@ -203,11 +203,6 @@
   text-align: left;
   flex: none;
 }
-.hud-day.sleeping {
-  box-shadow: inset 0 0 0 2px var(--purple);
-  animation: pulseGlow 2s infinite;
-  --glow: rgba(155, 107, 255, 0.7);
-}
 .hud-day:hover {
   filter: brightness(1.2);
 }

@@ -62,7 +62,7 @@ export function App() {
     act((d) => fullHeal(d));
     markLegacyImported();
     act((d, ctx) => {
-      ctx.events.push({ type: 'toast', kind: 'save', title: '이전 데이터 이전 완료', text: '공부 기록·EXP·골드를 그대로 가져왔어요. 옛 층수는 기력으로 바뀌었습니다.' });
+      ctx.events.push({ type: 'toast', kind: 'save', title: '이전 데이터 이전 완료', text: '공부 기록·EXP·골드를 그대로 가져왔어요.' });
     });
     setPhase('game');
   };
