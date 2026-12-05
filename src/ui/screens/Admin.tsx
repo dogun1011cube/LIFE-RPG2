@@ -5,7 +5,7 @@ import { PET_RARITY_INFO } from '../../data/pets';
 import { deployedUids, petLabel } from '../../game/pets';
 import { starOf } from '../../game/runes';
 import { ADMIN_MAX_DIAMONDS, ADMIN_MAX_GEMS, ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from '../../game/admin';
-import { AWAKEN_MAX, awakenLevel, formatGems, RUNE_ROMAN, RUNE_TIERS, STAR_MAX } from '../../data/gems';
+import { AWAKEN_MAX, awakenLevel, RUNE_ROMAN, RUNE_TIERS, STAR_MAX } from '../../data/gems';
 import { MAX_PLUS } from '../../game/inventory';
 import { currentRank, deriveStats, levelFromExp } from '../../game/progression';
 import { fmtDuration } from '../../game/study';
@@ -73,7 +73,7 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
         <span>DEF {d.def}</span>
         <span>CRIT {d.crit}%</span>
         <span>골드 {st.player.gold.toLocaleString()} G</span>
-        <span>에메랄드 {formatGems(st.player.gems ?? 0)}개</span>
+        <span>에메랄드 {(st.player.gems ?? 0).toLocaleString()}개</span>
         <span>다이아몬드 {(st.player.diamonds ?? 0).toLocaleString()}개</span>
         <span>DAY {st.day.number}</span>
         <span>
@@ -192,7 +192,7 @@ export function Admin() {
       <div className="admin-left">
         <Win title="ADMIN" sub={`관리자 · ${formatUid(online.account!.uid)}`} color="red">
           <p className="small">
-            관리자 계정입니다. 지금 <b>Lv {levelFromExp(s.player.totalExp)}</b> · 골드 {s.player.gold.toLocaleString()} G · 에메랄드 {formatGems(s.player.gems ?? 0)}개 · 다이아몬드 {(s.player.diamonds ?? 0).toLocaleString()}개 · 탑 {s.tower.highestCleared}층
+            관리자 계정입니다. 지금 <b>Lv {levelFromExp(s.player.totalExp)}</b> · 골드 {s.player.gold.toLocaleString()} G · 에메랄드 {(s.player.gems ?? 0).toLocaleString()}개 · 다이아몬드 {(s.player.diamonds ?? 0).toLocaleString()}개 · 탑 {s.tower.highestCleared}층
           </p>
           <Btn variant="red" onClick={maxOut}>
             만렙 적용 (모든 것을 최대로)

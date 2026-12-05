@@ -9,7 +9,7 @@ import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, 
 import type { PetRarity } from '../../data/pets';
 import type { CharPullCount, CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
 import { charGachaPull, charPullGems, charPullPrice, charPullUsesEmeralds, charShards, petBulkMaxCost, petBulkMaxGems, petBulkUnitPrice, petBulkUsesEmeralds, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
-import { emeraldsFor, formatGems, GEM_RATE } from '../../data/gems';
+import { EMERALD_SUMMON, emeraldsFor, GEM_RATE } from '../../data/gems';
 import { GemAmount } from './GemShop';
 import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
 import { goldIncome } from '../../data/economy';
@@ -314,15 +314,9 @@ export function CharBanner() {
           <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
           </Btn>
-          {charPullUsesEmeralds(100) ? (
-            <Btn variant="red" size="lg" disabled={allOwned || r.busy || !canChar(100)} onClick={() => rp.doPull(100)} title={`골드 가격이 ${GEM_RATE.toLocaleString()} G 이상이라 에메랄드 전용 (${charPullPrice(100).toLocaleString()} G 가치)`}>
-              100회 소환 · <GemAmount n={charPullGems(100)} /> <span className="kbd">에메랄드 전용 · 10회마다 {CHAR_GACHA.multiGuarantee}개 묶음 확정</span>
-            </Btn>
-          ) : (
-            <Btn variant="red" size="lg" disabled={allOwned || r.busy || !canChar(100)} onClick={() => rp.doPull(100)}>
-              100회 소환 · {charPullPrice(100).toLocaleString()} G <span className="kbd">10회마다 {CHAR_GACHA.multiGuarantee}개 묶음 확정</span>
-            </Btn>
-          )}
+          <Btn variant="red" size="lg" disabled={allOwned || r.busy || !canChar(100)} onClick={() => rp.doPull(100)} title={`${EMERALD_SUMMON.char}회 소환은 에메랄드 전용 (${charPullPrice(100).toLocaleString()} G 가치)`}>
+            100회 소환 · <GemAmount n={charPullGems(100)} /> <span className="kbd">에메랄드 전용 · 10회마다 {CHAR_GACHA.multiGuarantee}개 묶음 확정</span>
+          </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
@@ -393,7 +387,7 @@ export function CharBanner() {
           })}
           <div className="sep" />
           <div className="tiny muted">
-            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정, 100회 소환({charPullUsesEmeralds(100) ? <><b className="gem-t">에메랄드 전용</b> · 에메랄드 {formatGems(charPullGems(100))}개</> : <>{charPullPrice(100).toLocaleString()} G</>})은 10회마다 1번씩 확정. (꽝 없음)
+            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정, 100회 소환(<b className="gem-t">에메랄드 전용</b> · 에메랄드 {charPullGems(100).toLocaleString()}개 = {charPullPrice(100).toLocaleString()} G 가치를 에메랄드 1개 {GEM_RATE.toLocaleString()} G로 환산해 올림)은 10회마다 1번씩 확정. (꽝 없음)
             {witch ? (
               <>
                 <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {goldIncome(CHAR_GACHA.leftoverGold).toLocaleString()} G가 돼요.
@@ -430,11 +424,9 @@ export function PetBanner() {
   const r = useReveal();
   const [bulkN, setBulkN] = useState<number>(100);
   const [bulk, setBulk] = useState<PetBulkResult | null>(null);
-  // bulk runs whose gold price reaches one emerald's worth are paid in emeralds only (exact gold value)
+  // bulk runs of EMERALD_SUMMON.petBulk pulls or more are paid in emeralds only
   const canPet = (t: PetPull) => (typeof t !== 'number' && petBulkUsesEmeralds(t.bulk) ? (s.player.gems || 0) >= emeraldsFor(petBulkUnitPrice(t.bulk)) : s.player.gold >= petPullCost(t));
   const bulkGem = petBulkUsesEmeralds(bulkN);
-  // smallest count that is paid in emeralds (for the notes)
-  const petGemFrom = PET_GACHA.bulkPulls.find(petBulkUsesEmeralds);
   const rp = useRepeatPull<PetPull>(r, (t) => (typeof t === 'number' ? pull(t) : runBulk(t.bulk)), canPet, 1);
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => petGachaPull(d, c, n));
@@ -474,7 +466,7 @@ export function PetBanner() {
     const ok = await confirmDialog({
       title: '연속 소환',
       text: bulkGem
-        ? `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 에메랄드 전용 (골드 가격 ${GEM_RATE.toLocaleString()} G 이상) · 최대 에메랄드 ${formatGems(petBulkMaxGems(bulkN))}개 (${petBulkMaxCost(bulkN).toLocaleString()} G 가치)\n(10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G 가치${bulkPremiumPct(bulkN) ? `, 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 정확히 내요)\n에메랄드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`
+        ? `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 에메랄드 전용 (${EMERALD_SUMMON.petBulk.toLocaleString()}회 이상) · 최대 에메랄드 ${petBulkMaxGems(bulkN).toLocaleString()}개\n(10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G 가치${bulkPremiumPct(bulkN) ? `, 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 내요)\n에메랄드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`
         : `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G${bulkPremiumPct(bulkN) ? ` (기본 ${PET_GACHA.multi.toLocaleString()} G + 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''} · 최대 ${petBulkMaxCost(bulkN).toLocaleString()} G\n골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`,
       ok: bulkGem ? '에메랄드로 연속 소환' : '연속 소환 시작',
     });
@@ -579,7 +571,7 @@ export function PetBanner() {
               <select className="input" style={{ width: 170 }} value={bulkN} onChange={(e) => setBulkN(Number(e.target.value))}>
                 {PET_GACHA.bulkPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회 · {petBulkUsesEmeralds(n) ? `에메랄드 최대 ${formatGems(petBulkMaxGems(n))}개` : `10회당 ${petBulkUnitPrice(n).toLocaleString()} G`}
+                    {n.toLocaleString()}회 · {petBulkUsesEmeralds(n) ? `에메랄드 최대 ${petBulkMaxGems(n).toLocaleString()}개` : `10회당 ${petBulkUnitPrice(n).toLocaleString()} G`}
                   </option>
                 ))}
               </select>
@@ -590,7 +582,7 @@ export function PetBanner() {
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            {bulkGem ? <>최대 에메랄드 {formatGems(petBulkMaxGems(bulkN))}개 ({petBulkMaxCost(bulkN).toLocaleString()} G 가치)</> : <>최대 {petBulkMaxCost(bulkN).toLocaleString()} G</>} · <b className="gem-t">골드 가격이 에메랄드 1개({GEM_RATE.toLocaleString()} G) 이상인 소환은 에메랄드로만</b>({petGemFrom ? `지금은 ${petGemFrom.toLocaleString()}회 이상 · ` : ''}골드 가격 ÷ {GEM_RATE.toLocaleString()} G를 소수점까지 그대로, 소환한 만큼만) · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드(에메랄드)가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder(PET_GACHA.bulkMax)}
+            {bulkGem ? <>최대 에메랄드 {petBulkMaxGems(bulkN).toLocaleString()}개 ({petBulkMaxCost(bulkN).toLocaleString()} G 가치)</> : <>최대 {petBulkMaxCost(bulkN).toLocaleString()} G</>} · <b className="gem-t">{EMERALD_SUMMON.petBulk.toLocaleString()}회 이상은 에메랄드로만 소환</b>(골드 가치를 에메랄드 1개 = {GEM_RATE.toLocaleString()} G로 환산, 소환한 만큼만 · 올림) · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드(에메랄드)가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder(PET_GACHA.bulkMax)}
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>

@@ -2,7 +2,7 @@ import { FORM_IDS, STARTER_CHARACTER, WITCH } from '../data/characters';
 import { STAGE_MAX } from '../data/evolution';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
-import { awakenLevel, PET_SLOT_MAX, roundGems, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
+import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
 import { godFusionGathered } from '../data/pets';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { TOP_RARITY } from './types';
@@ -202,8 +202,7 @@ export function normalizeState(raw: unknown): GameState {
   const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   s.player.totalExp = Math.max(0, num(s.player.totalExp));
   s.player.gold = Math.max(0, Math.floor(num(s.player.gold)));
-  // emeralds may be fractional (summons are paid at their exact gold value) — never floor them away
-  s.player.gems = Math.max(0, roundGems(num(s.player.gems)));
+  s.player.gems = Math.max(0, Math.floor(num(s.player.gems)));
   s.player.diamonds = Math.max(0, Math.floor(num(s.player.diamonds)));
   s.stats.diamondsMade = Math.max(0, Math.floor(num(s.stats.diamondsMade)));
   // the sleep step is gone: an old save left "sleeping" just continues its day

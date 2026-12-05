@@ -10,7 +10,7 @@ import { pushHistory } from './shop';
 import { withBulkPremium } from '../data/world';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
-import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, emeraldsFor, formatGems, GEM_RATE, PET_SLOT_MAX, roundGems, summonUsesEmeralds } from '../data/gems';
+import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, EMERALD_SUMMON, emeraldsFor, PET_SLOT_MAX } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
@@ -396,7 +396,7 @@ export function petGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): PetPullResu
 // ── Bulk pet summon (연속 소환) ───────────────────────────────
 export interface PetBulkResult {
   results: PetPullResult[];
-  /** Gold spent (gold runs) and emeralds spent (emerald runs: exactly the gold value of the pulls made). */
+  /** Gold spent (gold runs) and emeralds spent (runs of EMERALD_SUMMON.petBulk+ pulls). */
   spent: number;
   spentGems: number;
   currency: 'gold' | 'emerald';
@@ -423,12 +423,12 @@ export function petBulkMaxCost(count: number) {
   return (petBulkCount(count) / 10) * petBulkUnitPrice(count);
 }
 
-/** Bulk runs whose gold price (the most they can cost) reaches one emerald's worth are paid in emeralds only. */
+/** Bulk runs this big are paid in emeralds only. */
 export function petBulkUsesEmeralds(count: number) {
-  return summonUsesEmeralds(petBulkMaxCost(count));
+  return petBulkCount(count) >= EMERALD_SUMMON.petBulk;
 }
 
-/** Most emeralds an emerald bulk run can cost (exactly its gold value at the exchange rate). */
+/** Most emeralds an emerald bulk run can cost (its gold value at the exchange rate, rounded up). */
 export function petBulkMaxGems(count: number) {
   return emeraldsFor(petBulkMaxCost(count));
 }
@@ -443,7 +443,7 @@ export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResu
   const gemRun = petBulkUsesEmeralds(total);
   if (gemRun) {
     if ((s.player.gems || 0) < emeraldsFor(unit))
-      throw new GameError(`에메랄드가 부족합니다. (골드 가격이 ${GEM_RATE.toLocaleString()} G 이상인 소환은 에메랄드 전용 · 최대 에메랄드 ${formatGems(petBulkMaxGems(total))}개)`);
+      throw new GameError(`에메랄드가 부족합니다. (연속 소환 ${EMERALD_SUMMON.petBulk.toLocaleString()}회 이상은 에메랄드 전용 · 최대 ${petBulkMaxGems(total).toLocaleString()}개)`);
   } else if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
   const results: PetPullResult[] = [];
   const recs: GachaRecord[] = [];
@@ -452,16 +452,15 @@ export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResu
   let stopReason: PetBulkResult['stopReason'] = 'max';
   while (results.length < total) {
     if (gemRun) {
-      // each 10-pull costs exactly its gold value in emeralds (the run's total is rounded once, so nothing drifts)
-      const owed = emeraldsFor((results.length / 10 + 1) * unit);
-      const due = roundGems(owed - spentGems);
+      // whole emeralds, paid as the run's gold value crosses each one (the first up front)
+      const due = emeraldsFor((results.length / 10 + 1) * unit) - spentGems;
       if (due > 0) {
         if ((s.player.gems || 0) < due) {
           stopReason = 'emerald';
           break;
         }
         spendGems(s, due);
-        spentGems = owed;
+        spentGems += due;
       }
     } else {
       if (s.player.gold < unit) {
@@ -531,12 +530,12 @@ export function charPullPrice(count: CharPullCount) {
   return count === 1 ? CHAR_GACHA.single : CHAR_GACHA.multi * (count / 10);
 }
 
-/** A character summon whose gold price reaches one emerald's worth is paid in emeralds only (none does at today's prices). */
+/** The character 100-pull is paid in emeralds only. */
 export function charPullUsesEmeralds(count: CharPullCount) {
-  return summonUsesEmeralds(charPullPrice(count));
+  return count >= EMERALD_SUMMON.char;
 }
 
-/** Emerald price of an emerald-only character summon (exactly its gold value at the exchange rate). */
+/** Emerald price of an emerald-only character summon (its gold value at the exchange rate, rounded up). */
 export function charPullGems(count: CharPullCount) {
   return charPullUsesEmeralds(count) ? emeraldsFor(charPullPrice(count)) : 0;
 }

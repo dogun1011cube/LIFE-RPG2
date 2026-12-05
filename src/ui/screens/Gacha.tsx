@@ -4,7 +4,7 @@ import { getItem, RARITY_INFO } from '../../data/items';
 import { bulkPremiumPct, GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
 import { AUTO_KEEP_GRADES, autoGachaMaxCost, autoGachaMaxGems, autoGachaStep, autoKeep, autoUnitPrice, autoUsesEmeralds, gachaPull, minAutoKeep, newAutoRun } from '../../game/shop';
-import { emeraldsFor, formatGems, GEM_RATE } from '../../data/gems';
+import { EMERALD_SUMMON, emeraldsFor, GEM_RATE } from '../../data/gems';
 import { GemAmount } from './GemShop';
 import type { Rarity } from '../../game/types';
 import { isAscended, RARITIES } from '../../game/types';
@@ -55,11 +55,9 @@ function EquipBanner() {
   const [last, setLast] = useState<LastPull | null>(null);
   // a long auto run goes in steps: progress between them, and a stop button
   const [prog, setProg] = useState<{ pulled: number; max: number; spent: number; gems: number; gemRun: boolean } | null>(null);
-  // auto runs whose gold price reaches one emerald's worth are paid in emeralds only (exact gold value)
+  // auto runs of EMERALD_SUMMON.equipAuto pulls or more are paid in emeralds only
   const canAuto = (max: number) => (autoUsesEmeralds(max) ? (s.player.gems || 0) >= emeraldsFor(autoUnitPrice(max)) : s.player.gold >= autoUnitPrice(max));
   const autoGem = autoUsesEmeralds(autoMax);
-  // smallest max count that is paid in emeralds (for the notes)
-  const autoGemFrom = GACHA.autoMaxPulls.find(autoUsesEmeralds);
   const stopRef = useRef(false);
   useEffect(() => () => void (stopRef.current = true), []);
 
@@ -113,7 +111,7 @@ function EquipBanner() {
     const pct = bulkPremiumPct(autoMax);
     const cur = autoGem ? '에메랄드' : '골드';
     const priceLine = autoGem
-      ? `에메랄드 전용 (골드 가격 ${GEM_RATE.toLocaleString()} G 이상) · 최대 에메랄드 ${formatGems(autoGachaMaxGems(autoMax))}개 (${maxCost.toLocaleString()} G 가치)\n(1회 ${unit.toLocaleString()} G 가치${pct ? `, 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 정확히 내요)`
+      ? `에메랄드 전용 (${EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상) · 최대 에메랄드 ${autoGachaMaxGems(autoMax).toLocaleString()}개\n(1회 ${unit.toLocaleString()} G 가치${pct ? `, 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 내요)`
       : `1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto.toLocaleString()} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G`;
     const ok = await confirmDialog({
       title: autoGem ? '자동 소환 (에메랄드)' : '자동 소환',
@@ -194,7 +192,7 @@ function EquipBanner() {
               <span style={{ width: (prog.pulled / prog.max) * 100 + '%' }} />
             </div>
             <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
-              <span className="tiny muted">사용 {prog.gemRun ? `에메랄드 ${formatGems(prog.gems)}개` : `${prog.spent.toLocaleString()} G`}</span>
+              <span className="tiny muted">사용 {prog.gemRun ? `에메랄드 ${prog.gems.toLocaleString()}개` : `${prog.spent.toLocaleString()} G`}</span>
               <Btn variant="ghost" size="sm" onClick={() => (stopRef.current = true)}>
                 멈추기
               </Btn>
@@ -340,7 +338,7 @@ function EquipBanner() {
               <select className="input" style={{ width: 150 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
                 {GACHA.autoMaxPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회 · {autoUsesEmeralds(n) ? `에메랄드 최대 ${formatGems(autoGachaMaxGems(n))}개` : `1회 ${autoUnitPrice(n).toLocaleString()} G`}
+                    {n.toLocaleString()}회 · {autoUsesEmeralds(n) ? `에메랄드 최대 ${autoGachaMaxGems(n).toLocaleString()}개` : `1회 ${autoUnitPrice(n).toLocaleString()} G`}
                   </option>
                 ))}
               </select>
@@ -363,12 +361,12 @@ function EquipBanner() {
           <div className="tiny dim" style={{ marginTop: 4 }}>
             {autoGem ? (
               <>
-                최대 에메랄드 {formatGems(autoGachaMaxGems(autoMax))}개 ({autoGachaMaxCost(autoMax).toLocaleString()} G 가치)
+                최대 에메랄드 {autoGachaMaxGems(autoMax).toLocaleString()}개 ({autoGachaMaxCost(autoMax).toLocaleString()} G 가치)
               </>
             ) : (
               <>최대 {autoGachaMaxCost(autoMax).toLocaleString()} G</>
             )}{' '}
-            · <b className="gem-t">골드 가격이 에메랄드 1개({GEM_RATE.toLocaleString()} G) 이상인 소환은 에메랄드로만</b>({autoGemFrom ? `지금은 최대 횟수 ${autoGemFrom.toLocaleString()}회 이상 · ` : ''}골드 가격 ÷ {GEM_RATE.toLocaleString()} G를 소수점까지 그대로, 소환한 만큼만) · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드(에메랄드)가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single.toLocaleString()} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
+            · <b className="gem-t">{EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상은 에메랄드로만 소환</b>(골드 가치를 에메랄드 1개 = {GEM_RATE.toLocaleString()} G로 환산, 소환한 만큼만 · 올림) · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드(에메랄드)가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single.toLocaleString()} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
             <br />
             보관 등급보다 낮은 장비는 가방에 넣지 않고 바로 판매해 골드로 받아요 (소모품·외형은 그대로). {GACHA.autoBagLimit.toLocaleString()}회를 넘게 뽑으면 가방이 넘치지 않도록 보관 등급에 하한이 생겨요
             {keepMin !== 'common' ? (

@@ -3,7 +3,7 @@ import { rankAtLeast, stageReqText } from '../data/ranks';
 import { GACHA, withBulkPremium } from '../data/world';
 import type { Ctx, GrantCache } from './core';
 import { addItem, GameError, gainGold, grantCache, plain, sfx, spendGems, spendGold, toast } from './core';
-import { emeraldsFor, formatGems, GEM_RATE, roundGems, summonUsesEmeralds } from '../data/gems';
+import { EMERALD_SUMMON, emeraldsFor } from '../data/gems';
 import { SELL_RATE } from './inventory';
 import { pickBalanced, rollItemOfRarity } from './loot';
 import { unlockStage } from './progression';
@@ -155,10 +155,10 @@ export interface AutoGachaResult {
   soldGold: number;
   /** 'gold' / 'emerald' = stopped when that currency ran out. */
   stopReason: 'target' | 'max' | 'gold' | 'emerald' | 'user';
-  /** Gold spent (gold runs) and emeralds spent (emerald runs: exactly the gold value of the pulls made). */
+  /** Gold spent (gold runs) and emeralds spent (emerald runs of EMERALD_SUMMON.equipAuto+ pulls). */
   spent: number;
   spentGems: number;
-  /** What the run is paid with: runs that can cost one emerald's worth of gold or more take emeralds only. */
+  /** What the run is paid with: runs of EMERALD_SUMMON.equipAuto pulls or more take emeralds only. */
   currency: 'gold' | 'emerald';
   bestIndex: number;
   /** Price of each pull in this run (auto price + bulk premium for its max count). */
@@ -184,12 +184,12 @@ export function autoGachaMaxCost(maxPulls: number) {
   return autoUnitPrice(maxPulls) * autoPulls(maxPulls);
 }
 
-/** Auto runs whose gold price (the most they can cost) reaches one emerald's worth are paid in emeralds only. */
+/** Auto runs this big are paid in emeralds only. */
 export function autoUsesEmeralds(maxPulls: number) {
-  return summonUsesEmeralds(autoGachaMaxCost(maxPulls));
+  return autoPulls(maxPulls) >= EMERALD_SUMMON.equipAuto;
 }
 
-/** Most emeralds an emerald auto run can cost (exactly its gold value at the exchange rate). */
+/** Most emeralds an emerald auto run can cost (its gold value at the exchange rate, rounded up). */
 export function autoGachaMaxGems(maxPulls: number) {
   return emeraldsFor(autoGachaMaxCost(maxPulls));
 }
@@ -254,7 +254,7 @@ export function autoGachaStep(s: GameState, ctx: Ctx, run: AutoGachaResult, limi
   if (run.pulled === 0) {
     if (gemRun) {
       if ((s.player.gems || 0) < emeraldsFor(unit))
-        throw new GameError(`에메랄드가 부족합니다. (골드 가격이 ${GEM_RATE.toLocaleString()} G 이상인 소환은 에메랄드 전용 · 최대 에메랄드 ${formatGems(autoGachaMaxGems(run.maxPulls))}개)`);
+        throw new GameError(`에메랄드가 부족합니다. (자동 소환 ${EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상은 에메랄드 전용 · 최대 ${autoGachaMaxGems(run.maxPulls).toLocaleString()}개)`);
     } else if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${unit.toLocaleString()} G)`);
     s.stats.autoGachaRuns += 1;
   }
@@ -268,9 +268,8 @@ export function autoGachaStep(s: GameState, ctx: Ctx, run: AutoGachaResult, limi
   let bestIdx = run.results.length ? RARITIES.indexOf(run.results[run.bestIndex].rarity) : -1;
   while (run.pulled < end) {
     if (gemRun) {
-      // each pull costs exactly its gold value in emeralds (the run's total is rounded once, so nothing drifts)
-      const owed = emeraldsFor((run.pulled + 1) * unit);
-      const due = roundGems(owed - run.spentGems);
+      // emeralds are whole: pay as the run's gold value crosses each emerald (the first one up front)
+      const due = emeraldsFor((run.pulled + 1) * unit) - run.spentGems;
       if (due > 0) {
         if ((s.player.gems || 0) < due) {
           run.stopReason = 'emerald';
@@ -278,7 +277,7 @@ export function autoGachaStep(s: GameState, ctx: Ctx, run: AutoGachaResult, limi
           break;
         }
         spendGems(s, due);
-        run.spentGems = owed;
+        run.spentGems += due;
       }
     } else {
       if (s.player.gold < unit) {
