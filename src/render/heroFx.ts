@@ -1260,7 +1260,7 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
     }
     case 'tt_balance': {
       if (first) {
-        // 균형의 심판: the five stars gather, the titan's shadow rises
+        // 핑거 스냅: the stones gather, the titan's shadow rises
         s.addFx({ kind: 'phantom', dur: 2600, x: s.hero.x - 10, y: s.hero.y + 10, r: 8, color: c1, w: 0.4, sprite: 'hero_titan', ...back });
         s.addFx({ kind: 'gems', dur: 1100, x: hand.x, y: hand.y, r: 22, color: c1 });
         await s.wait(1000);

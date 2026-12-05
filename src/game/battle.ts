@@ -482,7 +482,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       });
     }
     if (skill.cycleTypes) {
-      if (total > 0) ev.push({ k: 'text', text: '다섯 원소가 차례로 몰아친다!', tone: 'good' });
+      if (total > 0) ev.push({ k: 'text', text: '스톤의 힘이 차례로 몰아친다!', tone: 'good' });
     } else if (total > 0 && affinityOf(m.defId).weak.includes(p.atkType)) ev.push({ k: 'text', text: '약점을 찔렀다!', tone: 'good' });
     else if (total > 0 && affinityOf(m.defId).resist.includes(p.atkType)) ev.push({ k: 'text', text: '내성 때문에 피해가 줄었다…', tone: 'info' });
     else if (total > 0 && affinityOf(m.defId).immune.includes(p.atkType)) ev.push({ k: 'text', text: '거의 통하지 않는다…', tone: 'info' });

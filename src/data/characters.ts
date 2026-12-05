@@ -223,8 +223,8 @@ const WITCH_MODS = { hp: 2.9, def: 2.7, atk: 2.9, matk: 2.9, crit: 12 };
 
 export const WITCH: CharacterDef = {
   id: 'witch',
-  name: '루나리아',
-  title: '혼돈의 마녀',
+  name: '완다',
+  title: '스칼렛 위치',
   type: 'magic',
   rarity: 'mythic',
   color: '#ff3d7f',
@@ -243,7 +243,7 @@ export const WITCH: CharacterDef = {
 export const WITCH_FORMS: CharacterDef[] = [
   {
     id: 'void',
-    name: '녹스',
+    name: '보이드',
     title: '공허의 화신',
     type: 'poison',
     rarity: 'mythic',
@@ -261,7 +261,7 @@ export const WITCH_FORMS: CharacterDef[] = [
   },
   {
     id: 'armor',
-    name: '아크',
+    name: '아이언맨',
     title: '강철의 발명가',
     type: 'fire',
     rarity: 'mythic',
@@ -279,8 +279,8 @@ export const WITCH_FORMS: CharacterDef[] = [
   },
   {
     id: 'doom',
-    name: '모르두스',
-    title: '철가면 군주',
+    name: '닥터 둠',
+    title: '라트베리아의 군주',
     type: 'magic',
     rarity: 'mythic',
     color: '#b197fc',
@@ -297,26 +297,26 @@ export const WITCH_FORMS: CharacterDef[] = [
   },
   {
     id: 'titan',
-    name: '볼투스',
-    title: '별의 건틀릿 거신',
+    name: '타노스',
+    title: '매드 타이탄',
     type: 'phys',
     rarity: 'mythic',
     color: '#ffa94d',
-    desc: '다섯 원소의 별을 박은 건틀릿을 낀 거신. 주먹 하나로 산을 부수고, 우주의 균형을 맞춘다며 전장을 반으로 지운다.',
+    desc: '스톤을 박은 건틀릿을 낀 매드 타이탄. 주먹 하나로 산을 부수고, 우주의 균형을 맞춘다며 손가락을 튕겨 전장의 절반을 지운다.',
     tier: 'form',
     sprite: 'hero_titan',
     mods: WITCH_MODS,
     skills: [
       { id: 'tt_q', key: 'Q', name: '거신의 주먹', desc: '건틀릿으로 내리친다. (물리 ×2.3, 치명타 +20%)', mpPct: 6, cd: 0, power: 2.3, critBonus: 20, fx: 'tt_fist' },
-      { id: 'tt_w', key: 'W', name: '오원소 건틀릿', desc: '건틀릿의 다섯 별이 차례로 빛난다. (물리→마법→화염→독→신성 ×0.95 × 5회, 매 타격 약점 판정)', mpPct: 12, cd: 3, power: 0.95, hits: 5, cycleTypes: ['phys', 'magic', 'fire', 'poison', 'holy'], fx: 'tt_gauntlet' },
+      { id: 'tt_w', key: 'W', name: '인피니티 건틀릿', desc: '건틀릿의 스톤이 차례로 빛난다. (물리→마법→화염→독→신성 ×0.95 × 5회, 매 타격 약점 판정)', mpPct: 12, cd: 3, power: 0.95, hits: 5, cycleTypes: ['phys', 'magic', 'fire', 'poison', 'holy'], fx: 'tt_gauntlet' },
       { id: 'tt_e', key: 'E', name: '거신의 포효', desc: '대지가 흔들리는 포효. (3턴간 공격 +50%, 3턴간 적 방어 −30%)', mpPct: 12, cd: 4, buff: { atkPct: 50, turns: 3 }, defDown: { pct: 30, turns: 3 }, fx: 'tt_roar' },
-      { id: 'tt_r', key: 'R', name: '균형의 심판', desc: '다섯 별이 동시에 빛나며 균형을 맞춘다. (물리 ×3.0 + 적 현재 HP 40% 삭제 · 보스는 14%)', mpPct: 34, cd: 6, power: 3.0, hpCut: 0.4, fx: 'tt_balance' },
+      { id: 'tt_r', key: 'R', name: '핑거 스냅', desc: '모든 스톤이 빛나고, 손가락을 튕겨 균형을 맞춘다. (물리 ×3.0 + 적 현재 HP 40% 삭제 · 보스는 14%)', mpPct: 34, cd: 6, power: 3.0, hpCut: 0.4, fx: 'tt_balance' },
     ],
   },
   {
     id: 'time',
-    name: '에온',
-    title: '시간 정복자',
+    name: '캉',
+    title: '정복자',
     type: 'holy',
     rarity: 'mythic',
     color: '#38d9a9',
