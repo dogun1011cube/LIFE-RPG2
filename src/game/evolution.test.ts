@@ -31,7 +31,7 @@ function rich(shards = 0, stage = 0): GameState {
     d.ownedCharacters = [...ALL];
     d.charShards = Object.fromEntries(ALL.map((id) => [id, shards]));
     d.charStage = Object.fromEntries(ALL.map((id) => [id, stage]));
-    d.player.gold = 500_000_000;
+    d.player.gold = 5_000_000_000;
   });
 }
 
@@ -51,6 +51,8 @@ describe('character evolution', () => {
       expect(CHAR_STAGES[i].statMult).toBeGreaterThan(CHAR_STAGES[i - 1].statMult);
       expect(CHAR_STAGES[i].skillMult).toBeGreaterThan(CHAR_STAGES[i - 1].skillMult);
     }
+    // reaching Legendary costs 500,000,000 G in all (1 : 5 : 20 : 80)
+    expect(CHAR_STAGES.reduce((sum, x) => sum + (x.cost?.gold ?? 0), 0)).toBe(500_000_000);
     for (const c of CHARACTERS) {
       expect(c.evoNames?.length).toBe(4);
       expect(c.evoUlt?.key).toBe('R');
