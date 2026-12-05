@@ -251,7 +251,7 @@ function EquipBanner() {
               <select className="input" style={{ width: 150 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
                 {GACHA.autoMaxPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회 · 1회 {autoUnitPrice(n)} G
+                    {n.toLocaleString()}회 · 1회 {autoUnitPrice(n).toLocaleString()} G
                   </option>
                 ))}
               </select>

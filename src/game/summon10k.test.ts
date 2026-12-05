@@ -96,20 +96,20 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
 });
 
 describe('bulk premium: the more pulls at once, the higher the price per pull', () => {
-  it('climbs from +0% to +100% across the run sizes', () => {
+  it('climbs from +0% to +200% across the run sizes', () => {
     expect(BULK_PREMIUM[0]).toEqual([50, 0]);
-    expect(BULK_PREMIUM[BULK_PREMIUM.length - 1]).toEqual([10_000, 100]);
+    expect(BULK_PREMIUM[BULK_PREMIUM.length - 1]).toEqual([10_000, 200]);
     for (let i = 1; i < BULK_PREMIUM.length; i++) {
       expect(BULK_PREMIUM[i][0]).toBeGreaterThan(BULK_PREMIUM[i - 1][0]);
       expect(BULK_PREMIUM[i][1]).toBeGreaterThan(BULK_PREMIUM[i - 1][1]);
     }
-    expect([10, 50, 100, 300, 500, 1000, 2000, 3000, 5000, 10_000].map(bulkPremiumPct)).toEqual([0, 0, 10, 20, 30, 40, 60, 60, 80, 100]);
-    expect(withBulkPremium(1800, 10_000)).toBe(3600);
+    expect([10, 50, 100, 300, 500, 1000, 2000, 3000, 5000, 10_000].map(bulkPremiumPct)).toEqual([0, 0, 20, 40, 60, 80, 120, 120, 160, 200]);
+    expect(withBulkPremium(3600, 10_000)).toBe(10_800);
   });
 
   it('equipment auto summon: bigger max count → pricier pulls (never below the auto price)', () => {
     expect(autoUnitPrice(30)).toBe(GACHA.auto);
-    expect(autoUnitPrice(10_000)).toBe(GACHA.auto * 2);
+    expect(autoUnitPrice(10_000)).toBe(GACHA.auto * 3);
     let prev = 0;
     for (const n of GACHA.autoMaxPulls) {
       expect(autoUnitPrice(n)).toBeGreaterThanOrEqual(prev);
@@ -125,7 +125,7 @@ describe('bulk premium: the more pulls at once, the higher the price per pull', 
   it('pet bulk summon: small runs cost the plain 10-pull price, big runs a premium', () => {
     expect(petBulkUnitPrice(10)).toBe(PET_GACHA.multi);
     expect(petBulkUnitPrice(50)).toBe(PET_GACHA.multi);
-    expect(petBulkUnitPrice(10_000)).toBe(PET_GACHA.multi * 2);
+    expect(petBulkUnitPrice(10_000)).toBe(PET_GACHA.multi * 3);
     let prev = 0;
     for (const n of PET_GACHA.bulkPulls) {
       expect(petBulkUnitPrice(n)).toBeGreaterThanOrEqual(prev);

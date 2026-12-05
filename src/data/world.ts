@@ -68,9 +68,9 @@ const MINE_THEMES: { name: string; desc: string }[] = [
 
 const HAND_MADE_DEPTHS: MineDepth[] = [
   { depth: 1, name: '얕은 갱도', desc: '입구 근처의 갱도. 몬스터가 나보다 조금 약하다.', levelOffset: -2, waves: 3, goldMult: 1, minLevel: 1 },
-  { depth: 2, name: '깊은 갱도', desc: '어둠 속에서 금빛이 번쩍인다. 나와 같은 레벨의 몬스터.', levelOffset: 0, waves: 3, goldMult: 2.5, minLevel: 10 },
-  { depth: 3, name: '황금 광맥', desc: '벽 전체가 금으로 된 광맥. 몬스터가 더 강하고 4연전.', levelOffset: 2, waves: 4, goldMult: 4.5, minLevel: 25 },
-  { depth: 4, name: '용의 금고', desc: '마지막에 금화 더미 위에 잠든 황금 용이 깨어난다.', levelOffset: 3, waves: 4, goldMult: 7.5, minLevel: 40, finale: 'gold_dragon' },
+  { depth: 2, name: '깊은 갱도', desc: '어둠 속에서 금빛이 번쩍인다. 나와 같은 레벨의 몬스터.', levelOffset: 0, waves: 3, goldMult: 1.2, minLevel: 10 },
+  { depth: 3, name: '황금 광맥', desc: '벽 전체가 금으로 된 광맥. 몬스터가 더 강하고 4연전.', levelOffset: 2, waves: 4, goldMult: 1.5, minLevel: 25 },
+  { depth: 4, name: '용의 금고', desc: '마지막에 금화 더미 위에 잠든 황금 용이 깨어난다.', levelOffset: 3, waves: 4, goldMult: 2, minLevel: 40, finale: 'gold_dragon' },
 ];
 
 export const MINE = {
@@ -116,8 +116,9 @@ export function getMineDepth(depth: number): MineDepth {
     // what keeps growing is the reward
     levelOffset: 3,
     waves: 4,
-    // keeps climbing from B4's ×7.5: +2 per depth
-    goldMult: round1(last.goldMult + 2 * k),
+    // climbs gently from B4's ×2 (+0.1 per depth): the monsters' own gold already grows
+    // with their level, so a steep multiplier on top would explode deep down
+    goldMult: round1(last.goldMult + 0.1 * k),
     minLevel,
     finale: 'gold_dragon',
     // the Treasure Goblin gets a little more common the deeper you go (up to 25%)
@@ -137,9 +138,9 @@ export function getLocation(id: string) {
 
 // ── Gacha ───────────────────────────────────────────────────
 export const GACHA = {
-  single: 150,
-  multi: 1350,
-  auto: 250, // per pull — auto summon is a premium convenience (single 150, 10-pull 135)
+  single: 300,
+  multi: 2700,
+  auto: 500, // per pull — auto summon is a premium convenience (single 300, 10-pull 270)
   autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000] as const,
   /** Hard cap for one auto-summon run. */
   autoMaxCap: 10000,
@@ -162,13 +163,13 @@ export const GACHA = {
  */
 export const BULK_PREMIUM: [number, number][] = [
   [50, 0],
-  [100, 10],
-  [300, 20],
-  [500, 30],
-  [1000, 40],
-  [3000, 60],
-  [5000, 80],
-  [10000, 100],
+  [100, 20],
+  [300, 40],
+  [500, 60],
+  [1000, 80],
+  [3000, 120],
+  [5000, 160],
+  [10000, 200],
 ];
 
 /** Premium (%) for a run of `count` pulls. */

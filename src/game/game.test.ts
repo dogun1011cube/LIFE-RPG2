@@ -301,7 +301,7 @@ describe('economy', () => {
     });
     const { s: s1, out } = run(s, (d, c) => gachaPull(d, c, 10));
     expect(out.length).toBe(10);
-    expect(s1.player.gold).toBe(5000 - 1350 + out.reduce((a, r) => a + (r.converted || 0), 0));
+    expect(s1.player.gold).toBe(5000 - GACHA.multi + out.reduce((a, r) => a + (r.converted || 0), 0));
     expect(out.some((r) => ['rare', 'epic', 'legendary', 'mythic'].includes(r.rarity))).toBe(true);
     expect(s1.gacha.history.length).toBe(10);
   });
@@ -1479,12 +1479,14 @@ describe('golden mine, hotkeys round', () => {
     expect(totalRewards(b).exp).toBe(Math.round(sumExp * MINE.expMult));
   });
 
-  it('the deepest open depth is by far the best gold per run, and deeper always pays more', () => {
-    for (const lv of [5, 20, 60, 150, 400]) {
+  it('the deepest open depth is by far the best gold per run (but not absurdly), and deeper always pays more', () => {
+    for (const lv of [5, 20, 60, 150, 400, 999]) {
       const s = lvState(lv);
       const forestPerRun = monsterBase(Math.max(1, lv - 2)).gold;
       const deepest = deepestMineDepth(lv);
       expect(mineGoldEstimate(s, deepest).gold).toBeGreaterThan(forestPerRun * 8);
+      // the depth multiplier climbs gently, so deep runs don't explode (was ~8,000× a forest fight at Lv 999)
+      expect(mineGoldEstimate(s, deepest).gold, `Lv${lv}`).toBeLessThan(forestPerRun * 500);
       for (let k = 2; k <= deepest; k++) expect(mineGoldEstimate(s, k).gold, `Lv${lv} B${k}`).toBeGreaterThan(mineGoldEstimate(s, k - 1).gold);
     }
   });
@@ -1501,6 +1503,7 @@ describe('golden mine, hotkeys round', () => {
       const dp = getMineDepth(n);
       expect(dp.depth).toBe(n);
       expect(dp.goldMult).toBeGreaterThan(prev.goldMult);
+      expect(dp.goldMult).toBeLessThanOrEqual(2 + 0.1 * (n - 4) + 1e-9);
       expect(dp.waves).toBe(4);
       expect(dp.finale).toBe('gold_dragon');
       expect(dp.goblinChance!).toBeGreaterThanOrEqual(prev.goblinChance ?? MINE.goblinChance);
