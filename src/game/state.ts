@@ -1,4 +1,5 @@
-import { STARTER_CHARACTER } from '../data/characters';
+import { STARTER_CHARACTER, WITCH } from '../data/characters';
+import { STAGE_MAX } from '../data/evolution';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
 import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
@@ -108,6 +109,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     gacha: { pulls: 0, pity: 0, charPity: 0, charPulls: 0, petPulls: 0, petPity: 0, history: [] },
     pets: [],
     charShards: {},
+    charStage: {},
     idle: { startedAt: null },
     attendance: { lastDay: 0, streak: 0, total: 0 },
     stats: defaultStats(),
@@ -150,9 +152,14 @@ export function normalizeState(raw: unknown): GameState {
   // saves made before unlock stages existed: don't re-announce stages already reached
   if (isObj(raw) && raw.stageSeen === undefined) s.stageSeen = unlockStage(s);
   // characters: the starter is always owned; the active one must be owned
+  // (after the chaos-witch fusion the five base characters live on in the witch instead)
   if (!Array.isArray(s.ownedCharacters)) s.ownedCharacters = [STARTER_CHARACTER];
-  if (!s.ownedCharacters.includes(STARTER_CHARACTER)) s.ownedCharacters.unshift(STARTER_CHARACTER);
-  if (!s.ownedCharacters.includes(s.player.activeCharacter)) s.player.activeCharacter = STARTER_CHARACTER;
+  const witch = s.ownedCharacters.includes(WITCH.id);
+  if (!witch && !s.ownedCharacters.includes(STARTER_CHARACTER)) s.ownedCharacters.unshift(STARTER_CHARACTER);
+  if (!s.ownedCharacters.includes(s.player.activeCharacter)) s.player.activeCharacter = witch ? WITCH.id : STARTER_CHARACTER;
+  // evolution stages: whole numbers 0…4
+  if (!isObj(s.charStage)) s.charStage = {};
+  for (const k of Object.keys(s.charStage)) s.charStage[k] = Math.max(0, Math.min(STAGE_MAX, Math.floor(Number(s.charStage[k])) || 0));
   // pets: the active pet must exist
   if (!Array.isArray(s.pets)) s.pets = [];
   if (s.player.activePet && !s.pets.some((p) => p.uid === s.player.activePet)) s.player.activePet = null;

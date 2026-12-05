@@ -10,7 +10,7 @@ import { useGame } from '../../store/store';
 import { Bar, HeroSprite, ItemSlot, PixelIcon, RankBadge, Win } from '../components';
 import { heroTitle } from '../heroLook';
 import { go } from '../uiStore';
-import { CharacterDetail, CharacterPicker } from '../CharacterPanel';
+import { CharacterDetail, CharacterPicker, EvolutionPanel } from '../CharacterPanel';
 import { SetBonusSummary } from '../GearInfo';
 
 const SLOT_ICON: Record<string, string> = { weapon: 'sword', helmet: 'helmet', armor: 'armor', gloves: 'gloves', boots: 'boots', acc1: 'ring', acc2: 'amulet' };
@@ -219,6 +219,8 @@ export function Status() {
           <div className="sep" />
           <CharacterDetail state={s} />
         </Win>
+
+        <EvolutionPanel />
       </div>
     </div>
   );

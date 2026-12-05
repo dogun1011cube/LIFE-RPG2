@@ -1,13 +1,16 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
-import { ATK_INFO, CHARACTERS, getCharacter } from '../../data/characters';
+import { ATK_INFO, CHARACTERS, FORM_SHARDS, getCharacter, WITCH, WITCH_FORMS } from '../../data/characters';
+import { COPY_SHARDS } from '../../data/evolution';
+import { charSummonPool, hasWitch } from '../../game/evolution';
+import { charStageOf } from '../../game/progression';
 import { RARITY_INFO } from '../../data/items';
 import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
 import type { CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
-import { charGachaPull, charShards, lockedCharacters, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import { charGachaPull, charShards, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
 import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
-import { CharFace } from '../CharacterPanel';
+import { CharFace, EvoFace, EvoReveal, StageBadge } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
 import { Btn, PixelIcon, Win } from '../components';
 import { confirmDialog, go, useHotkey } from '../uiStore';
@@ -196,9 +199,15 @@ export function PetRarityText({ rarity, children }: { rarity: PetRarity; childre
 export function CharBanner() {
   const s = useGame();
   const r = useReveal();
-  const locked = lockedCharacters(s);
-  const allOwned = locked.length === 0;
-  const need = CHAR_GACHA.shardsToUnlock;
+  const pool = charSummonPool(s);
+  const allOwned = pool.ids.length === 0;
+  const witch = hasWitch(s);
+  const need = witch ? FORM_SHARDS : CHAR_GACHA.shardsToUnlock;
+  const [formReveal, setFormReveal] = useState<string | null>(null);
+  const unlock = (id: string) => {
+    const res = act((d, cx) => unlockCharacter(d, cx, id));
+    if (res.ok && witch) setFormReveal(id);
+  };
   const rp = useRepeatPull<1 | 10>(r, (n) => pull(n), (n) => (n === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single), s.player.gold, 1, allOwned);
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => charGachaPull(d, c, n));
@@ -224,7 +233,17 @@ export function CharBanner() {
           ),
           color: RARITY_INFO[tier].color,
           label: `${ch.name} · ${ATK_INFO[ch.type].ko}`,
-          note: x.ready ? <div className="tiny gold-t">해금 가능! ({x.total}/{need})</div> : <div className="tiny muted">{x.total}/{need}</div>,
+          note: x.owned ? (
+            <div className="tiny blue-t">
+              복제본 {Math.floor(x.total / COPY_SHARDS)}명 <span className="dim">({x.total % COPY_SHARDS}/{COPY_SHARDS})</span>
+            </div>
+          ) : x.ready ? (
+            <div className="tiny gold-t">해금 가능! ({x.total}/{x.need})</div>
+          ) : (
+            <div className="tiny muted">
+              {x.total}/{x.need}
+            </div>
+          ),
           tier,
           level: x.shards >= 10 ? 2 : x.shards >= 5 ? 1 : 0,
         };
@@ -234,8 +253,13 @@ export function CharBanner() {
   return (
     <div className="gacha">
       {r.starFall}
-      <Win className="gacha-stage" color="purple" title="HERO SUMMON" sub="캐릭터 소환 · 조각">
-        <Altar phase={r.phase} color={r.bestColor} hint={allOwned ? '모든 캐릭터를 모았어요!' : `동료의 조각을 모은다 · ${need}개면 해금`} />
+      {formReveal && <EvoReveal r={{ kind: 'form', id: formReveal }} onClose={() => setFormReveal(null)} />}
+      <Win className="gacha-stage" color="purple" title={witch ? 'CHAOS SUMMON' : 'HERO SUMMON'} sub={witch ? '혼돈의 마녀 · 변신 형태 조각' : '캐릭터 소환 · 조각'}>
+        <Altar
+          phase={r.phase}
+          color={r.bestColor}
+          hint={allOwned ? pool.done ?? '모두 모았어요!' : witch ? `변신 형태의 조각을 모은다 · ${FORM_SHARDS}개면 해금` : `동료의 조각을 모은다 · ${need}개면 해금 · 보유 캐릭터는 복제본`}
+        />
         <Cards r={r} />
         <div className="gacha-actions">
           {r.done && (
@@ -260,20 +284,30 @@ export function CharBanner() {
           <span className="tiny dim">
             <span className="kbd">G</span> 이어서 소환
           </span>
-          <span className="muted">{allOwned ? '모든 캐릭터 보유' : `조각 ${need}개 = 캐릭터 1명`}</span>
+          <span className="muted">{allOwned ? '소환 완료' : witch ? `조각 ${FORM_SHARDS}개 = 형태 1개` : `조각 ${need}개 = 캐릭터 1명`}</span>
         </div>
       </Win>
-      <Win className="gacha-info" title="CHARACTERS" sub="조각 · 해금">
+      <Win className="gacha-info" title={witch ? 'FORMS' : 'CHARACTERS'} sub={witch ? '변신 형태 · 조각 500개' : '조각 · 해금 · 복제본'}>
         <div className="col">
-          {CHARACTERS.map((c) => {
+          {witch && (
+            <div className="char-line owned">
+              <span className="char-mini">
+                <EvoFace ch={WITCH} stage={4} size={2} />
+              </span>
+              <span className="grow">
+                <b style={{ color: WITCH.color }}>{WITCH.title}</b> <span className="tiny muted">{WITCH.name} · 해금한 형태로 전투 중 변신</span>
+              </span>
+              <span className="stage-badge sm chaos">CHAOS</span>
+            </div>
+          )}
+          {(witch ? WITCH_FORMS : CHARACTERS).map((c) => {
             const owned = s.ownedCharacters.includes(c.id);
             const have = charShards(s, c.id);
             const ready = !owned && have >= need;
+            const stage = charStageOf(s, c.id);
             return (
               <div key={c.id} className={`char-line ${owned ? 'owned' : ''} ${ready ? 'ready' : ''}`}>
-                <span className={`char-mini ${owned || have > 0 ? '' : 'silhouette'}`}>
-                  <CharFace ch={c} size={2} />
-                </span>
+                <span className={`char-mini ${owned || have > 0 ? '' : 'silhouette'}`}>{owned ? <EvoFace ch={c} stage={stage} size={2} /> : <CharFace ch={c} size={2} />}</span>
                 <span className="grow col" style={{ gap: 2 }}>
                   <span>
                     <b style={{ color: c.color }}>{c.title}</b> <span className="tiny muted">{c.name} · {ATK_INFO[c.type].ko}</span>
@@ -286,13 +320,22 @@ export function CharBanner() {
                       </b>
                     </span>
                   )}
+                  {owned && !witch && (
+                    <span className="tiny blue-t">
+                      복제본 {Math.floor(have / COPY_SHARDS)}명 <span className="dim">(+{have % COPY_SHARDS}/{COPY_SHARDS})</span>
+                    </span>
+                  )}
                 </span>
                 {owned ? (
-                  <span className="tag" style={{ background: 'var(--green)', color: '#000' }}>
-                    보유
-                  </span>
+                  witch ? (
+                    <span className="tag" style={{ background: c.color, color: '#000' }}>
+                      해금
+                    </span>
+                  ) : (
+                    <StageBadge stage={stage} small />
+                  )
                 ) : ready ? (
-                  <Btn size="sm" variant="gold" onClick={() => act((d, cx) => unlockCharacter(d, cx, c.id))}>
+                  <Btn size="sm" variant="gold" onClick={() => unlock(c.id)}>
                     해금
                   </Btn>
                 ) : (
@@ -303,11 +346,19 @@ export function CharBanner() {
           })}
           <div className="sep" />
           <div className="tiny muted">
-            · 매 소환마다 아직 없는 캐릭터 중 한 명의 <b>조각</b>이 나와요. (꽝 없음)
-            <br />· 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')}
-            <br />· 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정.
-            <br />· 조각 {need}개를 모으면 <b>해금</b> 버튼이 생겨요. 50개를 넘긴 조각은 해금할 때 1개당 {CHAR_GACHA.leftoverGold} G로 바꿔 드려요.
-            <br />· 이미 가진 캐릭터의 조각은 나오지 않아요.
+            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정. (꽝 없음)
+            {witch ? (
+              <>
+                <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {CHAR_GACHA.leftoverGold} G가 돼요.
+                <br />· 해금한 형태는 전투 중 <span className="kbd">T</span>로 변신해서 써요.
+              </>
+            ) : (
+              <>
+                <br />· 아직 없는 캐릭터가 먼저 나오고, 모두 해금하면 진화에 필요한 캐릭터의 조각이 나와요.
+                <br />· 이미 가진 캐릭터의 조각 {COPY_SHARDS}개 = <b>복제본</b> 1명. 복제본 5명 + 골드로 진화해요 (스테이터스 → EVOLUTION).
+                <br />· Legendary 다섯 명을 융합하면 혼돈의 마녀가 깨어나고, 이 소환은 변신 형태 소환으로 바뀌어요.
+              </>
+            )}
           </div>
         </div>
       </Win>

@@ -7,6 +7,8 @@ import { PETS } from '../data/pets';
 import type { PetKind } from '../data/pets';
 import { ATK_INFO } from '../data/characters';
 import type { HeroSpriteId } from './sprites';
+import type { HeroLook } from './heroFx';
+import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, isEpicFx, playTransform } from './heroFx';
 
 // ─────────────────────────────────────────────────────────────
 // Canvas battle renderer (logical 320×180, scaled up pixelated).
@@ -42,7 +44,7 @@ interface FloatText {
   label?: string;
 }
 
-interface Fx {
+export interface Fx {
   kind: string;
   t0: number;
   dur: number;
@@ -62,9 +64,11 @@ interface Fx {
   squash?: number;
   seed?: number;
   layer?: 'back';
+  /** Sprite drawn by the phantom / clone effects. */
+  sprite?: string;
 }
 
-interface SkillCtx {
+export interface SkillCtx {
   fx: string;
   ult: boolean;
   color: string;
@@ -78,6 +82,10 @@ interface CutIn {
   name: string;
   key: string;
   color: string;
+  /** Layered cut-in of evolved / chaos ultimates and transformations. */
+  epic?: boolean;
+  color2?: string;
+  label?: string;
 }
 
 interface SceneMonster {
@@ -99,6 +107,8 @@ interface SceneMonster {
   enterT0: number;
   charging: boolean;
   gone: boolean;
+  /** Actions the monster still loses (stun stars over its head). */
+  stun: number;
 }
 
 export const FX_COLOR: Record<string, string> = {
@@ -116,7 +126,11 @@ export const FX_COLOR2: Record<string, string> = {
   poison: '#d8f5a2', venom: '#9c36b5', mist: '#e9fac8', plague: '#9c36b5',
   holy: '#ffffff', holypillar: '#ffe066', heal: '#ffffff', judge: '#ffffff',
 };
-export const MELEE_FX: string[] = ['slash', 'cleave', 'insight', 'gravity', 'melee'];
+for (const [k, [a, b]] of Object.entries(EPIC_COLORS)) {
+  FX_COLOR[k] = a;
+  FX_COLOR2[k] = b;
+}
+export const MELEE_FX: string[] = ['slash', 'cleave', 'insight', 'gravity', 'melee', 'tt_fist'];
 
 const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
@@ -150,6 +164,8 @@ export class BattleScene {
   bg: BgId = 'forest';
   heroImg: HTMLCanvasElement;
   heroAura: string | null = null;
+  /** Evolution stage / witch form look (glow, wings, crown, form decorations). */
+  heroLook: HeroLook | null = null;
   /** Deployed pets, lead first (each floats at its own spot next to the hero). */
   pets: ScenePet[] = [];
   hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
@@ -205,9 +221,10 @@ export class BattleScene {
     this.bg = bg;
   }
 
-  setHero(sprite: HeroSpriteId, palette: Record<string, string>, aura: string | null) {
+  setHero(sprite: HeroSpriteId, palette: Record<string, string>, aura: string | null, look: HeroLook | null = null) {
     this.heroImg = spriteCanvas(sprite, palette);
     this.heroAura = aura;
+    this.heroLook = look;
   }
 
   /** The pet floating next to the hero (null = none) — kept for single-pet callers. */
@@ -254,6 +271,7 @@ export class BattleScene {
       enterT0: entering ? this.now() : 0,
       charging: false,
       gone: false,
+      stun: 0,
     };
   }
 
@@ -623,6 +641,27 @@ export class BattleScene {
         m.gone = true;
         break;
       }
+      case 'pTransform': {
+        await playTransform(this, ev.form, ev.from);
+        break;
+      }
+      case 'mStun': {
+        if (!m) break;
+        m.stun = ev.turns;
+        const c = this.monsterCenter();
+        if (ev.skip) {
+          this.text('행동 불가', c.x, c.y - c.h / 2 - 8, '#ffe066', 11, 'STUN', 900);
+          this.burst(c.x, c.y - c.h / 2, ['#ffe066', '#ffffff'], 10, 50, 0, 1, 0.6, true, 'plus');
+          m.shakeUntil = this.now() + 200;
+          await this.wait(520);
+        } else {
+          this.text('STUN!', c.x, c.y - c.h / 2 - 10, '#ffe066', 14, `${ev.turns}턴`, 1000);
+          this.addFx({ kind: 'shock', dur: 420, x: c.x, y: c.y - c.h / 2, r: 4, r2: 26, w: 2, color: '#ffe066', color2: '#ffffff' });
+          this.burst(c.x, c.y - c.h / 2, ['#ffe066', '#ffffff'], 16, 70, 0, 1, 0.6, true, 'plus');
+          await this.wait(420);
+        }
+        break;
+      }
       case 'wave': {
         this.setMonster(ev.monster, true);
         await this.wait(500);
@@ -657,6 +696,7 @@ export class BattleScene {
     const col = FX_COLOR[fx] || '#74c0fc';
     const col2 = FX_COLOR2[fx] || '#ffffff';
     this.skill = { fx, ult, color: col, n: 0 };
+    if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult);
     const h = this.heroCenter();
     const melee = MELEE_FX.includes(fx);
     this.hero.castUntil = this.now() + (ult ? 1500 : 700) / this.speed;
@@ -683,7 +723,7 @@ export class BattleScene {
   }
 
   /** Damage text / monster reaction shared by every skill hit. */
-  private async impact(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx, opts: { big?: boolean; hold?: number } = {}) {
+  async impact(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx, opts: { big?: boolean; hold?: number } = {}) {
     const c = this.monsterCenter();
     const m = this.monster;
     const cb = this.onImpact;
@@ -708,7 +748,7 @@ export class BattleScene {
   }
 
   /** Hero afterimages between two x offsets. */
-  private ghosts(fromX: number, toX: number, n: number, color: string) {
+  ghosts(fromX: number, toX: number, n: number, color: string) {
     for (let i = 0; i < n; i++) {
       const k = (i + 1) / (n + 1);
       this.fx.push({ kind: 'ghost', t0: this.now() + i * 18, dur: 320, x: this.hero.x + fromX + (toX - fromX) * k, y: this.hero.y, color });
@@ -716,6 +756,7 @@ export class BattleScene {
   }
 
   private async skillHit(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx) {
+    if (await epicHit(this, ev, sk)) return;
     const c = this.monsterCenter();
     const h = this.heroCenter();
     const col = sk.color;
@@ -1322,6 +1363,8 @@ export class BattleScene {
     const y = Math.round(h.y - hh + (h.down ? 0 : bob) + h.offY);
     ctx.globalAlpha = h.alpha;
     if (this.heroAura) this.drawAura(ctx, h.x + h.offX, h.y - hh / 2, t);
+    drawHeroBack(this, ctx, t, img, x, y, w, hh);
+    ctx.globalAlpha = h.alpha;
     if (now < h.castUntil && !h.down) {
       // casting: a pulsing glow outline in the skill's colour
       const pulse = 0.45 + 0.3 * Math.sin(t * 16);
@@ -1344,6 +1387,8 @@ export class BattleScene {
         ctx.globalAlpha = 0.75;
         ctx.drawImage(silhouette(img, h.flashColor), x, y, w, hh);
       }
+      ctx.globalAlpha = h.alpha;
+      drawHeroFront(this, ctx, t, x, y, w, hh);
     }
     ctx.globalAlpha = 1;
     if (now < h.guardUntil) {
@@ -1452,6 +1497,7 @@ export class BattleScene {
       ctx.drawImage(crown, Math.round(m.x + m.offX + shakeX - cw / 2), Math.round(y - chh + sc * 2), cw, chh);
     }
     ctx.globalAlpha = 1;
+    if (m.stun > 0 && !m.dying && m.alpha > 0.5) drawEpicFx(this, ctx, { kind: 'stars', t0: 0, dur: 1, x: m.x + m.offX, y: y - 6 }, 0.5, now);
   }
 
   private cutState(m: SceneMonster, now: number) {
@@ -1515,10 +1561,38 @@ export class BattleScene {
     }
     const open = ease(Math.min(1, k * 5));
     const close = k > 0.82 ? 1 - (k - 0.82) / 0.18 : 1;
-    const bandH = Math.round(50 * open * close);
+    const bandH = Math.round((ci.epic ? 58 : 50) * open * close);
     if (bandH < 2) return;
     const cy = 64;
     const top = cy - bandH / 2;
+    if (ci.epic) {
+      // a second, skewed band in the other colour + shards of light behind the banner
+      const c2 = ci.color2 || '#ffffff';
+      ctx.save();
+      ctx.globalAlpha = 0.75 * close;
+      ctx.fillStyle = c2;
+      ctx.beginPath();
+      ctx.moveTo(0, top - 8);
+      ctx.lineTo(VW, top - 2 - 10 * open);
+      ctx.lineTo(VW, top + bandH + 10);
+      ctx.lineTo(0, top + bandH + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 7; i++) {
+        const sx = ((i * 53 + now * 0.25) % (VW + 60)) - 30;
+        ctx.globalAlpha = 0.35 * close;
+        ctx.fillStyle = i % 2 ? ci.color : c2;
+        ctx.beginPath();
+        ctx.moveTo(sx, top - 14);
+        ctx.lineTo(sx + 10, top - 14);
+        ctx.lineTo(sx - 20, top + bandH + 14);
+        ctx.lineTo(sx - 26, top + bandH + 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, top, VW, bandH);
@@ -1564,8 +1638,14 @@ export class BattleScene {
     ctx.globalAlpha = close;
     ctx.font = 'bold 8px Galmuri11, monospace';
     ctx.fillStyle = ci.color;
-    ctx.fillText(`ULTIMATE · ${ci.key}`, tx, cy - 13);
-    ctx.font = 'bold 20px Galmuri11, monospace';
+    ctx.fillText(`${ci.label ?? 'ULTIMATE'} · ${ci.key}`, tx, cy - (ci.epic ? 16 : 13));
+    ctx.font = ci.epic ? 'bold 22px Galmuri11, monospace' : 'bold 20px Galmuri11, monospace';
+    if (ci.epic) {
+      ctx.fillStyle = ci.color2 || '#ffffff';
+      ctx.globalAlpha = close * 0.8;
+      ctx.fillText(ci.name, tx + 2, cy + 7);
+      ctx.globalAlpha = close;
+    }
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#0b0b14';
     ctx.strokeText(ci.name, tx, cy + 5);
@@ -1580,7 +1660,7 @@ export class BattleScene {
     ctx.globalAlpha = 1;
   }
 
-  private glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
+  glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
     if (r <= 0 || alpha <= 0) return;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, '#ffffff');
@@ -1595,7 +1675,7 @@ export class BattleScene {
   }
 
   /** A rotating magic circle (squash < 1 lays it on the ground). */
-  private magicCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number, squash: number, c1: string, c2: string, alpha: number) {
+  magicCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number, squash: number, c1: string, c2: string, alpha: number) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1, squash);
@@ -2198,6 +2278,8 @@ export class BattleScene {
           if (Math.random() < 0.9) this.particles.push({ x: f.x + (Math.random() - 0.5) * 40, y: f.y, vx: 0, vy: 80, life: 0.9, max: 0.9, color: Math.random() < 0.5 ? '#ffd43b' : '#fab005', size: 3, grav: 200 });
           break;
         }
+        default:
+          drawEpicFx(this, ctx, f, k, now);
       }
     }
     this.fx = this.fx.filter((f) => now - f.t0 < f.dur);

@@ -2,7 +2,8 @@ import { getMonster } from '../data/monsters';
 import type { MSkill } from '../data/monsterSkills';
 import { monsterSkills } from '../data/monsterSkills';
 import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
-import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp } from '../data/characters';
+import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp, TRANSFORM } from '../data/characters';
+import { charSkillMult, stageSkills } from '../data/evolution';
 import type { BgId } from '../data/world';
 import type { PetAction, PetKind, PetRarity } from '../data/pets';
 import { petAction, petAwakenSkill, petHitType, PETS } from '../data/pets';
@@ -64,6 +65,8 @@ export interface MonsterInstance {
   /** Damage over time applied by the player's fire / poison skills. */
   burn: { dmg: number; turns: number } | null;
   poison: { dmg: number; turns: number } | null;
+  /** Actions the monster still has to skip (stun / time stop). */
+  stun?: number;
 }
 
 let mCounter = 0;
@@ -165,6 +168,12 @@ export interface BattlePlayer {
    * awakened pets add their awakening skill every AWAKEN_INTERVAL[level] turns).
    */
   pets?: BattlePet[];
+  /** Evolution stage of the character (base characters; decides the R skill). */
+  stage?: number;
+  /** Skill damage multiplier from evolution. */
+  skillMult?: number;
+  /** Forms the chaos witch can turn into during this battle ('witch' + unlocked forms). Empty = no transformation. */
+  forms?: string[];
 }
 
 export interface BattlePet {
@@ -216,6 +225,10 @@ export type BattleEvent =
   | { k: 'petAct'; kind: PetKind; dmg: number; mHp: number; hitIndex: number; aff?: Aff; slot?: number; type?: AtkType }
   /** An awakened pet casts its awakening skill (before its hits). */
   | { k: 'petSkill'; kind: PetKind; name: string; slot?: number; level?: number }
+  /** The chaos witch turns into another form. */
+  | { k: 'pTransform'; form: string; from: string }
+  /** The monster is stunned for `turns` actions (or skips one: `skip`). */
+  | { k: 'mStun'; turns: number; skip?: boolean }
   | { k: 'defeat' };
 
 export type PlayerAction =
@@ -223,11 +236,18 @@ export type PlayerAction =
   | { type: 'skill'; skillId: string }
   | { type: 'item'; itemId: string; name: string; effect: ConsumableEffect }
   | { type: 'defend' }
-  | { type: 'escape' };
+  | { type: 'escape' }
+  | { type: 'transform'; form: string };
 
-export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: BattlePet | BattlePet[] | null = null): BattleState {
+export interface CharBattleOpts {
+  stage?: number;
+  forms?: string[];
+}
+
+export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp: number, gold: number, charId = 'swordsman', pet: BattlePet | BattlePet[] | null = null, charOpts: CharBattleOpts = {}): BattleState {
   const pets = (Array.isArray(pet) ? pet : pet ? [pet] : []).map((x) => ({ kind: x.kind, rarity: x.rarity, awaken: awakenLevel(x) }));
   const ch = getCharacter(charId);
+  const stage = charOpts.stage ?? 0;
   const first = setup.waves[0];
   if (setup.modifiers.doom13) first.doom = 13;
   return {
@@ -265,6 +285,9 @@ export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp
       dodge: d.dodge ?? 0,
       dmgReduce: d.dmgReduce ?? 0,
       pets,
+      stage,
+      skillMult: charSkillMult(ch, stage),
+      forms: charOpts.forms ?? [],
     },
     turn: 1,
     over: null,
@@ -333,8 +356,14 @@ function isDummy(m: MonsterInstance) {
 }
 
 // ── player turn ──────────────────────────────────────────────
-export function activeSkills(charId: string): CSkill[] {
-  return getCharacter(charId).skills;
+export function activeSkills(charId: string, stage = 0): CSkill[] {
+  return stageSkills(getCharacter(charId), stage);
+}
+
+/** Whether the witch can transform into `form` right now. */
+export function canTransform(b: BattleState, form: string) {
+  const p = b.player;
+  return !b.over && (p.forms ?? []).includes(form) && form !== p.charId && (p.cooldowns.transform || 0) <= 0;
 }
 
 export function skillState(b: BattleState, sk: CSkill) {
@@ -436,13 +465,14 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R' });
   ev.push({ k: 'text', text: `[${skill.key}] ${skill.name}!`, tone: 'info' });
   let total = 0;
+  const sm = p.skillMult ?? 1;
   if (skill.power) {
     const hits = skill.hits || 1;
     for (let i = 0; i < hits; i++) {
       if (m.hp <= 0) break;
       total += dealHit(b, ev, rng, {
-        type: p.atkType,
-        mult: skill.power,
+        type: skill.cycleTypes ? skill.cycleTypes[i % skill.cycleTypes.length] : p.atkType,
+        mult: skill.power * sm,
         pierce: skill.pierce,
         critBonus: skill.critBonus,
         guaranteedCrit: skill.guaranteedCrit,
@@ -451,7 +481,9 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
         hitIndex: i,
       });
     }
-    if (total > 0 && affinityOf(m.defId).weak.includes(p.atkType)) ev.push({ k: 'text', text: '약점을 찔렀다!', tone: 'good' });
+    if (skill.cycleTypes) {
+      if (total > 0) ev.push({ k: 'text', text: '다섯 원소가 차례로 몰아친다!', tone: 'good' });
+    } else if (total > 0 && affinityOf(m.defId).weak.includes(p.atkType)) ev.push({ k: 'text', text: '약점을 찔렀다!', tone: 'good' });
     else if (total > 0 && affinityOf(m.defId).resist.includes(p.atkType)) ev.push({ k: 'text', text: '내성 때문에 피해가 줄었다…', tone: 'info' });
     else if (total > 0 && affinityOf(m.defId).immune.includes(p.atkType)) ev.push({ k: 'text', text: '거의 통하지 않는다…', tone: 'info' });
   }
@@ -472,9 +504,25 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       ev.push({ k: 'text', text: '터뜨릴 화상/중독이 없다…', tone: 'info' });
     }
   }
+  // erase a share of the monster's current HP (bosses resist most of it)
+  if (skill.hpCut && m.hp > 0 && !isDummy(m)) {
+    const dmg = Math.max(1, Math.round(m.hp * skill.hpCut * (m.boss ? 0.35 : 1)));
+    m.hp = Math.max(0, m.hp - dmg);
+    total += dmg;
+    b.stats.dmgDealt += dmg;
+    b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
+    ev.push({ k: 'text', text: m.boss ? `존재가 지워진다! (현재 HP ${Math.round(skill.hpCut * 35)}% · 보스 저항)` : `존재가 지워진다! (현재 HP ${Math.round(skill.hpCut * 100)}%)`, tone: 'good' });
+    ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: skill.hits || 1, aff: null, type: p.atkType });
+  }
   if (m.hp > 0) {
-    if (skill.burn) applyDot(b, ev, 'burn', skill.burn.coef, skill.burn.turns, p.atkType);
-    if (skill.poison) applyDot(b, ev, 'poison', skill.poison.coef, skill.poison.turns, p.atkType);
+    if (skill.burn) applyDot(b, ev, 'burn', skill.burn.coef * sm, skill.burn.turns, p.atkType);
+    if (skill.poison) applyDot(b, ev, 'poison', skill.poison.coef * sm, skill.poison.turns, p.atkType);
+    if (skill.stun && !isDummy(m)) {
+      const turns = m.boss ? 1 : skill.stun;
+      m.stun = Math.max(m.stun ?? 0, turns);
+      ev.push({ k: 'mStun', turns });
+      ev.push({ k: 'text', text: `${m.name}이(가) 움직일 수 없게 되었다! (${turns}턴)`, tone: 'good' });
+    }
     if (skill.defDown) {
       m.defDown = { pct: skill.defDown.pct, turns: skill.defDown.turns };
       ev.push({ k: 'text', text: `${m.name}의 방어력이 ${skill.defDown.pct}% 감소했다! (${skill.defDown.turns}턴)`, tone: 'good' });
@@ -484,6 +532,16 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   if (skill.healPct) {
     healPlayer(b, ev, (p.maxHp * skill.healPct) / 100);
     if (b.setup.modifiers.curse4) ev.push({ k: 'text', text: '죽음의 저주로 회복량이 절반이 되었다…', tone: 'warn' });
+  }
+  if (skill.cleanse && (p.poison || p.curse || p.armorBreak)) {
+    p.poison = null;
+    p.curse = null;
+    p.armorBreak = null;
+    ev.push({ k: 'text', text: '독과 저주가 깨끗이 사라졌다!', tone: 'good' });
+  }
+  if (skill.cdReset) {
+    for (const id of Object.keys(p.cooldowns)) if (id !== skill.id && id !== 'transform') p.cooldowns[id] = 0;
+    ev.push({ k: 'text', text: '시간이 되돌아간다… 모든 스킬을 다시 쓸 수 있다!', tone: 'good' });
   }
   if (skill.buff) {
     if (skill.buff.atkPct) p.buffs.push({ kind: 'atk', pct: skill.buff.atkPct, turns: skill.buff.turns });
@@ -637,12 +695,27 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
       dealHit(b, ev, rng, { type: p.atkType, mult: 1, fx: BASIC_FX[p.atkType], hitIndex: 0, canMiss: true });
       break;
     case 'skill': {
-      const skill = activeSkills(p.charId).find((x) => x.id === action.skillId);
+      const skill = activeSkills(p.charId, p.stage).find((x) => x.id === action.skillId);
       if (!skill) return { state: input, events: [{ k: 'text', text: '사용할 수 없는 스킬입니다.', tone: 'bad' }] };
       if ((p.cooldowns[skill.id] || 0) > 0) return { state: input, events: [{ k: 'text', text: `${skill.name}은(는) 아직 재사용 대기 중이다! (${p.cooldowns[skill.id]}턴)`, tone: 'bad' }] };
       if (p.mp < skillMp(p.maxMp, skill, p.mpSave ?? 0)) return { state: input, events: [{ k: 'text', text: 'MP가 부족하다!', tone: 'bad' }] };
       useSkill(b, ev, rng, skill);
       break;
+    }
+    case 'transform': {
+      // a free action: change form (skills, attack type, look) and keep the turn
+      if (!(p.forms ?? []).includes(action.form)) return { state: input, events: [{ k: 'text', text: '아직 해금하지 않은 형태입니다.', tone: 'bad' }] };
+      if (action.form === p.charId) return { state: input, events: [{ k: 'text', text: '이미 그 모습이다.', tone: 'bad' }] };
+      if ((p.cooldowns.transform || 0) > 0) return { state: input, events: [{ k: 'text', text: `변신은 아직 재사용 대기 중이다! (${p.cooldowns.transform}턴)`, tone: 'bad' }] };
+      const from = p.charId;
+      const to = getCharacter(action.form);
+      p.charId = to.id;
+      p.atkType = to.type;
+      p.cooldowns.transform = TRANSFORM.cd;
+      p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
+      ev.push({ k: 'pTransform', form: to.id, from });
+      ev.push({ k: 'text', text: `변신! ${to.title} ${to.name}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
+      return { state: b, events: ev };
     }
     case 'defend':
       p.defending = true;
@@ -792,7 +865,7 @@ function hitPlayer(b: BattleState, ev: BattleEvent[], rng: Rng, mult: number, fx
   }
   if (p.defending) dmg = Math.max(1, Math.round(dmg * 0.45));
   // armor damage reduction (true damage — death sentence, doom, glitches — ignores it)
-  if (opts.trueDmg === undefined && (p.dmgReduce ?? 0) > 0) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(40, p.dmgReduce ?? 0) / 100)));
+  if (opts.trueDmg === undefined && (p.dmgReduce ?? 0) > 0) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(60, p.dmgReduce ?? 0) / 100)));
   p.hp = Math.max(0, p.hp - dmg);
   ev.push({ k: 'mAttack', dmg, crit, miss: false, fx, pHp: p.hp, guarded: p.defending });
   return dmg;
@@ -803,6 +876,12 @@ function monsterTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
   const p = b.player;
   if (isDummy(m)) {
     ev.push({ k: 'text', text: '허수아비는 묵묵히 서 있다…', tone: 'info' });
+    return;
+  }
+  if ((m.stun ?? 0) > 0) {
+    m.stun = (m.stun ?? 1) - 1;
+    ev.push({ k: 'mStun', turns: m.stun, skip: true });
+    ev.push({ k: 'text', text: `${m.name}은(는) 움직일 수 없다!`, tone: 'good' });
     return;
   }
 
