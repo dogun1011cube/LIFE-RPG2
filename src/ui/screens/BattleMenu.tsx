@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getMonster, MONSTERS } from '../../data/monsters';
 import { RARITY_INFO } from '../../data/items';
-import { LOCATIONS, MINE } from '../../data/world';
+import { deepestMineDepth, getMineDepth, LOCATIONS, MINE, MINE_STEP } from '../../data/world';
 import type { LocationDef } from '../../data/world';
 import { locationUnlocked, mineDepthStatus, mineGoldEstimate, startFieldBattle, startMineBattle } from '../../game/encounters';
 import { deriveStats } from '../../game/progression';
@@ -133,10 +133,8 @@ export function BattleMenu() {
   const [tab, setTab] = useState<'map' | 'bestiary'>('map');
   const [sel, setSel] = useState<string>('forest');
   const [mon, setMon] = useState<string | null>(null);
-  const [depth, setDepth] = useState<number>(() => {
-    const lv = deriveStats(s).level;
-    return [...MINE.depths].reverse().find((x) => lv >= x.minLevel)?.depth ?? 1;
-  });
+  const [depth, setDepth] = useState<number>(() => deepestMineDepth(deriveStats(s).level));
+  const [allDepths, setAllDepths] = useState(false);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (tab === 'map' && ref.current) drawMap(ref.current);
@@ -198,7 +196,27 @@ export function BattleMenu() {
             {loc.kind === 'arena' && <div className="small muted">몬스터 레벨: {d.level + 1} (정예)</div>}
             {loc.kind === 'mine' && (
               <div className="mine-depths">
-                {MINE.depths.map((dp) => {
+                {(() => {
+                  const deepest = deepestMineDepth(d.level);
+                  return (
+                    <div className="row between tiny">
+                      <span className="muted">
+                        열린 층 <b className="gold-t">B1~B{deepest}</b> · Lv {MINE_STEP}마다 새 층이 열려요 (다음 B{deepest + 1}: Lv {getMineDepth(deepest + 1).minLevel})
+                      </span>
+                      {deepest > 5 && (
+                        <button className="link-btn" onClick={() => setAllDepths(!allDepths)}>
+                          {allDepths ? '최근 층만' : `모든 층 보기 (${deepest})`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+                <div className={`mine-depth-list ${allDepths ? 'all' : ''}`}>
+                {(() => {
+                  const deepest = deepestMineDepth(d.level);
+                  const from = allDepths ? 1 : Math.max(1, deepest - 4);
+                  return Array.from({ length: deepest + 2 - from }, (_, i) => getMineDepth(from + i));
+                })().map((dp) => {
                   const st = mineDepthStatus(s, dp.depth);
                   const est = mineGoldEstimate(s, dp.depth);
                   return (
@@ -215,8 +233,9 @@ export function BattleMenu() {
                     </button>
                   );
                 })}
+                </div>
                 <div className="tiny dim">
-                  {MINE.depths.find((x) => x.depth === depth)?.desc} 웨이브 사이에 HP·MP가 회복되지 않고, 도망치면 보상이 없어요. 웨이브마다 {Math.round(MINE.goblinChance * 100)}% 확률로 황금 고블린 등장!
+                  {getMineDepth(depth).desc} 웨이브 사이에 HP·MP가 회복되지 않고, 도망치면 보상이 없어요. 웨이브마다 {Math.round((getMineDepth(depth).goblinChance ?? MINE.goblinChance) * 1000) / 10}% 확률로 황금 고블린 등장! 깊은 층일수록 골드 배율과 황금 고블린 확률이 커져요.
                 </div>
               </div>
             )}

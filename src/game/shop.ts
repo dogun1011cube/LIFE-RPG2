@@ -1,6 +1,6 @@
 import { getItem, ITEMS } from '../data/items';
 import { rankAtLeast, stageReqText } from '../data/ranks';
-import { GACHA } from '../data/world';
+import { GACHA, withBulkPremium } from '../data/world';
 import type { Ctx, GrantCache } from './core';
 import { addItem, GameError, grantCache, plain, sfx, spendGold, toast } from './core';
 import { pickBalanced, rollItemOfRarity } from './loot';
@@ -121,10 +121,22 @@ export interface AutoGachaResult {
   stopReason: 'target' | 'max' | 'gold';
   spent: number;
   bestIndex: number;
+  /** Price of each pull in this run (auto price + bulk premium for its max count). */
+  unit: number;
+}
+
+/** Pull count of an auto run (1 … autoMaxCap). */
+export function autoPulls(maxPulls: number) {
+  return Math.max(1, Math.min(GACHA.autoMaxCap, Math.floor(maxPulls) || 1));
+}
+
+/** Price per pull of an auto run set to `maxPulls`: the bigger the run, the bigger the premium. */
+export function autoUnitPrice(maxPulls: number) {
+  return withBulkPremium(GACHA.auto, autoPulls(maxPulls));
 }
 
 export function autoGachaMaxCost(maxPulls: number) {
-  return GACHA.auto * maxPulls;
+  return autoUnitPrice(maxPulls) * autoPulls(maxPulls);
 }
 
 /**
@@ -133,8 +145,9 @@ export function autoGachaMaxCost(maxPulls: number) {
  * With `stopAt: null` it only stops at `maxPulls` or when gold runs out.
  */
 export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoGachaResult {
-  const maxPulls = Math.max(1, Math.min(GACHA.autoMaxCap, Math.floor(opts.maxPulls)));
-  if (s.player.gold < GACHA.auto) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${GACHA.auto} G)`);
+  const maxPulls = autoPulls(opts.maxPulls);
+  const unit = autoUnitPrice(maxPulls);
+  if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${unit.toLocaleString()} G)`);
   const target = opts.stopAt ? RARITIES.indexOf(opts.stopAt) : Infinity;
   const results: GachaResult[] = [];
   const recs: GachaRecord[] = [];
@@ -142,12 +155,12 @@ export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoG
   let spent = 0;
   let stopReason: AutoGachaResult['stopReason'] = 'max';
   while (results.length < maxPulls) {
-    if (s.player.gold < GACHA.auto) {
+    if (s.player.gold < unit) {
       stopReason = 'gold';
       break;
     }
-    spendGold(s, GACHA.auto);
-    spent += GACHA.auto;
+    spendGold(s, unit);
+    spent += unit;
     const r = rollOnce(s, ctx, false, recs, cache);
     results.push(r);
     if (RARITIES.indexOf(r.rarity) >= target) {
@@ -163,5 +176,5 @@ export function autoGacha(s: GameState, ctx: Ctx, opts: AutoGachaOptions): AutoG
   results.forEach((r, i) => {
     if (RARITIES.indexOf(r.rarity) > RARITIES.indexOf(results[bestIndex].rarity)) bestIndex = i;
   });
-  return { results, stopReason, spent, bestIndex };
+  return { results, stopReason, spent, bestIndex, unit };
 }

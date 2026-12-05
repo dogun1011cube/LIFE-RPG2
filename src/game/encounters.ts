@@ -1,5 +1,5 @@
 import { getMonster, MONSTERS } from '../data/monsters';
-import { getLocation, getMineDepth, MINE } from '../data/world';
+import { getLocation, getMineDepth, MINE, mineMonsterLevel } from '../data/world';
 import { rankAtLeast } from '../data/ranks';
 import type { BattleSetup, BattleState, MonsterInstance } from './battle';
 import { monsterBase, spawnMonster, totalRewards } from './battle';
@@ -100,7 +100,7 @@ export function mineDepthStatus(s: GameState, depth: number): { ok: boolean; rea
 /** Rough gold for clearing a depth (no Treasure Goblin, before equipment bonuses). */
 export function mineGoldEstimate(s: GameState, depth: number) {
   const dp = getMineDepth(depth);
-  const lv = Math.max(1, deriveStats(s).level + dp.levelOffset);
+  const lv = mineMonsterLevel(dp, deriveStats(s).level);
   const avg = MINE.pool.reduce((a, id) => a + (getMonster(id).gold ?? 1), 0) / MINE.pool.length;
   let gold = 0;
   for (let i = 0; i < dp.waves; i++) {
@@ -116,14 +116,15 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
   const st = mineDepthStatus(s, dp.depth);
   if (!st.ok) throw new GameError(st.reason);
   ensureHp(s);
-  const lv = Math.max(1, deriveStats(s).level + dp.levelOffset);
+  const lv = mineMonsterLevel(dp, deriveStats(s).level);
+  const goblin = dp.goblinChance ?? MINE.goblinChance;
   const waves: MonsterInstance[] = [];
   for (let i = 0; i < dp.waves; i++) {
     if (dp.finale && i === dp.waves - 1) {
       waves.push(spawnMonster(dp.finale, lv, { elite: true }));
       continue;
     }
-    const id = ctx.rng() < MINE.goblinChance ? 'goblin_gold' : pick(ctx.rng, MINE.pool);
+    const id = ctx.rng() < goblin ? 'goblin_gold' : pick(ctx.rng, MINE.pool);
     waves.push(spawnMonster(id, lv));
   }
   waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
@@ -131,7 +132,7 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
   return {
     kind: 'mine',
     locationId: 'mine',
-    title: `황금 광산 — ${dp.name}`,
+    title: `황금 광산 B${dp.depth} — ${dp.name}`,
     waves,
     canEscape: true,
     bg: 'mine',

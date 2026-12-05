@@ -6,6 +6,7 @@ import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from '
 import { CHARACTERS, getCharacter } from '../data/characters';
 import { pick, uid as makeUid, weighted } from './rng';
 import { pushHistory } from './shop';
+import { withBulkPremium } from '../data/world';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
 import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_MAX } from '../data/gems';
@@ -399,6 +400,8 @@ export interface PetBulkResult {
   stopReason: 'max' | 'gold';
   /** Index (in results) of the best pet. */
   bestIndex: number;
+  /** Price of each 10-pull in this run (10-pull price + bulk premium for its count). */
+  unit: number;
 }
 
 /** Pulls rounded to whole 10-pulls (10 … PET_GACHA.bulkMax). */
@@ -406,29 +409,35 @@ export function petBulkCount(n: number) {
   return Math.max(10, Math.min(PET_GACHA.bulkMax, Math.floor(n / 10) * 10 || 10));
 }
 
+/** Price of each 10-pull in a bulk run of `count` pulls: the bigger the run, the bigger the premium. */
+export function petBulkUnitPrice(count: number) {
+  return withBulkPremium(PET_GACHA.multi, petBulkCount(count));
+}
+
 /** Most gold a bulk summon of `count` pulls can cost. */
 export function petBulkMaxCost(count: number) {
-  return (petBulkCount(count) / 10) * PET_GACHA.multi;
+  return (petBulkCount(count) / 10) * petBulkUnitPrice(count);
 }
 
 /**
- * Many 10-pulls in a row (each at the 10-pull price, each with its Rare+ guarantee),
- * up to `count` pulls or until gold runs out.
+ * Many 10-pulls in a row (each with its Rare+ guarantee, priced with the bulk
+ * premium for the run's size), up to `count` pulls or until gold runs out.
  */
 export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResult {
   const total = petBulkCount(count);
-  if (s.player.gold < PET_GACHA.multi) throw new GameError(`골드가 부족합니다. (10회 소환 ${PET_GACHA.multi.toLocaleString()} G)`);
+  const unit = petBulkUnitPrice(total);
+  if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
   const results: PetPullResult[] = [];
   const recs: GachaRecord[] = [];
   let spent = 0;
   let stopReason: PetBulkResult['stopReason'] = 'max';
   while (results.length < total) {
-    if (s.player.gold < PET_GACHA.multi) {
+    if (s.player.gold < unit) {
       stopReason = 'gold';
       break;
     }
-    spendGold(s, PET_GACHA.multi);
-    spent += PET_GACHA.multi;
+    spendGold(s, unit);
+    spent += unit;
     const batch: PetPullResult[] = [];
     for (let i = 0; i < 10; i++) batch.push(rollPet(s, ctx, batch, true, recs));
     results.push(...batch);
@@ -439,7 +448,7 @@ export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResu
   results.forEach((r, i) => {
     if (PET_RARITIES.indexOf(r.rarity) > PET_RARITIES.indexOf(results[bestIndex].rarity)) bestIndex = i;
   });
-  return { results, spent, stopReason, bestIndex };
+  return { results, spent, stopReason, bestIndex, unit };
 }
 
 // ── Character summon (shards) ────────────────────────────────

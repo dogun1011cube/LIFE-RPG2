@@ -898,10 +898,25 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.mine-depth-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mine-depths .link-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mine-depth-list.all {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
 .mine-depth-n {
   display: grid;
   place-items: center;
-  width: 30px;
+  min-width: 30px;
+  padding: 0 4px;
   height: 30px;
   font-weight: 700;
   color: #1a1208;

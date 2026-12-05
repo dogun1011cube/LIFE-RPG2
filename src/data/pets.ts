@@ -227,8 +227,8 @@ export const GOD_FUSION = {
 
 /** Pet summon (펫 소환): grades up to Legendary — Mythic and Secret only through merging. */
 export const PET_GACHA = {
-  single: 200,
-  multi: 1800,
+  single: 400,
+  multi: 3600,
   rates: [
     ['common', 55],
     ['uncommon', 28],
@@ -245,8 +245,8 @@ export const PET_GACHA = {
 
 /** Character summon (캐릭터 소환): every pull gives shards of a character you don't own yet. */
 export const CHAR_GACHA = {
-  single: 300,
-  multi: 2700,
+  single: 600,
+  multi: 5400,
   /** Shards needed to unlock a character. */
   shardsToUnlock: 50,
   /** Shards per pull: [amount, weight] — about 4.7 on average (≈ 10 pulls per character). */
