@@ -1,4 +1,4 @@
-import { STARTER_CHARACTER, WITCH } from '../data/characters';
+import { FORM_IDS, STARTER_CHARACTER, WITCH } from '../data/characters';
 import { STAGE_MAX } from '../data/evolution';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
@@ -7,6 +7,7 @@ import { godFusionGathered } from '../data/pets';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { TOP_RARITY } from './types';
 import { unlockStage } from './progression';
+import { goldIncome } from '../data/economy';
 
 export const SAVE_VERSION = 3;
 
@@ -37,6 +38,7 @@ export function defaultStats(): LifetimeStats {
     godFusions: 0,
     gemsBought: 0,
     gemsSpent: 0,
+    diamondsMade: 0,
     runeMerges: 0,
     transcends: 0,
     socketsAdded: 0,
@@ -72,8 +74,9 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       totalExp: 0,
       hp: 133,
       mp: 34,
-      gold: 100,
+      gold: goldIncome(100), // 100 G × gold income (×100)
       gems: 0,
+      diamonds: 0,
       equipment: { weapon: 'start_w', helmet: null, armor: 'start_a', gloves: null, boots: null, acc1: null, acc2: null },
       cosmetics: { title: null, cape: null, aura: null },
       activeCharacter: STARTER_CHARACTER,
@@ -157,6 +160,8 @@ export function normalizeState(raw: unknown): GameState {
   const witch = s.ownedCharacters.includes(WITCH.id);
   if (!witch && !s.ownedCharacters.includes(STARTER_CHARACTER)) s.ownedCharacters.unshift(STARTER_CHARACTER);
   if (!s.ownedCharacters.includes(s.player.activeCharacter)) s.player.activeCharacter = witch ? WITCH.id : STARTER_CHARACTER;
+  // the forms are only reached by transforming in battle: a save that set out as a form sets out as the witch
+  if (FORM_IDS.includes(s.player.activeCharacter)) s.player.activeCharacter = witch ? WITCH.id : STARTER_CHARACTER;
   // evolution stages: whole numbers 0…4
   if (!isObj(s.charStage)) s.charStage = {};
   for (const k of Object.keys(s.charStage)) s.charStage[k] = Math.max(0, Math.min(STAGE_MAX, Math.floor(Number(s.charStage[k])) || 0));
@@ -198,6 +203,8 @@ export function normalizeState(raw: unknown): GameState {
   s.player.totalExp = Math.max(0, num(s.player.totalExp));
   s.player.gold = Math.max(0, Math.floor(num(s.player.gold)));
   s.player.gems = Math.max(0, Math.floor(num(s.player.gems)));
+  s.player.diamonds = Math.max(0, Math.floor(num(s.player.diamonds)));
+  s.stats.diamondsMade = Math.max(0, Math.floor(num(s.stats.diamondsMade)));
   // the sleep step is gone: an old save left "sleeping" just continues its day
   if (s.day.status !== 'active') {
     s.day.status = 'active';

@@ -9,6 +9,7 @@ import { CHARACTERS, getCharacter } from '../data/characters';
 import type { GameState } from './types';
 import { seeded } from './rng';
 import { deepestMineDepth, getMineDepth, MINE, mineMonsterLevel } from '../data/world';
+import { toughenForMine } from './encounters';
 
 const GEAR_BASE = {
   1: ['a_tunic'],
@@ -145,19 +146,23 @@ describe('golden mine simulation', () => {
           const s = playerAt(lv, ch.id);
           const d = deriveStats(s);
           let wins = 0;
-          const n = 80;
+          let turns = 0;
+          const n = 40;
           for (let i = 0; i < n; i++) {
             const rng = seeded(5000 + i);
             const mlv = mineMonsterLevel(dp, lv);
             const waves = Array.from({ length: dp.waves }, (_, w) =>
               dp.finale && w === dp.waves - 1 ? spawnMonster(dp.finale, mlv, { elite: true }) : spawnMonster(MINE.pool[Math.floor(rng() * MINE.pool.length)], mlv),
             );
-            let b = createBattle({ kind: 'mine', locationId: 'mine', title: '', waves, canEscape: true, bg: 'mine', modifiers: {} }, d, d.maxHp, d.maxMp, 0, ch.id);
+            // mine monsters are sized to the character (about MINE.turnsToKill turns each)
+            toughenForMine(s, waves);
+            let b = createBattle({ kind: 'mine', locationId: 'mine', title: '', waves, canEscape: true, bg: 'mine', modifiers: { mpRegen: MINE.mpRegen } }, d, d.maxHp, d.maxMp, 0, ch.id);
             const potions = { n: 3 };
-            for (let t = 0; t < 160 && !b.over; t++) b = resolveTurn(b, ai(b, potions), rng).state;
+            for (let t = 0; t < 600 && !b.over; t++) b = resolveTurn(b, ai(b, potions), rng).state;
             if (b.over === 'victory') wins++;
+            turns += b.turn / waves.length;
           }
-          table[label][ch.title] = `${Math.round((wins / n) * 100)}%`;
+          table[label][ch.title] = `${Math.round((wins / n) * 100)}% · ${(turns / n).toFixed(1)}턴`;
           if (dp.depth === 1) shallow.push(wins / n);
         }
       }

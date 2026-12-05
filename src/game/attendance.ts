@@ -2,6 +2,7 @@ import type { Ctx } from './core';
 import { addItem, GameError, gainGold, sfx, toast } from './core';
 import { levelFromExp } from './progression';
 import type { GameState } from './types';
+import { goldIncome } from '../data/economy';
 
 // ─────────────────────────────────────────────────────────────
 // Daily attendance (출석 보상): one claim per RPG day. Claiming on
@@ -14,7 +15,7 @@ export const ATTENDANCE_ITEMS: Record<number, string> = { 3: 'chest_bronze', 5: 
 
 /** Gold of cycle day `k` (1~7) at `level`. */
 export function attendanceGold(level: number, k: number) {
-  return Math.round((500 + 150 * level) * ATTENDANCE_CYCLE[k - 1]);
+  return goldIncome(Math.round((500 + 150 * level) * ATTENDANCE_CYCLE[k - 1]));
 }
 
 export interface AttendanceStatus {
@@ -40,7 +41,7 @@ export function attendanceStatus(s: GameState): AttendanceStatus {
 export function claimAttendance(s: GameState, ctx: Ctx) {
   const st = attendanceStatus(s);
   if (!st.canClaim) throw new GameError('오늘의 출석 보상은 이미 받았어요. 새 RPG 하루에 다시 받을 수 있어요.');
-  const gold = gainGold(s, st.gold);
+  const gold = gainGold(s, st.gold, false, true);
   const item = ATTENDANCE_ITEMS[st.next];
   if (item) addItem(s, item, 1, ctx, false);
   s.attendance = { lastDay: s.day.number, streak: st.next, total: (s.attendance.total || 0) + 1 };

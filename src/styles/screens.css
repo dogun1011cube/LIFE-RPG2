@@ -1058,6 +1058,16 @@
   top: 10px;
   right: 10px;
 }
+/* chaos skill scenes: the HUD plates fade out so the letterbox and subtitle read cleanly */
+.bv-stage .nameplate,
+.bv-stage .counters {
+  transition: opacity 0.35s ease;
+}
+.bv-stage.cine .nameplate,
+.bv-stage.cine .counters {
+  opacity: 0;
+  pointer-events: none;
+}
 .nameplate.mon.boss {
   box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--red);
 }
@@ -1268,6 +1278,54 @@
   padding: 6px;
   background: #070a1e;
   box-shadow: inset 0 0 0 2px var(--line);
+}
+/* tower auto-climb */
+.auto-climb-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.auto-climb {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  text-align: center;
+  min-width: min(360px, 80vw);
+}
+.auto-climb .ac-floors {
+  font-size: 22px;
+}
+.auto-climb .ac-progress {
+  height: 6px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.auto-climb .ac-progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, #b57bff, #ffd43b, transparent);
+  animation: acSlide 0.9s linear infinite;
+}
+@keyframes acSlide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.auto-climb .ac-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: center;
+  max-height: 160px;
+  overflow-y: auto;
 }
 .tower-scroll {
   margin-top: 10px;
@@ -2440,6 +2498,38 @@
   text-align: center;
   animation: rise 0.3s ease-out;
 }
+.auto-cell.sold {
+  opacity: 0.38;
+  filter: grayscale(0.6);
+}
+.auto-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 12px auto;
+  max-width: 420px;
+  padding: 10px 14px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 2px #b57bff;
+  text-align: center;
+}
+.auto-progress-bar {
+  width: 100%;
+  height: 8px;
+  background: #0d1130;
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.auto-progress-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b57bff, #ffd43b);
+  transition: width 0.15s linear;
+}
+.char-sum .row {
+  white-space: nowrap;
+}
 .auto-best {
   display: flex;
   align-items: center;
@@ -2512,6 +2602,26 @@
 }
 .char-card.locked {
   opacity: 0.75;
+}
+.char-card.form-only {
+  cursor: default;
+  opacity: 0.82;
+}
+.char-card.form-only:hover {
+  transform: none;
+}
+/* a form's tag sits in the card (not over it) so it wraps on narrow cards */
+.char-on.form-tag {
+  position: static;
+  max-width: 100%;
+  margin-top: 1px;
+  padding: 1px 3px;
+  background: #5a1030;
+  color: #ffb3cf;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
 }
 .char-face {
   display: grid;
@@ -3476,9 +3586,9 @@ body.reduce-motion .attend-cell.next {
   animation: none;
 }
 
-/* ── gems ── */
+/* ── emeralds (the old gems) & diamonds ── */
 .gem-t {
-  color: #66d9ff;
+  color: #4ee08d;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -3488,12 +3598,44 @@ body.reduce-motion .attend-cell.next {
   color: var(--red, #ff6b6b);
 }
 .hud-pill.gem {
-  color: #66d9ff;
+  color: #4ee08d;
   cursor: pointer;
-  box-shadow: inset 0 0 0 2px #1b6f8f;
+  box-shadow: inset 0 0 0 2px #1d7a46;
+}
+.hud-pill.diamond {
+  color: #c5f6fa;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #3b8fa3;
 }
 .tab.gem-tab:not(.on) {
-  color: #66d9ff;
+  color: #4ee08d;
+}
+.dia-t {
+  color: #c5f6fa;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-shadow: 0 0 6px rgba(150, 240, 255, 0.55);
+}
+.dia-t.red-t {
+  color: var(--red, #ff6b6b);
+  text-shadow: none;
+}
+.gem-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gem-rate.dia {
+  box-shadow: inset 0 0 0 2px #3b8fa3;
+}
+.dia-soon {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: #071a22;
+  box-shadow: inset 0 0 0 2px #1f5566;
+  color: #a5e8f5;
 }
 .gem-shop {
   display: flex;
@@ -3506,7 +3648,7 @@ body.reduce-motion .attend-cell.next {
   gap: 8px;
   padding: 6px 10px;
   background: #070a1e;
-  box-shadow: inset 0 0 0 2px #1b6f8f;
+  box-shadow: inset 0 0 0 2px #1d7a46;
 }
 .gem-rate .arrow {
   color: var(--muted, #8d94c4);
@@ -3514,8 +3656,8 @@ body.reduce-motion .attend-cell.next {
 .gem-sec {
   padding: 8px 4px 4px;
   margin-top: 4px;
-  color: #66d9ff;
-  border-bottom: 2px solid #1b6f8f;
+  color: #4ee08d;
+  border-bottom: 2px solid #1d7a46;
 }
 .gem-sec:first-child {
   margin-top: 0;
@@ -4488,4 +4630,104 @@ body.reduce-motion .evo-face img,
 body.reduce-motion .stage-badge,
 body.reduce-motion .fusion-box {
   animation: none !important;
+}
+
+/* ── Marvel form traits (특성) in battle ── */
+.trait-line {
+  margin: 2px 0 4px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--tc, #ff3d7f);
+  background: rgba(255, 255, 255, 0.04);
+  line-height: 1.35;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.trait-line b {
+  color: var(--tc, #ff3d7f);
+}
+.buff-chip.tr-shield {
+  background: rgba(77, 216, 255, 0.18);
+  box-shadow: inset 0 0 0 1px #4dd8ff;
+  color: #a5f3ff;
+}
+.buff-chip.tr-reactor {
+  background: rgba(165, 243, 255, 0.12);
+  box-shadow: inset 0 0 0 1px #66d9e8;
+  color: #c5f6fa;
+}
+.buff-chip.tr-reactor.full {
+  background: rgba(165, 243, 255, 0.3);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #a5f3ff, 0 0 6px #a5f3ff;
+}
+.buff-chip.tr-bots {
+  background: rgba(105, 219, 124, 0.16);
+  box-shadow: inset 0 0 0 1px #69db7c;
+  color: #b2f2bb;
+}
+.buff-chip.tr-stones {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 169, 77, 0.14);
+  box-shadow: inset 0 0 0 1px #ffa94d;
+  color: #ffe066;
+}
+.buff-chip.tr-stones i {
+  display: inline-block;
+  width: 5px;
+  height: 7px;
+  background: #343a40;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.buff-chip.tr-stones i:last-of-type {
+  margin-right: 3px;
+}
+.buff-chip.tr-kang {
+  background: rgba(56, 217, 169, 0.16);
+  box-shadow: inset 0 0 0 1px #38d9a9;
+  color: #c3fae8;
+}
+.buff-chip.tr-void {
+  background: rgba(157, 78, 221, 0.2);
+  box-shadow: inset 0 0 0 1px #9d4edd;
+  color: #e0aaff;
+}
+.buff-chip.tr-void.used {
+  opacity: 0.55;
+}
+.aff.tr-terror {
+  background: rgba(60, 9, 108, 0.6);
+  color: #e0aaff;
+  box-shadow: inset 0 0 0 1px #9d4edd;
+}
+.aff.tr-mark {
+  background: rgba(224, 49, 49, 0.25);
+  color: #ffc9c9;
+  box-shadow: inset 0 0 0 1px #ff6b6b;
+}
+.aff.tr-drain {
+  background: rgba(112, 72, 232, 0.25);
+  color: #ffe066;
+  box-shadow: inset 0 0 0 1px #b197fc;
+}
+.form-trait {
+  margin-top: 3px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--tc, #ff3d7f);
+  background: rgba(255, 255, 255, 0.04);
+}
+.form-trait b {
+  color: var(--tc, #ff3d7f);
+}
+/* 100-pull character summon: shards in the small result grid */
+.auto-cell .shard-art {
+  padding: 1px 2px;
+}
+.auto-cell .shard-count {
+  right: -5px;
+  bottom: -4px;
+  font-size: 10px;
 }

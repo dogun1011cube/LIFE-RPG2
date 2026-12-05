@@ -2,7 +2,7 @@ import { getMonster } from '../data/monsters';
 import type { MSkill } from '../data/monsterSkills';
 import { monsterSkills } from '../data/monsterSkills';
 import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
-import { affinityMult, affinityOf, ATK_INFO, getCharacter, skillMp, TRANSFORM } from '../data/characters';
+import { affinityMult, affinityOf, ATK_INFO, fullName, getCharacter, INFINITY_STONES, skillMp, TRAIT, TRANSFORM } from '../data/characters';
 import { charSkillMult, stageSkills } from '../data/evolution';
 import type { BgId } from '../data/world';
 import type { PetAction, PetKind, PetRarity } from '../data/pets';
@@ -11,6 +11,7 @@ import { AWAKEN_INTERVAL, awakenLevel } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
 import type { ConsumableEffect, DerivedStats } from './types';
+import { goldIncome } from '../data/economy';
 
 // ─────────────────────────────────────────────────────────────
 // Monster scaling — tuned against the expected player curve so that a
@@ -67,6 +68,12 @@ export interface MonsterInstance {
   poison: { dmg: number; turns: number } | null;
   /** Actions the monster still has to skip (stun / time stop). */
   stun?: number;
+  /** Void's terror: deals pct% less damage and may freeze in fear. */
+  terror?: { pct: number; turns: number } | null;
+  /** JARVIS analysis: takes pct% more damage from every hit. */
+  mark?: { pct: number; turns: number } | null;
+  /** Doctor Doom's power absorption: ATK −pct%. */
+  drain?: { pct: number; turns: number } | null;
 }
 
 let mCounter = 0;
@@ -123,13 +130,15 @@ export interface BattleSetup {
   canEscape: boolean;
   bg: BgId;
   firstClear?: boolean;
-  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number };
+  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number; /** % of max MP regained every round (golden mine) */ mpRegen?: number };
 }
 
 export interface Buff {
   kind: 'atk' | 'def';
   pct: number;
   turns: number;
+  /** Where it came from — the transform buff is refreshed instead of stacked. */
+  src?: 'transform';
 }
 
 export interface BattlePlayer {
@@ -174,6 +183,22 @@ export interface BattlePlayer {
   skillMult?: number;
   /** Forms the chaos witch can turn into during this battle ('witch' + unlocked forms). Empty = no transformation. */
   forms?: string[];
+  // ── Marvel form traits (kept for the whole battle, active in their form) ──
+  /** Iron Man's nano shield (absorbs damage first) and the rounds it lasts. */
+  shield?: number;
+  shieldTurns?: number;
+  /** Iron Man's arc reactor energy (0 … TRAIT.reactorMax). */
+  reactor?: number;
+  /** Doctor Doom's Doombots. */
+  bots?: number;
+  /** Thanos's Infinity Stones (0 … 6, gathered in INFINITY_STONES order). */
+  stones?: number;
+  /** Kang variants of the council. */
+  variants?: number;
+  /** Void already came back once this battle. */
+  revived?: boolean;
+  /** HP at the end of the last rounds, newest last (Kang's timeline rewind). */
+  hpLog?: number[];
 }
 
 export interface BattlePet {
@@ -196,22 +221,24 @@ export interface BattleState {
 }
 
 export type HitFx = CSkillFx | 'melee';
+export type TraitKind = 'shield' | 'reactor' | 'bots' | 'stones' | 'variants' | 'revive' | 'terror' | 'mark' | 'drain' | 'freeze' | 'snap' | 'rewind';
 export type Aff = 'weak' | 'resist' | 'immune' | null;
 
 export const BASIC_FX: Record<AtkType, HitFx> = { phys: 'slash', magic: 'orb', fire: 'fire', poison: 'poison', holy: 'holy' };
 
 export type BattleEvent =
   | { k: 'text'; text: string; tone?: 'info' | 'good' | 'bad' | 'warn' }
-  | { k: 'pAttack'; dmg: number; crit: boolean; miss: boolean; fx: HitFx; mHp: number; hitIndex: number; aff?: Aff; type?: AtkType }
+  | { k: 'pAttack'; dmg: number; crit: boolean; miss: boolean; fx: HitFx; mHp: number; hitIndex: number; aff?: Aff; type?: AtkType; /** share-of-HP erase (hpCut / snap) */ cut?: boolean }
   | { k: 'mDot'; kind: 'burn' | 'poison'; dmg: number; mHp: number }
   | { k: 'pHeal'; hp: number; mp: number; pHp: number; pMp: number }
   | { k: 'pBuff'; text: string }
   /** A skill is cast (before its hits) — drives the cast / ultimate cut-in animation. */
-  | { k: 'pSkill'; id: string; name: string; key: SkillKey; fx: CSkillFx; ult: boolean }
+  | { k: 'pSkill'; id: string; name: string; key: SkillKey; fx: CSkillFx; ult: boolean; hits?: number; line?: string }
   | { k: 'pDefend'; pMp: number }
   | { k: 'pMp'; pMp: number }
   | { k: 'mCharge'; text: string; charge?: boolean }
-  | { k: 'mAttack'; dmg: number; crit: boolean; miss: boolean; fx: 'melee' | 'magic' | 'dark' | 'breath' | 'doom' | 'glitch' | 'death' | 'gold'; pHp: number; guarded: boolean }
+  /** `absorbed`: damage the nano shield took; `blocked`: a Doombot took the hit; `foresight`: Kang saw it coming. */
+  | { k: 'mAttack'; dmg: number; crit: boolean; miss: boolean; fx: 'melee' | 'magic' | 'dark' | 'breath' | 'doom' | 'glitch' | 'death' | 'gold'; pHp: number; guarded: boolean; absorbed?: number; blocked?: boolean; foresight?: boolean }
   | { k: 'mHeal'; hp: number; mHp: number }
   | { k: 'mBuff'; text: string }
   | { k: 'mRevive'; mHp: number; text: string }
@@ -229,6 +256,10 @@ export type BattleEvent =
   | { k: 'pTransform'; form: string; from: string }
   /** The monster is stunned for `turns` actions (or skips one: `skip`). */
   | { k: 'mStun'; turns: number; skip?: boolean }
+  /** A Marvel-form trait changed or fired (gauges, looks, big moments). `value`: the new amount. */
+  | { k: 'trait'; kind: TraitKind; value?: number; pHp?: number }
+  /** Follow-up hits: Doombot lasers, Kang variants' shots, the Doombots' self-destruct. */
+  | { k: 'followUp'; kind: 'bot' | 'variant' | 'botBlast'; dmg: number; crit: boolean; mHp: number; hitIndex: number; type: AtkType; aff?: Aff }
   | { k: 'defeat' };
 
 export type PlayerAction =
@@ -288,6 +319,8 @@ export function createBattle(setup: BattleSetup, d: DerivedStats, hp: number, mp
       stage,
       skillMult: charSkillMult(ch, stage),
       forms: charOpts.forms ?? [],
+      // starting the battle as Doom / Kang brings the first Doombot / variant, as transforming does
+      ...(ch.id === 'doom' ? { bots: 1 } : ch.id === 'time' ? { variants: 1 } : {}),
     },
     turn: 1,
     over: null,
@@ -326,13 +359,28 @@ export function monsterDef(m: MonsterInstance) {
   return m.def * Math.max(0.2, 1 + pct / 100);
 }
 export function monsterAtk(m: MonsterInstance) {
-  return m.atk * (1 + (m.enraged ? 0.25 : 0) + (m.atkBuff || 0) / 100);
+  return m.atk * (1 + (m.enraged ? 0.25 : 0) + (m.atkBuff || 0) / 100) * (1 - (m.drain?.pct ?? 0) / 100);
+}
+
+/** Bonuses from the Infinity Stones Thanos holds (only while in his form). */
+export function stoneBonus(p: BattlePlayer) {
+  const n = p.charId === 'titan' ? Math.min(6, p.stones ?? 0) : 0;
+  return { n, dmg: n >= 1 ? 15 : 0, dodge: n >= 2 ? 15 : 0, pierce: n >= 3 ? 0.15 : 0, lifesteal: n >= 4 ? 8 : 0, crit: n >= 5 ? 15 : 0, regen: n >= 6 ? 4 : 0 };
 }
 
 function clone(b: BattleState): BattleState {
   return {
     ...b,
-    monster: { ...b.monster, burn: b.monster.burn ? { ...b.monster.burn } : null, poison: b.monster.poison ? { ...b.monster.poison } : null },
+    monster: {
+      ...b.monster,
+      burn: b.monster.burn ? { ...b.monster.burn } : null,
+      poison: b.monster.poison ? { ...b.monster.poison } : null,
+      defUp: b.monster.defUp ? { ...b.monster.defUp } : null,
+      defDown: b.monster.defDown ? { ...b.monster.defDown } : null,
+      terror: b.monster.terror ? { ...b.monster.terror } : null,
+      mark: b.monster.mark ? { ...b.monster.mark } : null,
+      drain: b.monster.drain ? { ...b.monster.drain } : null,
+    },
     defeated: [...b.defeated],
     player: {
       ...b.player,
@@ -341,6 +389,7 @@ function clone(b: BattleState): BattleState {
       curse: b.player.curse ? { ...b.player.curse } : null,
       poison: b.player.poison ? { ...b.player.poison } : null,
       armorBreak: b.player.armorBreak ? { ...b.player.armorBreak } : null,
+      hpLog: b.player.hpLog ? [...b.player.hpLog] : undefined,
     },
     stats: { ...b.stats },
     setup: b.setup,
@@ -363,7 +412,7 @@ export function activeSkills(charId: string, stage = 0): CSkill[] {
 /** Whether the witch can transform into `form` right now. */
 export function canTransform(b: BattleState, form: string) {
   const p = b.player;
-  return !b.over && (p.forms ?? []).includes(form) && form !== p.charId && (p.cooldowns.transform || 0) <= 0;
+  return !b.over && (p.forms ?? []).includes(form) && form !== p.charId && (TRANSFORM.cd <= 0 || (p.cooldowns.transform || 0) <= 0);
 }
 
 export function skillState(b: BattleState, sk: CSkill) {
@@ -400,6 +449,8 @@ interface HitOpts {
   fx: HitFx;
   hitIndex: number;
   canMiss?: boolean;
+  /** A follow-up hit (Doombots / Kang variants): sent as a followUp event. */
+  follow?: 'bot' | 'variant' | 'botBlast';
 }
 
 /** Deals one hit of the given attack type. Returns the damage dealt. */
@@ -411,11 +462,12 @@ function dealHit(b: BattleState, ev: BattleEvent[], rng: Rng, o: HitOpts): numbe
     return 0;
   }
   const info = ATK_INFO[o.type];
-  const pierce = Math.min(0.9, 1 - (1 - info.pierce) * (1 - (o.pierce || 0)) * (1 - (p.pierce ?? 0)));
+  const sb = stoneBonus(p);
+  const pierce = Math.min(0.9, 1 - (1 - info.pierce) * (1 - (o.pierce || 0)) * (1 - (p.pierce ?? 0)) * (1 - sb.pierce));
   let dmg = calcDamage(typeStat(p, o.type), monsterDef(m), rng, o.mult, pierce);
-  dmg *= affinityMult(m.defId, o.type) * gearDmgMult(p, o.type);
+  dmg *= affinityMult(m.defId, o.type) * gearDmgMult(p, o.type) * (1 + sb.dmg / 100) * (1 + (m.mark?.pct ?? 0) / 100);
   if (o.undeadBonus && affinityOf(m.defId).undead) dmg *= o.undeadBonus;
-  const crit = !!o.guaranteedCrit || rng() * 100 < p.crit + (o.critBonus || 0);
+  const crit = !!o.guaranteedCrit || rng() * 100 < p.crit + (o.critBonus || 0) + sb.crit;
   if (crit) {
     dmg *= p.critDmg + (o.type === 'phys' ? 0.5 : 0);
     b.stats.crits++;
@@ -424,8 +476,10 @@ function dealHit(b: BattleState, ev: BattleEvent[], rng: Rng, o: HitOpts): numbe
   m.hp = Math.max(0, m.hp - dmg);
   b.stats.dmgDealt += dmg;
   b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
-  ev.push({ k: 'pAttack', dmg, crit, miss: false, fx: o.fx, mHp: m.hp, hitIndex: o.hitIndex, aff: affOf(m.defId, o.type), type: o.type });
-  if ((p.lifesteal ?? 0) > 0 && p.hp > 0) healPlayer(b, ev, (dmg * (p.lifesteal ?? 0)) / 100);
+  if (o.follow) ev.push({ k: 'followUp', kind: o.follow, dmg, crit, mHp: m.hp, hitIndex: o.hitIndex, type: o.type, aff: affOf(m.defId, o.type) });
+  else ev.push({ k: 'pAttack', dmg, crit, miss: false, fx: o.fx, mHp: m.hp, hitIndex: o.hitIndex, aff: affOf(m.defId, o.type), type: o.type });
+  const ls = (p.lifesteal ?? 0) + sb.lifesteal;
+  if (ls > 0 && p.hp > 0) healPlayer(b, ev, (dmg * ls) / 100);
   return dmg;
 }
 
@@ -462,17 +516,38 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   p.mp -= skillMp(p.maxMp, skill, p.mpSave ?? 0);
   p.cooldowns[skill.id] = skill.cd;
   ev.push({ k: 'pMp', pMp: p.mp });
-  ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R' });
+  const hits = (skill.hits || 1) + (skill.council ? (p.variants ?? 0) * skill.council : 0);
+  ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R', hits, line: skill.line });
   ev.push({ k: 'text', text: `[${skill.key}] ${skill.name}!`, tone: 'info' });
   let total = 0;
   const sm = p.skillMult ?? 1;
+  // Marvel traits that change this skill's damage
+  let traitMult = 1;
+  if (skill.reactor) {
+    const e = p.reactor ?? 0;
+    traitMult *= 1 + e / 100;
+    if (e > 0) ev.push({ k: 'text', text: `Arc Reactor 출력 ${e}%! (피해 ×${(1 + e / 100).toFixed(1)})`, tone: 'good' });
+    p.reactor = 0;
+    ev.push({ k: 'trait', kind: 'reactor', value: 0 });
+  }
+  if (skill.vsTerror && m.terror && m.hp > 0) {
+    traitMult *= skill.vsTerror;
+    ev.push({ k: 'text', text: '공포에 질린 적을 통째로 삼킨다!', tone: 'good' });
+  }
+  const stonesHeld = skill.snap ? Math.min(6, p.stones ?? 0) : 0;
+  if (skill.snap) {
+    ev.push({ k: 'trait', kind: 'snap', value: stonesHeld });
+    if (stonesHeld >= 6) traitMult *= 2;
+  }
+  if (skill.council && (p.variants ?? 0) > 0) {
+    ev.push({ k: 'text', text: `Council of Kangs 소집! 다른 시간대의 Kang ${p.variants}명이 함께 공격한다!`, tone: 'good' });
+  }
   if (skill.power) {
-    const hits = skill.hits || 1;
     for (let i = 0; i < hits; i++) {
       if (m.hp <= 0) break;
       total += dealHit(b, ev, rng, {
         type: skill.cycleTypes ? skill.cycleTypes[i % skill.cycleTypes.length] : p.atkType,
-        mult: skill.power * sm,
+        mult: skill.power * sm * traitMult,
         pierce: skill.pierce,
         critBonus: skill.critBonus,
         guaranteedCrit: skill.guaranteedCrit,
@@ -482,7 +557,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       });
     }
     if (skill.cycleTypes) {
-      if (total > 0) ev.push({ k: 'text', text: '다섯 원소가 차례로 몰아친다!', tone: 'good' });
+      if (total > 0) ev.push({ k: 'text', text: 'Infinity Stone의 힘이 차례로 몰아친다!', tone: 'good' });
     } else if (total > 0 && affinityOf(m.defId).weak.includes(p.atkType)) ev.push({ k: 'text', text: '약점을 찔렀다!', tone: 'good' });
     else if (total > 0 && affinityOf(m.defId).resist.includes(p.atkType)) ev.push({ k: 'text', text: '내성 때문에 피해가 줄었다…', tone: 'info' });
     else if (total > 0 && affinityOf(m.defId).immune.includes(p.atkType)) ev.push({ k: 'text', text: '거의 통하지 않는다…', tone: 'info' });
@@ -504,15 +579,34 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       ev.push({ k: 'text', text: '터뜨릴 화상/중독이 없다…', tone: 'info' });
     }
   }
-  // erase a share of the monster's current HP (bosses resist most of it)
-  if (skill.hpCut && m.hp > 0 && !isDummy(m)) {
-    const dmg = Math.max(1, Math.round(m.hp * skill.hpCut * (m.boss ? 0.35 : 1)));
+  // erase a share of the monster's current HP (bosses resist most of it); the snap scales with the stones
+  const cut = skill.snap ? (stonesHeld >= 6 ? TRAIT.snapFull : stonesHeld * TRAIT.snapPerStone) : (skill.hpCut ?? 0);
+  if (cut > 0 && m.hp > 0 && !isDummy(m)) {
+    const dmg = Math.max(1, Math.round(m.hp * cut * (m.boss ? 0.35 : 1)));
     m.hp = Math.max(0, m.hp - dmg);
     total += dmg;
     b.stats.dmgDealt += dmg;
     b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
-    ev.push({ k: 'text', text: m.boss ? `존재가 지워진다! (현재 HP ${Math.round(skill.hpCut * 35)}% · 보스 저항)` : `존재가 지워진다! (현재 HP ${Math.round(skill.hpCut * 100)}%)`, tone: 'good' });
-    ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: skill.hits || 1, aff: null, type: p.atkType });
+    const pct = `현재 HP ${Math.round(cut * (m.boss ? 35 : 100))}%${m.boss ? ' · 보스 저항' : ''}`;
+    ev.push({ k: 'text', text: skill.snap ? `딱. Infinity Stone ${stonesHeld}개의 힘으로 존재가 먼지가 되어 흩어진다! (${pct})` : `존재가 지워진다! (${pct})`, tone: 'good' });
+    ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: hits, aff: null, type: p.atkType, cut: true });
+  }
+  if (skill.snap) {
+    if (stonesHeld === 0) ev.push({ k: 'text', text: 'Infinity Stone이 하나도 없다… 그냥 손가락을 튕겼을 뿐이다.', tone: 'info' });
+    else ev.push({ k: 'text', text: stonesHeld >= 6 ? '완전한 핑거 스냅! 건틀릿이 타 버렸다… Stone을 다시 모아야 한다.' : `Stone ${stonesHeld}개를 모두 썼다.`, tone: stonesHeld >= 6 ? 'good' : 'info' });
+    p.stones = 0;
+    ev.push({ k: 'trait', kind: 'stones', value: 0 });
+  }
+  // Doombots dive in and explode
+  if (skill.botBlast && (p.bots ?? 0) > 0 && m.hp > 0) {
+    const n = p.bots ?? 0;
+    ev.push({ k: 'text', text: `Doombot ${n}기가 돌진해 자폭한다!`, tone: 'good' });
+    for (let i = 0; i < n; i++) {
+      if (m.hp <= 0) break;
+      total += dealHit(b, ev, rng, { type: p.atkType, mult: skill.botBlast * sm, pierce: skill.pierce, fx: skill.fx, hitIndex: i, follow: 'botBlast' });
+    }
+    p.bots = 0;
+    ev.push({ k: 'trait', kind: 'bots', value: 0 });
   }
   if (m.hp > 0) {
     if (skill.burn) applyDot(b, ev, 'burn', skill.burn.coef * sm, skill.burn.turns, p.atkType);
@@ -527,6 +621,23 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       m.defDown = { pct: skill.defDown.pct, turns: skill.defDown.turns };
       ev.push({ k: 'text', text: `${m.name}의 방어력이 ${skill.defDown.pct}% 감소했다! (${skill.defDown.turns}턴)`, tone: 'good' });
     }
+    if (skill.terror) {
+      m.terror = { ...skill.terror };
+      ev.push({ k: 'trait', kind: 'terror', value: skill.terror.turns });
+      ev.push({ k: 'text', text: `${m.name}이(가) 공포에 질렸다! (주는 피해 −${skill.terror.pct}%, 얼어붙을 수 있음, ${skill.terror.turns}턴)`, tone: 'good' });
+    }
+    if (skill.mark) {
+      m.mark = { ...skill.mark };
+      ev.push({ k: 'trait', kind: 'mark', value: skill.mark.turns });
+      ev.push({ k: 'text', text: `JARVIS: 약점 분석 완료. ${m.name}이(가) 받는 피해 +${skill.mark.pct}% (${skill.mark.turns}턴)`, tone: 'good' });
+    }
+    if (skill.drain) {
+      m.drain = { ...skill.drain };
+      p.buffs.push({ kind: 'atk', pct: skill.drain.pct, turns: skill.drain.turns });
+      ev.push({ k: 'trait', kind: 'drain', value: skill.drain.turns });
+      ev.push({ k: 'text', text: `${m.name}의 힘을 빼앗았다! (적 공격 −${skill.drain.pct}%, ${skill.drain.turns}턴)`, tone: 'good' });
+      ev.push({ k: 'pBuff', text: `공격력 +${skill.drain.pct}% (${skill.drain.turns}턴)` });
+    }
   }
   if (skill.lifesteal && total > 0) healPlayer(b, ev, total * skill.lifesteal);
   if (skill.healPct) {
@@ -539,15 +650,119 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     p.armorBreak = null;
     ev.push({ k: 'text', text: '독과 저주가 깨끗이 사라졌다!', tone: 'good' });
   }
+  if (skill.rewind) {
+    const best = Math.max(p.hp, ...(p.hpLog ?? []));
+    ev.push({ k: 'trait', kind: 'rewind', value: best });
+    ev.push({ k: 'text', text: '타임라인을 되감았다! 몸이 몇 턴 전의 상태로 돌아간다.', tone: 'good' });
+    healPlayer(b, ev, Math.max(best - p.hp, p.maxHp * 0.15));
+  }
   if (skill.cdReset) {
     for (const id of Object.keys(p.cooldowns)) if (id !== skill.id && id !== 'transform') p.cooldowns[id] = 0;
     ev.push({ k: 'text', text: '시간이 되돌아간다… 모든 스킬을 다시 쓸 수 있다!', tone: 'good' });
   }
+  if (skill.shieldPct) {
+    p.shield = Math.max(p.shield ?? 0, Math.round((p.maxHp * skill.shieldPct) / 100));
+    p.shieldTurns = TRAIT.shieldTurns;
+    ev.push({ k: 'trait', kind: 'shield', value: p.shield });
+    ev.push({ k: 'text', text: `나노 보호막 전개! (${p.shield.toLocaleString()} 피해 흡수, ${TRAIT.shieldTurns}턴)`, tone: 'good' });
+  }
+  if (skill.bots) {
+    const before = p.bots ?? 0;
+    p.bots = Math.min(TRAIT.botsMax, before + skill.bots);
+    ev.push({ k: 'trait', kind: 'bots', value: p.bots });
+    ev.push({ k: 'text', text: p.bots > before ? `Doombot ${p.bots - before}기가 순간이동해 왔다! (Doombot ${p.bots}기)` : `Doombot이 이미 ${TRAIT.botsMax}기 모두 모여 있다.`, tone: 'good' });
+  }
+  if (skill.stones) gainStones(b, ev, skill.stones);
   if (skill.buff) {
     if (skill.buff.atkPct) p.buffs.push({ kind: 'atk', pct: skill.buff.atkPct, turns: skill.buff.turns });
     if (skill.buff.defPct) p.buffs.push({ kind: 'def', pct: skill.buff.defPct, turns: skill.buff.turns });
     ev.push({ k: 'pBuff', text: `${skill.buff.atkPct ? `공격력 +${skill.buff.atkPct}% ` : ''}${skill.buff.defPct ? `방어력 +${skill.buff.defPct}% ` : ''}(${skill.buff.turns}턴)` });
   }
+}
+
+/** Thanos gathers Infinity Stones (in INFINITY_STONES order, up to six). */
+function gainStones(b: BattleState, ev: BattleEvent[], n: number) {
+  const p = b.player;
+  const before = Math.min(6, p.stones ?? 0);
+  if (before >= 6) return;
+  p.stones = Math.min(6, before + n);
+  const got = INFINITY_STONES.slice(before, p.stones).map((x) => x.ko).join(' · ');
+  ev.push({ k: 'trait', kind: 'stones', value: p.stones });
+  ev.push({ k: 'text', text: `${got} Stone을 손에 넣었다! (${p.stones}/6)${p.stones >= 6 ? ' — 여섯 개의 Infinity Stone이 모두 모였다!' : ''}`, tone: 'good' });
+}
+
+/** Marvel traits that act along with the player's action (reactor charge, Doombots, Kang variants). */
+function traitsAct(b: BattleState, ev: BattleEvent[], rng: Rng, action: PlayerAction) {
+  const p = b.player;
+  const m = b.monster;
+  const sm = p.skillMult ?? 1;
+  if (p.charId === 'armor') {
+    const beam = action.type === 'skill' && activeSkills(p.charId, p.stage).find((x) => x.id === action.skillId)?.reactor;
+    const before = p.reactor ?? 0;
+    if (!beam && before < TRAIT.reactorMax) {
+      p.reactor = Math.min(TRAIT.reactorMax, before + TRAIT.reactorGain);
+      ev.push({ k: 'trait', kind: 'reactor', value: p.reactor });
+    }
+  }
+  if (m.hp <= 0) return;
+  if (p.charId === 'doom' && (p.bots ?? 0) > 0) {
+    for (let i = 0; i < (p.bots ?? 0); i++) {
+      if (m.hp <= 0) break;
+      dealHit(b, ev, rng, { type: 'magic', mult: TRAIT.botShot * sm, pierce: 0.25, fx: 'dm_bolt', hitIndex: i, follow: 'bot' });
+    }
+  }
+  if (p.charId === 'time' && (p.variants ?? 0) > 0) {
+    for (let i = 0; i < (p.variants ?? 0); i++) {
+      if (m.hp <= 0) break;
+      dealHit(b, ev, rng, { type: 'holy', mult: TRAIT.variantShot * sm, pierce: 0.2, fx: 'tm_bullet', hitIndex: i, follow: 'variant' });
+    }
+  }
+}
+
+/** End of round: regeneration, new Kang variants, the shield and the monster's trait debuffs wear off. */
+function traitsEndRound(b: BattleState, ev: BattleEvent[]) {
+  const p = b.player;
+  const m = b.monster;
+  if (p.charId === 'void' && p.hp < p.maxHp) healPlayer(b, ev, (p.maxHp * TRAIT.voidRegenPct) / 100);
+  const sb = stoneBonus(p);
+  if (sb.regen && p.hp < p.maxHp) healPlayer(b, ev, (p.maxHp * sb.regen) / 100);
+  if (p.charId === 'time' && (p.variants ?? 0) < TRAIT.variantsMax) {
+    p.variants = (p.variants ?? 0) + 1;
+    ev.push({ k: 'trait', kind: 'variants', value: p.variants });
+    ev.push({ k: 'text', text: `다른 시간대의 Kang이 합류했다! (Kang ${p.variants}명)`, tone: 'good' });
+  }
+  if ((p.shieldTurns ?? 0) > 0) {
+    p.shieldTurns = (p.shieldTurns ?? 1) - 1;
+    if (p.shieldTurns <= 0 && (p.shield ?? 0) > 0) {
+      p.shield = 0;
+      ev.push({ k: 'trait', kind: 'shield', value: 0 });
+      ev.push({ k: 'text', text: '나노 보호막이 사라졌다.', tone: 'info' });
+    }
+  }
+  for (const key of ['terror', 'mark', 'drain'] as const) {
+    const st = m[key];
+    if (!st) continue;
+    st.turns -= 1;
+    if (st.turns <= 0) {
+      m[key] = null;
+      ev.push({ k: 'trait', kind: key, value: 0 });
+    }
+  }
+  p.hpLog = [...(p.hpLog ?? []), p.hp].slice(-3);
+}
+
+/** Void can't die once: the darkness reforms. Returns true if the player is (still / again) alive. */
+function voidRevive(b: BattleState, ev: BattleEvent[]) {
+  const p = b.player;
+  if (p.hp > 0) return true;
+  if (p.charId !== 'void' || p.revived) return false;
+  p.revived = true;
+  p.hp = Math.max(1, Math.round((p.maxHp * TRAIT.voidRevivePct) / 100));
+  p.poison = null;
+  p.curse = null;
+  ev.push({ k: 'trait', kind: 'revive', pHp: p.hp });
+  ev.push({ k: 'text', text: `불멸의 공허! 어둠 속에서 다시 태어났다! (HP ${TRAIT.voidRevivePct}%)`, tone: 'good' });
+  return true;
 }
 
 /**
@@ -706,15 +921,28 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
       // a free action: change form (skills, attack type, look) and keep the turn
       if (!(p.forms ?? []).includes(action.form)) return { state: input, events: [{ k: 'text', text: '아직 해금하지 않은 형태입니다.', tone: 'bad' }] };
       if (action.form === p.charId) return { state: input, events: [{ k: 'text', text: '이미 그 모습이다.', tone: 'bad' }] };
-      if ((p.cooldowns.transform || 0) > 0) return { state: input, events: [{ k: 'text', text: `변신은 아직 재사용 대기 중이다! (${p.cooldowns.transform}턴)`, tone: 'bad' }] };
+      if (TRANSFORM.cd > 0 && (p.cooldowns.transform || 0) > 0) return { state: input, events: [{ k: 'text', text: `변신은 아직 재사용 대기 중이다! (${p.cooldowns.transform}턴)`, tone: 'bad' }] };
       const from = p.charId;
       const to = getCharacter(action.form);
       p.charId = to.id;
       p.atkType = to.type;
-      p.cooldowns.transform = TRANSFORM.cd;
-      p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
+      if (TRANSFORM.cd > 0) p.cooldowns.transform = TRANSFORM.cd;
+      else delete p.cooldowns.transform;
+      // the transform buff is refreshed, never stacked (no cooldown → switching freely adds nothing)
+      p.buffs = p.buffs.filter((x) => x.src !== 'transform');
+      p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns, src: 'transform' });
       ev.push({ k: 'pTransform', form: to.id, from });
-      ev.push({ k: 'text', text: `변신! ${to.title} ${to.name}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
+      ev.push({ k: 'text', text: `변신! ${fullName(to)}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
+      if (to.id === 'doom' && (p.bots ?? 0) < 1) {
+        p.bots = 1;
+        ev.push({ k: 'trait', kind: 'bots', value: 1 });
+        ev.push({ k: 'text', text: 'Doombot 1기가 Doom을 따라 도착했다!', tone: 'good' });
+      }
+      if (to.id === 'time' && (p.variants ?? 0) < 1) {
+        p.variants = 1;
+        ev.push({ k: 'trait', kind: 'variants', value: 1 });
+        ev.push({ k: 'text', text: '다른 시간대의 Kang이 합류했다!', tone: 'good' });
+      }
       return { state: b, events: ev };
     }
     case 'defend':
@@ -776,14 +1004,15 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
     }
   }
 
-  // the pet acts right after the player
+  // Marvel traits act with the player (reactor, Doombots, Kang variants), then the pets
+  if (action.type !== 'escape') traitsAct(b, ev, rng, action);
   if (b.monster.hp > 0 && action.type !== 'escape') petsTurn(b, ev, rng);
 
   if (!checkMonsterDeath(b, ev)) monsterActs = false;
   if (b.over) return { state: b, events: ev };
 
   if (monsterActs) monsterTurn(b, ev, rng);
-  if (p.hp <= 0) {
+  if (p.hp <= 0 && !voidRevive(b, ev)) {
     p.hp = 0;
     b.over = 'defeat';
     ev.push({ k: 'defeat' });
@@ -805,7 +1034,7 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
       p.poison = null;
       if (p.hp > 0) ev.push({ k: 'text', text: '독이 해독되었다.', tone: 'good' });
     }
-    if (p.hp <= 0) {
+    if (p.hp <= 0 && !voidRevive(b, ev)) {
       b.over = 'defeat';
       ev.push({ k: 'defeat' });
       return { state: b, events: ev };
@@ -836,6 +1065,8 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
     m.defDown.turns -= 1;
     if (m.defDown.turns <= 0) m.defDown = null;
   }
+  if (b.setup.modifiers.mpRegen && p.hp > 0) restoreMp(b, ev, b.setup.modifiers.mpRegen);
+  traitsEndRound(b, ev);
   b.turn += 1;
   return { state: b, events: ev };
 }
@@ -844,10 +1075,24 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
 function hitPlayer(b: BattleState, ev: BattleEvent[], rng: Rng, mult: number, fx: Extract<BattleEvent, { k: 'mAttack' }>['fx'], opts: { magic?: boolean; canMiss?: boolean; trueDmg?: number; pierce?: number } = {}) {
   const p = b.player;
   const m = b.monster;
-  if (opts.canMiss !== false && opts.trueDmg === undefined) {
-    const evade = Math.min(0.15, 0.03 + p.dex * 0.001) + Math.min(30, p.dodge ?? 0) / 100;
-    if (rng() < evade) {
-      ev.push({ k: 'mAttack', dmg: 0, crit: false, miss: true, fx, pHp: p.hp, guarded: p.defending });
+  if (opts.trueDmg === undefined) {
+    if (opts.canMiss !== false) {
+      const evade = Math.min(0.15, 0.03 + p.dex * 0.001) + Math.min(30, p.dodge ?? 0) / 100 + stoneBonus(p).dodge / 100;
+      if (rng() < evade) {
+        ev.push({ k: 'mAttack', dmg: 0, crit: false, miss: true, fx, pHp: p.hp, guarded: p.defending });
+        return 0;
+      }
+    }
+    // Kang has already seen this attack in another timeline
+    if (p.charId === 'time' && rng() * 100 < TRAIT.foresight) {
+      ev.push({ k: 'mAttack', dmg: 0, crit: false, miss: true, fx, pHp: p.hp, guarded: false, foresight: true });
+      return 0;
+    }
+    // a Doombot throws itself in front of its master
+    if (p.charId === 'doom' && (p.bots ?? 0) > 0) {
+      p.bots = (p.bots ?? 1) - 1;
+      ev.push({ k: 'mAttack', dmg: 0, crit: false, miss: false, fx, pHp: p.hp, guarded: false, blocked: true });
+      ev.push({ k: 'trait', kind: 'bots', value: p.bots });
       return 0;
     }
   }
@@ -866,8 +1111,21 @@ function hitPlayer(b: BattleState, ev: BattleEvent[], rng: Rng, mult: number, fx
   if (p.defending) dmg = Math.max(1, Math.round(dmg * 0.45));
   // armor damage reduction (true damage — death sentence, doom, glitches — ignores it)
   if (opts.trueDmg === undefined && (p.dmgReduce ?? 0) > 0) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(60, p.dmgReduce ?? 0) / 100)));
+  // Void's terror: the frightened monster holds back
+  if (opts.trueDmg === undefined && m.terror) dmg = Math.max(1, Math.round(dmg * (1 - m.terror.pct / 100)));
+  // Iron Man's nano shield takes the hit first
+  let absorbed = 0;
+  if ((p.shield ?? 0) > 0) {
+    absorbed = Math.min(p.shield ?? 0, dmg);
+    p.shield = (p.shield ?? 0) - absorbed;
+    dmg -= absorbed;
+  }
   p.hp = Math.max(0, p.hp - dmg);
-  ev.push({ k: 'mAttack', dmg, crit, miss: false, fx, pHp: p.hp, guarded: p.defending });
+  ev.push({ k: 'mAttack', dmg, crit, miss: false, fx, pHp: p.hp, guarded: p.defending, absorbed: absorbed || undefined });
+  if (absorbed) {
+    if ((p.shield ?? 0) <= 0) p.shieldTurns = 0;
+    ev.push({ k: 'trait', kind: 'shield', value: p.shield ?? 0 });
+  }
   return dmg;
 }
 
@@ -882,6 +1140,12 @@ function monsterTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
     m.stun = (m.stun ?? 1) - 1;
     ev.push({ k: 'mStun', turns: m.stun, skip: true });
     ev.push({ k: 'text', text: `${m.name}은(는) 움직일 수 없다!`, tone: 'good' });
+    return;
+  }
+  // terror (보이드): it may freeze in fear
+  if (m.terror && rng() < TRAIT.terrorFreeze * (m.boss ? 0.5 : 1)) {
+    ev.push({ k: 'trait', kind: 'freeze' });
+    ev.push({ k: 'text', text: `${m.name}은(는) 공포에 얼어붙어 움직이지 못한다!`, tone: 'good' });
     return;
   }
 
@@ -1000,10 +1264,10 @@ function useMonsterSkill(b: BattleState, ev: BattleEvent[], rng: Rng, sk: MSkill
     ev.push({ k: 'text', text: `중독되었다! 매 턴 최대 HP의 ${sk.poison.pct}% 피해 (${sk.poison.turns}턴)`, tone: 'bad' });
   }
   if (sk.steal) {
-    const amount = Math.min(p.gold - b.stolenGold, 5 + m.level * 3);
+    const amount = Math.min(p.gold - b.stolenGold, goldIncome(5 + m.level * 3));
     if (amount > 0) {
       b.stolenGold += amount;
-      ev.push({ k: 'text', text: `${amount} G를 빼앗겼다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
+      ev.push({ k: 'text', text: `${amount.toLocaleString()} G를 빼앗겼다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
     }
   }
 }
@@ -1049,10 +1313,10 @@ function monsterAction(b: BattleState, ev: BattleEvent[], rng: Rng, sk: string) 
       hitPlayer(b, ev, rng, 1.4, 'melee');
       break;
     case 'steal': {
-      const amount = Math.min(p.gold - b.stolenGold, 5 + m.level * 2);
+      const amount = Math.min(p.gold - b.stolenGold, goldIncome(5 + m.level * 2));
       if (amount > 0) {
         b.stolenGold += amount;
-        ev.push({ k: 'text', text: `${m.name}이(가) ${amount} G를 훔쳤다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
+        ev.push({ k: 'text', text: `${m.name}이(가) ${amount.toLocaleString()} G를 훔쳤다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
         hitPlayer(b, ev, rng, 0.6, 'melee');
       } else basic();
       break;

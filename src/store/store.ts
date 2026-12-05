@@ -144,7 +144,7 @@ function postProcess(before: GameState, d: GameState, ctx: Ctx) {
       }
     }
     const g = gainGold(d, gold);
-    rewards.unshift(`레벨업 보상: +${g} G`, 'HP·MP 완전 회복');
+    rewards.unshift(`레벨업 보상: +${g.toLocaleString()} G`, 'HP·MP 완전 회복');
     fullHeal(d);
     ctx.events.push({ type: 'levelUp', from: lvB, to: lvA, gains, rewards });
     ctx.events.push({ type: 'sfx', name: 'levelUp' });

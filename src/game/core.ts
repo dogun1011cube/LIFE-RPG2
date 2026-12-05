@@ -4,6 +4,7 @@ import { deriveStats, levelFromExp } from './progression';
 import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
+import { GOLD_INCOME_MULT } from '../data/economy';
 
 /** Context passed to every state-changing action. */
 export interface Ctx {
@@ -54,15 +55,30 @@ export function levelUpGold(L: number) {
 }
 
 /** Adds gold. `applyBonus` applies the LUK/equipment gold bonus. Returns gold actually gained. */
-export function gainGold(s: GameState, amount: number, applyBonus = false) {
+/**
+ * Every gold income goes through here: `amount` is the base, paid ×GOLD_INCOME_MULT (100) —
+ * `raw` pays it as is (amounts already scaled, like sell prices, or a returned bet).
+ */
+export function gainGold(s: GameState, amount: number, applyBonus = false, raw = false) {
   let g = Math.max(0, amount);
   if (applyBonus) g = g * (1 + deriveStats(s).goldBonus / 100);
+  if (!raw) g = g * GOLD_INCOME_MULT;
   g = Math.floor(g);
   if (!g) return 0;
   s.player.gold += g;
   s.stats.goldEarned += g;
   s.day.goldEarned += g;
   return g;
+}
+
+/** Spends emeralds (the old gems) — used by the emerald-only summons. */
+export function spendGems(s: GameState, amount: number) {
+  amount = Math.floor(amount);
+  if (amount < 0) throw new GameError('잘못된 개수');
+  const have = s.player.gems || 0;
+  if (have < amount) throw new GameError(`에메랄드가 부족합니다. (${amount.toLocaleString()}개 필요 · 보유 ${have.toLocaleString()}개)`);
+  s.player.gems = have - amount;
+  s.stats.gemsSpent = (s.stats.gemsSpent || 0) + amount;
 }
 
 export function spendGold(s: GameState, amount: number) {
@@ -148,9 +164,8 @@ export function addItem(s: GameState, itemId: string, qty = 1, ctx?: Ctx, notify
   } else if (!s.discovered.includes(itemId)) s.discovered.push(itemId);
   if (def.category === 'character' && def.character) {
     if (s.ownedCharacters.includes(def.character)) {
-      const refund = Math.round(RARITY_INFO[def.rarity].value * 0.5);
-      gainGold(s, refund);
-      if (ctx && notify) toast(ctx, 'item', '중복 캐릭터 → 골드 변환', `${def.name} → ${refund} G`);
+      const refund = gainGold(s, Math.round(RARITY_INFO[def.rarity].value * 0.5));
+      if (ctx && notify) toast(ctx, 'item', '중복 캐릭터 → 골드 변환', `${def.name} → ${refund.toLocaleString()} G`);
       return { label: def.name, converted: refund };
     }
     s.ownedCharacters.push(def.character);
@@ -159,9 +174,8 @@ export function addItem(s: GameState, itemId: string, qty = 1, ctx?: Ctx, notify
   }
   if (def.category === 'cosmetic') {
     if (s.ownedCosmetics.includes(itemId)) {
-      const refund = Math.round(RARITY_INFO[def.rarity].value * 0.5);
-      gainGold(s, refund);
-      if (ctx && notify) toast(ctx, 'item', '중복 외형 → 골드 변환', `${def.name} → ${refund} G`);
+      const refund = gainGold(s, Math.round(RARITY_INFO[def.rarity].value * 0.5));
+      if (ctx && notify) toast(ctx, 'item', '중복 외형 → 골드 변환', `${def.name} → ${refund.toLocaleString()} G`);
       return { label: def.name, converted: refund };
     }
     s.ownedCosmetics.push(itemId);

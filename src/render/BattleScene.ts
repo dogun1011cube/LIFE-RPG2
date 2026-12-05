@@ -8,7 +8,9 @@ import type { PetKind } from '../data/pets';
 import { ATK_INFO } from '../data/characters';
 import type { HeroSpriteId } from './sprites';
 import type { HeroLook } from './heroFx';
-import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, isEpicFx, playTransform } from './heroFx';
+import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, epicOutro, isEpicFx, playTransform } from './heroFx';
+import type { SceneTrait } from './traitFx';
+import { drawMonsterTraits, drawTraitFx, drawTraitsBack, drawTraitsFront, emptyTrait, playBotBlock, playFollowUp, playForesight, playTrait } from './traitFx';
 
 // ─────────────────────────────────────────────────────────────
 // Canvas battle renderer (logical 320×180, scaled up pixelated).
@@ -74,6 +76,23 @@ export interface SkillCtx {
   color: string;
   /** pAttack events already played for this cast. */
   n: number;
+  /** Hits the skill will land (when the engine says so). */
+  hits?: number;
+}
+
+/** Cinematic letterbox of a chaos skill: the skill's name on top and the character's line as a subtitle. */
+export interface Caption {
+  t0: number;
+  /** Set when the skill ends: the bars close over a short fade. */
+  end?: number;
+  name: string;
+  key: string;
+  line?: string;
+  color: string;
+  color2: string;
+  ult: boolean;
+  /** When the subtitle starts typing (ms after t0, already divided by speed). */
+  lineAt: number;
 }
 
 interface CutIn {
@@ -166,6 +185,8 @@ export class BattleScene {
   heroAura: string | null = null;
   /** Evolution stage / witch form look (glow, wings, crown, form decorations). */
   heroLook: HeroLook | null = null;
+  /** Marvel form traits on the field (Doombots, Kang variants, stones, shield, reactor, debuffs). */
+  trait: SceneTrait = emptyTrait();
   /** Deployed pets, lead first (each floats at its own spot next to the hero). */
   pets: ScenePet[] = [];
   hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
@@ -175,6 +196,7 @@ export class BattleScene {
   dimAlpha = 0;
   private dimTarget = 0;
   cutin: CutIn | null = null;
+  caption: Caption | null = null;
   /** Called at the moment a skill hit lands (sound + HP bar in the UI). */
   onImpact: ((big: boolean) => void) | null = null;
   monster: SceneMonster | null = null;
@@ -225,6 +247,11 @@ export class BattleScene {
     this.heroImg = spriteCanvas(sprite, palette);
     this.heroAura = aura;
     this.heroLook = look;
+  }
+
+  /** Matches the trait figures / gauges to the battle state. */
+  syncTrait(t: SceneTrait) {
+    this.trait = { ...t, snap: this.trait.snap };
   }
 
   /** The pet floating next to the hero (null = none) — kept for single-pet callers. */
@@ -333,10 +360,51 @@ export class BattleScene {
   endSkill() {
     this.skill = null;
     this.dimTo(0);
+    if (this.caption && !this.caption.end) this.caption.end = this.now() + 380 / this.speed;
+  }
+
+  /** Ends the running skill, letting a chaos skill's afterglow play out first. */
+  async finishSkill() {
+    const sk = this.skill;
+    if (!sk) return;
+    this.skill = null;
+    await epicOutro(this, sk);
+    this.skill = sk;
+    this.endSkill();
+    this.onSkillDone?.();
+  }
+
+  /** Called when a skill's scene (cast, hits, aftermath) has finished playing. */
+  onSkillDone?: () => void;
+
+  /** Called once a turn's events are all played. */
+  async settle() {
+    if (this.skill) await this.finishSkill();
   }
 
   text(text: string, x: number, y: number, color: string, size = 12, label?: string, dur = 950) {
     this.texts.push({ text, x, y, t0: this.now(), dur, color, size, label });
+  }
+
+  /** Like text(), but rises above any floating text it would overlap (announcements, not damage numbers). */
+  say(text: string, x: number, y: number, color: string, size = 12, label?: string, dur = 950) {
+    const now = this.now();
+    const wOf = (t: string, sz: number) => [...t].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x1100 ? sz : sz * 0.62), 0);
+    const box = (t: string, sz: number, lb?: string) => ({ w: Math.max(wOf(t, sz), lb ? wOf(lb, 8) : 0), h: sz + (lb ? 9 : 0) });
+    const me = box(text, size, label);
+    for (let guard = 0; guard < 10; guard++) {
+      let top = Infinity;
+      for (const ft of this.texts) {
+        const k = (now - ft.t0) / ft.dur;
+        if (k < 0 || k >= 1) continue;
+        const fy = ft.y - ease(k) * 16;
+        const o = box(ft.text, ft.size, ft.label);
+        if (Math.abs(ft.x - x) < (me.w + o.w) / 2 && y - me.h < fy + 2 && fy - o.h < y + 2) top = Math.min(top, fy - o.h);
+      }
+      if (top === Infinity) break;
+      y = top - 3;
+    }
+    this.text(text, x, Math.max(me.h + 18, y), color, size, label, dur); // room to float up without leaving the canvas
   }
 
   shake(ms: number, mag: number) {
@@ -409,10 +477,22 @@ export class BattleScene {
   // ── main entry ──
   async play(ev: BattleEvent): Promise<void> {
     const m = this.monster;
-    if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill') this.endSkill();
+    if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill' && ev.k !== 'trait') await this.finishSkill();
     switch (ev.k) {
       case 'pSkill': {
-        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult);
+        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult, ev.hits, ev.line);
+        break;
+      }
+      case 'trait': {
+        await playTrait(this, ev);
+        break;
+      }
+      case 'followUp': {
+        await playFollowUp(this, ev, () => {
+          const cb = this.onImpact;
+          this.onImpact = null;
+          cb?.(ev.kind === 'botBlast');
+        });
         break;
       }
       case 'pAttack': {
@@ -581,16 +661,29 @@ export class BattleScene {
           await this.monsterLunge();
         }
         const guarded = ev.guarded;
-        if (ev.miss) {
-          this.text('MISS', h.x, h.y - 30, '#adb5bd', 11);
-          await this.tween(160, (k) => (this.hero.offX = -Math.sin(k * Math.PI) * 10));
+        if (ev.blocked) {
+          await playBotBlock(this);
+        } else if (ev.miss) {
+          if (ev.foresight) await playForesight(this);
+          else {
+            this.text('MISS', h.x, h.y - 30, '#adb5bd', 11);
+            await this.tween(160, (k) => (this.hero.offX = -Math.sin(k * Math.PI) * 10));
+          }
         } else {
-          this.hero.flashUntil = this.now() + 160;
-          this.hero.flashColor = ev.fx === 'dark' || ev.fx === 'death' ? '#9775fa' : '#ff4d4d';
-          this.burst(h.x, h.y, guarded ? ['#74c0fc', '#ffffff'] : ['#ff6b6b', '#ffffff'], 12, 70, 120);
-          this.shake(ev.crit || ev.dmg > 0 ? 200 : 100, ev.fx === 'doom' || ev.fx === 'dark' ? 5 : 3);
-          this.text(String(ev.dmg), h.x, h.y - 30, guarded ? '#a5d8ff' : '#ff8787', ev.crit ? 16 : 13, guarded ? 'GUARD' : ev.crit ? 'CRITICAL!' : undefined);
-          if (ev.fx === 'dark') this.addFx({ kind: 'slash', dur: 240, x: h.x, y: h.y, color: '#9775fa' });
+          if (ev.absorbed) {
+            // the nano shield takes it
+            this.addFx({ kind: 'hex', dur: 500, x: h.x, y: h.y, r: 26, color: '#4dd8ff', color2: '#ffd43b' });
+            this.sparks(h.x + 16, h.y, ['#4dd8ff', '#ffffff', '#ffd43b'], 16, 120);
+            this.text('-' + ev.absorbed, h.x + 10, h.y - 44, '#4dd8ff', 12, 'SHIELD');
+          }
+          if (ev.dmg > 0 || !ev.absorbed) {
+            this.hero.flashUntil = this.now() + 160;
+            this.hero.flashColor = ev.fx === 'dark' || ev.fx === 'death' ? '#9775fa' : '#ff4d4d';
+            this.burst(h.x, h.y, guarded ? ['#74c0fc', '#ffffff'] : ['#ff6b6b', '#ffffff'], 12, 70, 120);
+            this.shake(ev.crit || ev.dmg > 0 ? 200 : 100, ev.fx === 'doom' || ev.fx === 'dark' ? 5 : 3);
+            this.text(String(ev.dmg), h.x, h.y - 30, guarded ? '#a5d8ff' : '#ff8787', ev.crit ? 16 : 13, guarded ? 'GUARD' : ev.crit ? 'CRITICAL!' : undefined);
+            if (ev.fx === 'dark') this.addFx({ kind: 'slash', dur: 240, x: h.x, y: h.y, color: '#9775fa' });
+          }
         }
         if (m.offX !== 0) await this.monsterBack();
         await this.wait(200);
@@ -692,11 +785,11 @@ export class BattleScene {
 
   // ── skills ─────────────────────────────────────────────────
   /** Cast animation: a name pop-up (or a full cut-in for R ultimates), dimmed background, glowing hero. */
-  async castSkill(fx: string, name: string, key: string, ult: boolean) {
+  async castSkill(fx: string, name: string, key: string, ult: boolean, hits?: number, line?: string) {
     const col = FX_COLOR[fx] || '#74c0fc';
     const col2 = FX_COLOR2[fx] || '#ffffff';
-    this.skill = { fx, ult, color: col, n: 0 };
-    if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult);
+    this.skill = { fx, ult, color: col, n: 0, hits };
+    if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult, line);
     const h = this.heroCenter();
     const melee = MELEE_FX.includes(fx);
     this.hero.castUntil = this.now() + (ult ? 1500 : 700) / this.speed;
@@ -1207,6 +1300,7 @@ export class BattleScene {
       ctx.fillRect(-10, -10, VW + 20, VH + 20);
       ctx.globalAlpha = 1;
     }
+    if (this.caption) this.drawCaption(ctx, now, t);
     if (this.cutin) this.drawCutIn(ctx, now, t);
     ctx.restore();
 
@@ -1363,6 +1457,8 @@ export class BattleScene {
     const y = Math.round(h.y - hh + (h.down ? 0 : bob) + h.offY);
     ctx.globalAlpha = h.alpha;
     if (this.heroAura) this.drawAura(ctx, h.x + h.offX, h.y - hh / 2, t);
+    drawTraitsBack(this, ctx);
+    ctx.globalAlpha = h.alpha;
     drawHeroBack(this, ctx, t, img, x, y, w, hh);
     ctx.globalAlpha = h.alpha;
     if (now < h.castUntil && !h.down) {
@@ -1389,6 +1485,7 @@ export class BattleScene {
       }
       ctx.globalAlpha = h.alpha;
       drawHeroFront(this, ctx, t, x, y, w, hh);
+      drawTraitsFront(this, ctx, x, y, w, hh);
     }
     ctx.globalAlpha = 1;
     if (now < h.guardUntil) {
@@ -1498,6 +1595,7 @@ export class BattleScene {
     }
     ctx.globalAlpha = 1;
     if (m.stun > 0 && !m.dying && m.alpha > 0.5) drawEpicFx(this, ctx, { kind: 'stars', t0: 0, dur: 1, x: m.x + m.offX, y: y - 6 }, 0.5, now);
+    drawMonsterTraits(this, ctx);
   }
 
   private cutState(m: SceneMonster, now: number) {
@@ -1549,6 +1647,87 @@ export class BattleScene {
       ctx.restore();
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Letterbox bars with the skill's name, and the character's line typed out as a subtitle. */
+  private drawCaption(ctx: CanvasRenderingContext2D, now: number, t: number) {
+    const cp = this.caption!;
+    if (cp.end && now >= cp.end) {
+      this.caption = null;
+      return;
+    }
+    const open = ease(Math.min(1, (now - cp.t0) / (260 / this.speed)));
+    const close = cp.end ? Math.max(0, (cp.end - now) / (380 / this.speed)) : 1;
+    const a = open * close;
+    const barH = Math.round(15 * a);
+    if (barH < 1) return;
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = '#05040c';
+    ctx.fillRect(0, 0, VW, barH);
+    ctx.fillRect(0, VH - barH, VW, barH);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = cp.color;
+    ctx.fillRect(0, barH, VW, 1);
+    ctx.fillRect(0, VH - barH - 1, VW, 1);
+    // light running along the bars
+    ctx.globalCompositeOperation = 'lighter';
+    const run = ((now * 0.12) % (VW + 60)) - 30;
+    ctx.fillStyle = cp.color2;
+    ctx.fillRect(Math.round(run), barH, 30, 1);
+    ctx.fillRect(Math.round(VW - run - 30), VH - barH - 1, 30, 1);
+    ctx.globalCompositeOperation = 'source-over';
+    // the skill's name in the top bar
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 9px Galmuri11, monospace';
+    const title = cp.ult ? `CHAOS ULTIMATE · ${cp.name}` : `[${cp.key}]  ${cp.name}`;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#05040c';
+    ctx.strokeText(title, VW / 2, barH - 7);
+    ctx.fillStyle = cp.color;
+    ctx.globalAlpha = a * (0.75 + 0.25 * Math.sin(t * 6));
+    ctx.fillText(title, VW / 2 + 1, barH - 7);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(title, VW / 2, barH - 7);
+    // the line, typed out as a subtitle under the top bar
+    if (cp.line && now >= cp.t0 + cp.lineAt) {
+      const chars = [...cp.line];
+      // type it out in about 1.8 s however long the line is (18~45 ms a letter)
+      const perChar = Math.max(18, Math.min(45, 1800 / chars.length));
+      const shown = Math.min(chars.length, Math.floor(((now - cp.t0 - cp.lineAt) * this.speed) / perChar));
+      ctx.font = 'bold 8px Galmuri11, monospace';
+      const lines: string[] = [];
+      let cur = '';
+      for (const w of cp.line.split(' ')) {
+        const next = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(`“${next}”`).width > 228 && cur) {
+          lines.push(cur);
+          cur = w;
+        } else cur = next;
+      }
+      lines.push(cur);
+      let left = shown;
+      const y0 = barH + 9;
+      const boxW = Math.min(236, Math.max(...lines.map((l) => ctx.measureText(`“${l}”`).width)) + 12);
+      ctx.globalAlpha = a * 0.6;
+      ctx.fillStyle = '#05040c';
+      ctx.fillRect(Math.round(VW / 2 - boxW / 2), y0 - 7, Math.round(boxW), lines.length * 11 + 3);
+      ctx.globalAlpha = a;
+      lines.forEach((l, i) => {
+        const part = [...l].slice(0, Math.max(0, left)).join('');
+        left -= [...l].length + 1;
+        const txt = (i === 0 ? '“' : '') + part + (i === lines.length - 1 && shown >= chars.length ? '”' : '');
+        ctx.textAlign = 'left';
+        const full = (i === 0 ? '“' : '') + l + (i === lines.length - 1 ? '”' : '');
+        const x = Math.round(VW / 2 - ctx.measureText(full).width / 2);
+        ctx.strokeText(txt, x, y0 + i * 11);
+        ctx.fillStyle = '#fff4d6';
+        ctx.fillText(txt, x, y0 + i * 11);
+      });
+    }
+    ctx.restore();
   }
 
   /** The ultimate cut-in: a banner across the screen with the hero and the skill's name. */
@@ -1639,7 +1818,12 @@ export class BattleScene {
     ctx.font = 'bold 8px Galmuri11, monospace';
     ctx.fillStyle = ci.color;
     ctx.fillText(`${ci.label ?? 'ULTIMATE'} · ${ci.key}`, tx, cy - (ci.epic ? 16 : 13));
-    ctx.font = ci.epic ? 'bold 22px Galmuri11, monospace' : 'bold 20px Galmuri11, monospace';
+    let fs = ci.epic ? 22 : 20;
+    ctx.font = `bold ${fs}px Galmuri11, monospace`;
+    while (fs > 11 && ctx.measureText(ci.name).width > 196) {
+      fs -= 1;
+      ctx.font = `bold ${fs}px Galmuri11, monospace`;
+    }
     if (ci.epic) {
       ctx.fillStyle = ci.color2 || '#ffffff';
       ctx.globalAlpha = close * 0.8;
@@ -2279,7 +2463,7 @@ export class BattleScene {
           break;
         }
         default:
-          drawEpicFx(this, ctx, f, k, now);
+          if (!drawEpicFx(this, ctx, f, k, now)) drawTraitFx(this, ctx, f, k);
       }
     }
     this.fx = this.fx.filter((f) => now - f.t0 < f.dur);

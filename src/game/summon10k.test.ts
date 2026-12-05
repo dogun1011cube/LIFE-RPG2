@@ -4,9 +4,10 @@ import { PET_GACHA, PET_RARITIES } from '../data/pets';
 import { BULK_PREMIUM, bulkPremiumPct, GACHA, withBulkPremium } from '../data/world';
 import type { Ctx } from './core';
 import { makeCtx } from './core';
-import { petBulkCount, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull } from './pets';
+import { petBulkCount, petBulkMaxCost, petBulkMaxGems, petBulkUnitPrice, petBulkUsesEmeralds, petGachaBulk, petGachaPull } from './pets';
 import { seeded } from './rng';
-import { autoGacha, autoGachaMaxCost, autoUnitPrice } from './shop';
+import { autoGacha, autoGachaMaxCost, autoGachaMaxGems, autoPulls, autoUnitPrice, autoUsesEmeralds } from './shop';
+import { EMERALD_SUMMON, emeraldsFor, GEM_RATE } from '../data/gems';
 import { createNewGame } from './state';
 import type { GameState } from './types';
 
@@ -19,32 +20,58 @@ function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, seed = 7) {
   return { s: next, out };
 }
 
-const rich = (gold: number) =>
+const rich = (gold: number, gems = 0) =>
   produce(createNewGame('t', 1_000_000), (d) => {
     d.player.gold = gold;
+    d.player.gems = gems;
   });
 
 describe('equipment auto summon up to 10,000 pulls', () => {
   it('offers 10,000 and pulls that many with "never stop"', () => {
-    expect(GACHA.autoMaxCap).toBe(10_000);
     expect(GACHA.autoMaxPulls).toContain(10_000);
-    const s0 = rich(autoGachaMaxCost(10_000) + 5);
+    // 10,000+ runs are paid in emeralds only (the gold value at the exchange rate, rounded up)
+    expect(autoUsesEmeralds(10_000)).toBe(true);
+    expect(autoGachaMaxGems(10_000)).toBe(emeraldsFor(autoGachaMaxCost(10_000)));
+    const s0 = rich(5, autoGachaMaxGems(10_000) + 2);
     const { s, out } = run(s0, (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 10_000 }));
     expect(out.results.length).toBe(10_000);
     expect(out.stopReason).toBe('max');
-    expect(out.spent).toBe(autoUnitPrice(10_000) * 10_000);
-    // duplicate cosmetics turn into gold
+    expect(out.currency).toBe('emerald');
+    expect(out.spent).toBe(0);
+    expect(out.spentGems).toBe(autoGachaMaxGems(10_000));
+    expect(s.player.gems).toBe(2);
+    // gold is not spent; duplicate cosmetics still turn into gold
     expect(s.player.gold).toBe(5 + out.results.reduce((a, r) => a + (r.converted ?? 0), 0));
     expect(s.gacha.pulls).toBe(10_000);
     expect(s.gacha.history.length).toBe(200);
   });
 
   it('never goes past the cap, and still stops at a target when one is set', () => {
-    const s0 = rich(1e12);
-    expect(run(s0, (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 50_000 })).out.results.length).toBe(10_000);
+    const s0 = rich(1e12, 1e6);
+    expect(autoPulls(5_000_000)).toBe(GACHA.autoMaxCap);
     const t = run(s0, (d, c) => autoGacha(d, c, { stopAt: 'rare', maxPulls: 10_000 })).out;
     expect(t.stopReason).toBe('target');
     expect(t.results.length).toBeLessThan(10_000);
+  });
+
+  it('10,000+ runs take emeralds only: paid as pulled, stops when they run out', () => {
+    expect(EMERALD_SUMMON.equipAuto).toBe(10_000);
+    expect(autoUsesEmeralds(5000)).toBe(false);
+    // lots of gold does not help
+    expect(() => run(rich(1e15), (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 10_000 }))).toThrow('에메랄드가 부족');
+    // one emerald buys the pulls whose gold value fits in it
+    const unit = autoUnitPrice(10_000);
+    const { s, out } = run(rich(0, 1), (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 10_000 }));
+    expect(out.stopReason).toBe('emerald');
+    expect(out.pulled).toBe(Math.floor(GEM_RATE / unit));
+    expect(out.spentGems).toBe(1);
+    expect(out.spent).toBe(0);
+    expect(s.player.gems).toBe(0);
+    // a 5,000 run is still gold
+    const g = run(rich(1e12, 7), (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 5000 })).out;
+    expect(g.currency).toBe('gold');
+    expect(g.spentGems).toBe(0);
+    expect(g.spent).toBe(5000 * autoUnitPrice(5000));
   });
 });
 
@@ -52,12 +79,17 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
   it('runs whole 10-pulls at the 10-pull price', () => {
     expect(PET_GACHA.bulkMax).toBe(10_000);
     expect(PET_GACHA.bulkPulls).toContain(10_000);
-    const s0 = rich(petBulkMaxCost(10_000) + 7);
+    // 1,000+ pulls are paid in emeralds only
+    expect(petBulkUsesEmeralds(10_000)).toBe(true);
+    const s0 = rich(7, petBulkMaxGems(10_000));
     const { s, out } = run(s0, (d, c) => petGachaBulk(d, c, 10_000));
     expect(out.results.length).toBe(10_000);
     expect(out.stopReason).toBe('max');
-    expect(out.spent).toBe(1000 * petBulkUnitPrice(10_000));
+    expect(out.currency).toBe('emerald');
+    expect(out.spent).toBe(0);
+    expect(out.spentGems).toBe(emeraldsFor(1000 * petBulkUnitPrice(10_000)));
     expect(s.player.gold).toBe(7);
+    expect(s.player.gems).toBe(0);
     expect(s.pets.length).toBe(10_000);
     expect(new Set(s.pets.map((p) => p.uid)).size).toBe(10_000);
     expect(s.gacha.petPulls).toBe(10_000);
@@ -70,12 +102,32 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
   });
 
   it('stops when gold runs out (only whole 10-pulls are bought)', () => {
-    const s0 = rich(petBulkUnitPrice(1000) * 3 + 100);
-    const { s, out } = run(s0, (d, c) => petGachaBulk(d, c, 1000));
+    expect(petBulkUsesEmeralds(500)).toBe(false);
+    const s0 = rich(petBulkUnitPrice(500) * 3 + 100);
+    const { s, out } = run(s0, (d, c) => petGachaBulk(d, c, 500));
     expect(out.results.length).toBe(30);
     expect(out.stopReason).toBe('gold');
+    expect(out.currency).toBe('gold');
+    expect(out.spentGems).toBe(0);
     expect(s.player.gold).toBe(100);
     expect(() => run(rich(petBulkUnitPrice(100) - 1), (d, c) => petGachaBulk(d, c, 100))).toThrow('골드가 부족');
+  });
+
+  it('1,000+ pulls take emeralds only: paid as pulled, stops when they run out', () => {
+    expect(EMERALD_SUMMON.petBulk).toBe(1000);
+    expect(petBulkUsesEmeralds(990)).toBe(false);
+    expect(petBulkUsesEmeralds(1000)).toBe(true);
+    // lots of gold does not help
+    expect(() => run(rich(1e15), (d, c) => petGachaBulk(d, c, 1000))).toThrow('에메랄드가 부족');
+    // one emerald buys the 10-pulls whose gold value fits in it
+    const unit = petBulkUnitPrice(10_000);
+    const { s, out } = run(rich(50, 1), (d, c) => petGachaBulk(d, c, 10_000));
+    expect(out.stopReason).toBe('emerald');
+    expect(out.results.length).toBe(10 * Math.floor(GEM_RATE / unit));
+    expect(out.spentGems).toBe(1);
+    expect(s.player.gems).toBe(0);
+    expect(s.player.gold).toBe(50);
+    expect(s.pets.length).toBe(out.results.length);
   });
 
   it('rounds counts to whole 10-pulls within 10 … 10,000', () => {
@@ -86,19 +138,19 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
   });
 
   it('the plain 1 / 10 pulls still work (history newest first)', () => {
-    const s0 = rich(100_000);
+    const s0 = rich(100_000_000);
     const { s, out } = run(s0, (d, c) => petGachaPull(d, c, 10));
     expect(out.length).toBe(10);
-    expect(s.player.gold).toBe(100_000 - PET_GACHA.multi);
+    expect(s.player.gold).toBe(100_000_000 - PET_GACHA.multi);
     expect(s.gacha.history[0].itemId).toBe('pet:' + out[9].kind);
     expect(s.gacha.history[9].itemId).toBe('pet:' + out[0].kind);
   });
 });
 
 describe('bulk premium: the more pulls at once, the higher the price per pull', () => {
-  it('climbs from +0% to +200% across the run sizes', () => {
+  it('climbs from +0% to +200% up to 10,000 pulls (and much more past it)', () => {
     expect(BULK_PREMIUM[0]).toEqual([50, 0]);
-    expect(BULK_PREMIUM[BULK_PREMIUM.length - 1]).toEqual([10_000, 200]);
+    expect(BULK_PREMIUM.find(([n]) => n === 10_000)).toEqual([10_000, 200]);
     for (let i = 1; i < BULK_PREMIUM.length; i++) {
       expect(BULK_PREMIUM[i][0]).toBeGreaterThan(BULK_PREMIUM[i - 1][0]);
       expect(BULK_PREMIUM[i][1]).toBeGreaterThan(BULK_PREMIUM[i - 1][1]);

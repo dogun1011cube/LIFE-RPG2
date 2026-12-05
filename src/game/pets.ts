@@ -2,15 +2,15 @@ import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
-import { CHARACTERS, FORM_SHARDS, getCharacter, isFormId, WITCH } from '../data/characters';
+import { GameError, gainGold, plain, removeEntry, sfx, spendGems, spendGold, toast } from './core';
+import { CHARACTERS, FORM_SHARDS, fullName, getCharacter, isFormId, WITCH } from '../data/characters';
 import { charSummonPool } from './evolution';
 import { pick, uid as makeUid, weighted } from './rng';
 import { pushHistory } from './shop';
 import { withBulkPremium } from '../data/world';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
-import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_MAX } from '../data/gems';
+import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, EMERALD_SUMMON, emeraldsFor, PET_SLOT_MAX } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
@@ -82,7 +82,7 @@ export function addSubPet(s: GameState, ctx: Ctx, uid: string) {
   if (!s.player.activePet) return setActivePet(s, ctx, uid);
   const subs = s.player.subPets ?? [];
   const slots = petSlots(s);
-  if (!slots) throw new GameError('펫 출전 칸이 없어요. 상점 → GEMS에서 보석으로 열 수 있어요.');
+  if (!slots) throw new GameError('펫 출전 칸이 없어요. 상점 → EMERALD에서 에메랄드로 열 수 있어요.');
   if (subs.length >= slots) throw new GameError(`출전 칸이 모두 찼어요. (${slots + 1}마리) 다른 펫을 먼저 빼 주세요.`);
   s.player.subPets = [...subs, uid];
   toast(ctx, 'info', 'PET PARTY', `${petLabel(p)}도 함께 출전합니다! (${deployedUids(s).length}/${slots + 1})`);
@@ -122,7 +122,7 @@ export function awakenBlocker(s: GameState, p: PetEntry): string | null {
   if (PET_RARITIES.indexOf(p.rarity) < PET_RARITIES.indexOf(AWAKEN_MIN_RARITY)) return `${PET_RARITY_INFO[AWAKEN_MIN_RARITY].ko} 등급 이상 펫만 각성할 수 있어요. (합성으로 등급을 올리세요)`;
   const need = awakenCost(lv + 1);
   const have = stonesOwned(s);
-  if (have < need) return `각성석이 부족해요. (${lv + 1}단계: ${need}개 필요 · 보유 ${have}개) 상점 → GEMS에서 보석으로 살 수 있어요.`;
+  if (have < need) return `각성석이 부족해요. (${lv + 1}단계: ${need}개 필요 · 보유 ${have}개) 상점 → EMERALD에서 에메랄드로 살 수 있어요.`;
   return null;
 }
 
@@ -396,9 +396,12 @@ export function petGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): PetPullResu
 // ── Bulk pet summon (연속 소환) ───────────────────────────────
 export interface PetBulkResult {
   results: PetPullResult[];
+  /** Gold spent (gold runs) and emeralds spent (runs of EMERALD_SUMMON.petBulk+ pulls). */
   spent: number;
-  /** 'max' = every pull asked for was made, 'gold' = stopped when gold ran out. */
-  stopReason: 'max' | 'gold';
+  spentGems: number;
+  currency: 'gold' | 'emerald';
+  /** 'max' = every pull asked for was made, 'gold' / 'emerald' = stopped when that ran out. */
+  stopReason: 'max' | 'gold' | 'emerald';
   /** Index (in results) of the best pet. */
   bestIndex: number;
   /** Price of each 10-pull in this run (10-pull price + bulk premium for its count). */
@@ -420,6 +423,16 @@ export function petBulkMaxCost(count: number) {
   return (petBulkCount(count) / 10) * petBulkUnitPrice(count);
 }
 
+/** Bulk runs this big are paid in emeralds only. */
+export function petBulkUsesEmeralds(count: number) {
+  return petBulkCount(count) >= EMERALD_SUMMON.petBulk;
+}
+
+/** Most emeralds an emerald bulk run can cost (its gold value at the exchange rate, rounded up). */
+export function petBulkMaxGems(count: number) {
+  return emeraldsFor(petBulkMaxCost(count));
+}
+
 /**
  * Many 10-pulls in a row (each with its Rare+ guarantee, priced with the bulk
  * premium for the run's size), up to `count` pulls or until gold runs out.
@@ -427,18 +440,36 @@ export function petBulkMaxCost(count: number) {
 export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResult {
   const total = petBulkCount(count);
   const unit = petBulkUnitPrice(total);
-  if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
+  const gemRun = petBulkUsesEmeralds(total);
+  if (gemRun) {
+    if ((s.player.gems || 0) < emeraldsFor(unit))
+      throw new GameError(`에메랄드가 부족합니다. (연속 소환 ${EMERALD_SUMMON.petBulk.toLocaleString()}회 이상은 에메랄드 전용 · 최대 ${petBulkMaxGems(total).toLocaleString()}개)`);
+  } else if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
   const results: PetPullResult[] = [];
   const recs: GachaRecord[] = [];
   let spent = 0;
+  let spentGems = 0;
   let stopReason: PetBulkResult['stopReason'] = 'max';
   while (results.length < total) {
-    if (s.player.gold < unit) {
-      stopReason = 'gold';
-      break;
+    if (gemRun) {
+      // whole emeralds, paid as the run's gold value crosses each one (the first up front)
+      const due = emeraldsFor((results.length / 10 + 1) * unit) - spentGems;
+      if (due > 0) {
+        if ((s.player.gems || 0) < due) {
+          stopReason = 'emerald';
+          break;
+        }
+        spendGems(s, due);
+        spentGems += due;
+      }
+    } else {
+      if (s.player.gold < unit) {
+        stopReason = 'gold';
+        break;
+      }
+      spendGold(s, unit);
+      spent += unit;
     }
-    spendGold(s, unit);
-    spent += unit;
     const batch: PetPullResult[] = [];
     for (let i = 0; i < 10; i++) batch.push(rollPet(s, ctx, batch, true, recs));
     results.push(...batch);
@@ -449,7 +480,7 @@ export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResu
   results.forEach((r, i) => {
     if (PET_RARITIES.indexOf(r.rarity) > PET_RARITIES.indexOf(results[bestIndex].rarity)) bestIndex = i;
   });
-  return { results, spent, stopReason, bestIndex, unit };
+  return { results, spent, spentGems, currency: gemRun ? 'emerald' : 'gold', stopReason, bestIndex, unit };
 }
 
 // ── Character summon (shards) ────────────────────────────────
@@ -491,30 +522,62 @@ export function shardRollRarity(n: number): Rarity {
   return n >= 20 ? 'mythic' : n >= 10 ? 'legendary' : n >= 7 ? 'epic' : n >= 4 ? 'rare' : 'uncommon';
 }
 
-export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullResult[] {
+/** Character summon counts offered at once. */
+export type CharPullCount = 1 | 10 | 100;
+
+/** Gold value of a character summon of `count` pulls (100 = ten 10-pulls). */
+export function charPullPrice(count: CharPullCount) {
+  return count === 1 ? CHAR_GACHA.single : CHAR_GACHA.multi * (count / 10);
+}
+
+/** The character 100-pull is paid in emeralds only. */
+export function charPullUsesEmeralds(count: CharPullCount) {
+  return count >= EMERALD_SUMMON.char;
+}
+
+/** Emerald price of an emerald-only character summon (its gold value at the exchange rate, rounded up). */
+export function charPullGems(count: CharPullCount) {
+  return charPullUsesEmeralds(count) ? emeraldsFor(charPullPrice(count)) : 0;
+}
+
+export function charGachaPull(s: GameState, ctx: Ctx, count: CharPullCount): CharPullResult[] {
   const pool0 = charSummonPool(s);
   if (!pool0.ids.length) throw new GameError(pool0.done ?? '소환할 캐릭터가 없어요.');
-  spendGold(s, count === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single);
+  if (charPullUsesEmeralds(count)) spendGems(s, charPullGems(count));
+  else spendGold(s, charPullPrice(count));
   if (!s.charShards) s.charShards = {};
   const out: CharPullResult[] = [];
+  // a 100-pull would flood the screen with toasts: it sums them up at the end instead
+  const quiet = count > 10;
+  const nowReady: string[] = [];
+  let copiesGained = 0;
   for (let i = 0; i < count; i++) {
     // locked characters short of their unlock shards come first; then copies for evolution
     // (after the chaos witch: her five forms, 500 shards each)
     const pool = charSummonPool(s).ids;
     const charId = pick(ctx.rng, pool.length ? pool : pool0.ids);
     let shards = weighted(ctx.rng, CHAR_GACHA.shardRolls);
-    if (count === 10 && i === count - 1 && !out.some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
+    // every 10 pulls of a 10- / 100-pull hold at least one roll of multiGuarantee shards
+    if (count >= 10 && i % 10 === 9 && !out.slice(i - 9).some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
     const before = charShards(s, charId);
     s.charShards[charId] = before + shards;
     const total = s.charShards[charId];
     const owned = s.ownedCharacters.includes(charId);
     const need = unlockShards(charId);
     const ready = !owned && total >= need;
-    if (ready && before < need) toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${getCharacter(charId).title} ${getCharacter(charId).name} 조각 ${total}/${need}`);
-    if (owned && Math.floor(total / 50) > Math.floor(before / 50)) toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
+    if (ready && before < need) {
+      if (quiet) nowReady.push(charId);
+      else toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${fullName(getCharacter(charId))} 조각 ${total}/${need}`);
+    }
+    if (owned && Math.floor(total / 50) > Math.floor(before / 50)) {
+      if (quiet) copiesGained += Math.floor(total / 50) - Math.floor(before / 50);
+      else toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
+    }
     s.gacha.history.unshift({ at: ctx.now, itemId: 'shard:' + charId, rarity: shardRollRarity(shards), banner: 'char' });
     out.push({ charId, shards, total, ready, need, owned });
   }
+  if (nowReady.length) toast(ctx, 'item', nowReady.some(isFormId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', nowReady.map((id) => getCharacter(id).name).join(' · '));
+  if (copiesGained) toast(ctx, 'item', `복제본 +${copiesGained}`, '진화에 쓸 복제본이 늘었어요.');
   s.gacha.history = s.gacha.history.slice(0, 200);
   s.gacha.charPulls += count;
   s.gacha.pulls += count;
@@ -546,7 +609,7 @@ export function unlockCharacter(s: GameState, ctx: Ctx, charId: string) {
     if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
   } else s.charShards[charId] = leftover;
   const copies = form ? 0 : Math.floor(leftover / 50);
-  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${ch.title} ${ch.name} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
+  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${fullName(ch)} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund.toLocaleString()} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
   sfx(ctx, 'gachaLegend');
   return { leftover, refund };
 }

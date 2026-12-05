@@ -235,7 +235,7 @@ export function BattleMenu() {
                 })}
                 </div>
                 <div className="tiny dim">
-                  {getMineDepth(depth).desc} 웨이브 사이에 HP·MP가 회복되지 않고, 도망치면 보상이 없어요. 웨이브마다 {Math.round((getMineDepth(depth).goblinChance ?? MINE.goblinChance) * 1000) / 10}% 확률로 황금 고블린 등장! 깊은 층일수록 골드 배율과 황금 고블린 확률이 커져요.
+                  {getMineDepth(depth).desc} 광산 몬스터는 데려간 캐릭터에 맞춰 단단해져서 한 마리와 {MINE.turnsToKill}턴쯤 공격을 주고받아요. 광산의 금빛 기운으로 매 턴 MP가 {MINE.mpRegen}% 차오르지만 웨이브 사이에 HP는 회복되지 않고, 도망치면 보상이 없어요. 웨이브마다 {Math.round((getMineDepth(depth).goblinChance ?? MINE.goblinChance) * 1000) / 10}% 확률로 황금 고블린 등장! 깊은 층일수록 골드 배율과 황금 고블린 확률이 커져요.
                 </div>
               </div>
             )}

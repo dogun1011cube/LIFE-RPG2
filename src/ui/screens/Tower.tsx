@@ -4,6 +4,8 @@ import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
 import type { QuizQ, SlotSymbol } from '../../data/world';
 import { claimTreasureFloor, continueTower, passFloor, startTowerBattle } from '../../game/encounters';
+import type { AutoClimbChunk } from '../../game/autoClimb';
+import { AUTO_CLIMB, autoClimb, autoClimbNext } from '../../game/autoClimb';
 import { buyItem } from '../../game/shop';
 import type { SlotResult } from '../../game/tower';
 import {
@@ -28,6 +30,8 @@ import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
 import { setUI, useHotkey, useUI } from '../uiStore';
+import { goldIncome } from '../../data/economy';
+import { goldScale } from '../../game/core';
 
 const SCALE = 2;
 const TYPE_LABEL: Record<string, [string, string]> = {
@@ -39,6 +43,16 @@ const TYPE_LABEL: Record<string, [string, string]> = {
   merchant: ['상인', '#69db7c'],
   special: ['특별', '#b57bff'],
 };
+
+interface AutoRun {
+  from: number;
+  floors: number;
+  exp: number;
+  gold: number;
+  items: string[];
+  running: boolean;
+  stop?: AutoClimbChunk['stop'];
+}
 
 const SLOT_GLYPH: Record<SlotSymbol, [string, string]> = {
   seven: ['seal', '#ff4d6d'],
@@ -61,6 +75,8 @@ export function Tower() {
   const [treasure, setTreasure] = useState<string[] | null>(null);
   const [slot, setSlot] = useState<SlotResult | null>(null);
   const [spinning, setSpinning] = useState(false);
+  const [auto, setAuto] = useState<AutoRun | null>(null);
+  const autoStop = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const art = useMemo(() => renderTower(shown, highest), [shown, highest]);
@@ -114,7 +130,7 @@ export function Tower() {
         setSel(step.floor);
       }
     },
-    !lore && !quiz && !eventResult && !treasure && !slot && !spinning,
+    !lore && !quiz && !eventResult && !treasure && !slot && !spinning && !auto,
   );
 
   const onChallenge = () => {
@@ -153,6 +169,45 @@ export function Tower() {
 
   const slotAv = slotAvailable(s);
 
+  // Auto-climb: every floor the auto player wins in all simulated fights, at 1/10 rewards
+  const autoNext = autoClimbNext(s);
+  const runAuto = async () => {
+    autoStop.current = false;
+    const run: AutoRun = { from: highest + 1, floors: 0, exp: 0, gold: 0, items: [], running: true };
+    setAuto({ ...run });
+    while (run.floors < AUTO_CLIMB.maxFloors) {
+      await new Promise((r) => setTimeout(r, 40));
+      if (autoStop.current) {
+        run.stop = { floor: run.from + run.floors, reason: `${run.from + run.floors}F 앞에서 등반을 멈췄어요.` };
+        break;
+      }
+      const r = act((d, c) => autoClimb(d, c, Math.min(AUTO_CLIMB.chunk, AUTO_CLIMB.maxFloors - run.floors)));
+      if (!r.ok) {
+        run.stop = { floor: run.from + run.floors, reason: r.error };
+        break;
+      }
+      run.floors += r.value.floors;
+      run.exp += r.value.exp;
+      run.gold += r.value.gold;
+      run.items.push(...r.value.items);
+      setAuto({ ...run });
+      if (r.value.floors > 0) playSfx('stairs');
+      if (r.value.stop) {
+        run.stop = r.value.stop;
+        break;
+      }
+    }
+    if (!run.stop) run.stop = { floor: run.from + run.floors, reason: `한 번에 최대 ${AUTO_CLIMB.maxFloors}층까지 올라가요. 다시 누르면 이어서 올라가요.` };
+    run.running = false;
+    setAuto({ ...run });
+    playSfx(run.floors > 0 ? 'quest' : 'error');
+  };
+  const closeAuto = (goTo?: number) => {
+    if (auto?.running) return;
+    setAuto(null);
+    if (goTo) setSel(goTo);
+  };
+
   return (
     <div className="tower-screen">
       <Win className="tower-col" color="purple" title="TOWER OF TRIALS" sub="시련의 탑">
@@ -171,6 +226,14 @@ export function Tower() {
           </div>
         </div>
         <Bar kind="boss" value={Math.min(100, highest)} max={100} size="thin" label="" />
+        <div className="auto-climb-bar">
+          <Btn variant="gold" block disabled={autoNext.kind === 'stop' || !!auto?.running} onClick={runAuto} title={autoNext.kind === 'stop' ? autoNext.reason : undefined}>
+            ⏫ 자동 등반 <span className="tiny">· 보상 1/10</span>
+          </Btn>
+          <div className="tiny dim">
+            {autoNext.kind === 'stop' ? autoNext.reason : `모의 전투 ${AUTO_CLIMB.trials}번을 전부 이기는 층까지 한 번에 올라가요.`}
+          </div>
+        </div>
         <div className="tower-scroll" ref={scrollRef}>
           <div className="tower-art" style={{ width: TOWER_W * SCALE, height: H * SCALE, backgroundImage: `url(${artUrl})` }}>
             {Array.from({ length: shown }, (_, i) => i + 1).map((f) => {
@@ -237,7 +300,7 @@ export function Tower() {
               <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {info.firstClear.exp}
             </span>
             <span>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {info.firstClear.gold} G
+              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {goldIncome(info.firstClear.gold).toLocaleString()} G
             </span>
             {info.firstClear.items.map(([id, q]) => (
               <span key={id} className="row" style={{ gap: 4 }}>
@@ -310,7 +373,7 @@ export function Tower() {
                         if (r.ok) setEventResult(r.value);
                       }}
                     >
-                      {o.label} <span className="tiny muted">— {o.hint}{o.id === 'bet' ? ` (${eventBetAmount(sel)} G)` : o.id === 'offer' ? ` (${shrineOffer(sel)} G)` : ''}</span>
+                      {o.label} <span className="tiny muted">— {o.hint}{o.id === 'bet' ? ` (${eventBetAmount(sel).toLocaleString()} G)` : o.id === 'offer' ? ` (${shrineOffer(sel).toLocaleString()} G)` : ''}</span>
                     </Btn>
                   ))
                 )}
@@ -328,7 +391,7 @@ export function Tower() {
                       <span className="tiny dim"> {item.desc}</span>
                     </span>
                     <Btn size="sm" variant="gold" disabled={(!access.ok && !cleared) || s.player.gold < price} onClick={() => act((d, c) => buyItem(d, c, item.id, 1, { price }))}>
-                      {price} G
+                      {price.toLocaleString()} G
                     </Btn>
                   </div>
                 ))}
@@ -358,7 +421,7 @@ export function Tower() {
               <div className="small" style={{ textAlign: 'center' }}>
                 <b className="gold-t">{slot.text}</b>
                 <div className="tiny">
-                  {slot.gold ? `+${slot.gold} G ` : ''}
+                  {slot.gold ? `+${slot.gold.toLocaleString()} G ` : ''}
                   {slot.items.map((id) => getItem(id).name).join(', ')}
                 </div>
               </div>
@@ -367,7 +430,7 @@ export function Tower() {
               {slotAv.ok ? `SPIN! (무료 ${slotAv.free}회)` : slotAv.reason}
             </Btn>
             <div className="tiny dim" style={{ marginTop: 4 }}>
-              7·7·7 = 777 G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
+              7·7·7 = {goldIncome(777 * 10 * goldScale(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
             </div>
           </Win>
         )}
@@ -463,6 +526,7 @@ export function Tower() {
           </div>
         </Modal>
       )}
+      {auto && <AutoClimbModal run={auto} onStop={() => (autoStop.current = true)} onClose={closeAuto} />}
       {treasure && (
         <Modal title="TREASURE!" color="gold" onClose={() => setTreasure(null)}>
           <div className="treasure-open">
@@ -482,5 +546,71 @@ export function Tower() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function AutoClimbModal({ run, onStop, onClose }: { run: AutoRun; onStop: () => void; onClose: (goTo?: number) => void }) {
+  const top = run.from + run.floors - 1;
+  const counts = new Map<string, number>();
+  for (const id of run.items) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const list = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const needsSkill = run.stop?.rate !== undefined;
+  return (
+    <Modal title="AUTO CLIMB" sub="자동 등반 · 보상 1/10" color="purple" onClose={() => onClose()}>
+      <div className="auto-climb">
+        <div className="ac-floors">
+          {run.floors > 0 ? (
+            <>
+              <b className="purple-t">{run.from}F</b> → <b className="gold-t">{top}F</b>
+            </>
+          ) : (
+            <b className="purple-t">{run.from}F</b>
+          )}
+          <span className="tiny muted">{run.running ? ' 오르는 중…' : run.floors > 0 ? ` · ${run.floors}층 돌파` : ' · 돌파한 층 없음'}</span>
+        </div>
+        {run.running && <div className="ac-progress"><span style={{ animationDuration: '0.9s' }} /></div>}
+        <div className="row wrap" style={{ gap: 12, justifyContent: 'center' }}>
+          <span>
+            <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP +{run.exp.toLocaleString()}
+          </span>
+          <span>
+            <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> +{run.gold.toLocaleString()} G
+          </span>
+        </div>
+        {list.length > 0 && (
+          <div className="ac-items">
+            {list.slice(0, 12).map(([id, n]) => (
+              <span key={id} className="row" style={{ gap: 4 }}>
+                <ItemIcon item={id} size={18} />
+                <RarityText rarity={getItem(id).rarity}>
+                  {getItem(id).name}
+                  {n > 1 ? ' ×' + n : ''}
+                </RarityText>
+              </span>
+            ))}
+            {list.length > 12 && <span className="tiny muted">외 {list.length - 12}종</span>}
+          </div>
+        )}
+        {run.stop && <div className={needsSkill ? 'warn-line' : 'small dim'}>{run.stop.reason}</div>}
+      </div>
+      <div className="modal-actions">
+        {run.running ? (
+          <Btn variant="ghost" onClick={onStop} sfx="cancel">
+            멈추기
+          </Btn>
+        ) : (
+          <>
+            {needsSkill && (
+              <Btn variant="purple" onClick={() => onClose(run.stop!.floor)}>
+                {run.stop!.floor}F 직접 도전하러 가기
+              </Btn>
+            )}
+            <Btn variant="gold" onClick={() => onClose()}>
+              확인
+            </Btn>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

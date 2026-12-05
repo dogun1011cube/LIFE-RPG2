@@ -7,9 +7,12 @@ import { charStageOf } from '../../game/progression';
 import { RARITY_INFO } from '../../data/items';
 import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
-import type { CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
-import { charGachaPull, charShards, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import type { CharPullCount, CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
+import { charGachaPull, charPullGems, charPullPrice, charPullUsesEmeralds, charShards, petBulkMaxCost, petBulkMaxGems, petBulkUnitPrice, petBulkUsesEmeralds, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import { EMERALD_SUMMON, emeraldsFor, GEM_RATE } from '../../data/gems';
+import { GemAmount } from './GemShop';
 import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
+import { goldIncome } from '../../data/economy';
 import { CharFace, EvoFace, EvoReveal, StageBadge } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
 import { Btn, PixelIcon, Win } from '../components';
@@ -34,8 +37,11 @@ interface Card {
   level: number;
 }
 
-/** "~50회 +0% · ~100회 +10% · …" — the bulk summon premium ladder, for texts. */
-export const premiumLadder = () => BULK_PREMIUM.map(([n, p]) => `~${n.toLocaleString()}회 +${p}%`).join(' · ');
+/** "~50회 +0% · ~100회 +10% · …" — the bulk summon premium ladder (up to `cap` pulls), for texts. */
+export const premiumLadder = (cap = Infinity) =>
+  BULK_PREMIUM.filter(([n], i) => n <= cap || (i > 0 && BULK_PREMIUM[i - 1][0] < cap))
+    .map(([n, p]) => `~${n.toLocaleString()}회 +${p.toLocaleString()}%`)
+    .join(' · ');
 
 /** Most cells a bulk / auto summon result grid shows (the best ones when there are more). */
 export const GRID_MAX = 1000;
@@ -95,7 +101,7 @@ function useReveal() {
  * G = "이어서 소환": skips the card reveal if it is still running, otherwise pulls
  * again with the last setting (`first` before the first pull).
  */
-function useRepeatPull<T>(r: ReturnType<typeof useReveal>, pull: (t: T) => void, cost: (t: T) => number, gold: number, first: T, disabled = false) {
+function useRepeatPull<T>(r: ReturnType<typeof useReveal>, pull: (t: T) => void, affordable: (t: T) => boolean, first: T, disabled = false) {
   const [last, setLast] = useState<T | null>(null);
   const doPull = (t: T) => {
     setLast(t);
@@ -105,11 +111,11 @@ function useRepeatPull<T>(r: ReturnType<typeof useReveal>, pull: (t: T) => void,
   useHotkey('g', () => {
     if (r.phase === 'charge') return;
     if (r.busy) return r.skip();
-    if (disabled || gold < cost(t)) return;
+    if (disabled || !affordable(t)) return;
     playSfx('confirm');
     doPull(t);
   });
-  return { last, doPull, t, canRepeat: !disabled && gold >= cost(t) };
+  return { last, doPull, t, canRepeat: !disabled && affordable(t) };
 }
 
 function RepeatBtn<T>({ rp, label }: { rp: { last: T | null; t: T; doPull: (t: T) => void; canRepeat: boolean }; label: string }) {
@@ -208,10 +214,19 @@ export function CharBanner() {
     const res = act((d, cx) => unlockCharacter(d, cx, id));
     if (res.ok && witch) setFormReveal(id);
   };
-  const rp = useRepeatPull<1 | 10>(r, (n) => pull(n), (n) => (n === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single), s.player.gold, 1, allOwned);
-  const pull = (n: 1 | 10) => {
+  // the 100-pull is paid in emeralds only
+  const canChar = (n: CharPullCount) => (charPullUsesEmeralds(n) ? (s.player.gems || 0) >= charPullGems(n) : s.player.gold >= charPullPrice(n));
+  const rp = useRepeatPull<CharPullCount>(r, (n) => pull(n), canChar, 1, allOwned);
+  // a 100-pull: shards gained per character, shown under the result grid
+  const [sum, setSum] = useState<{ id: string; shards: number }[] | null>(null);
+  const pull = (n: CharPullCount) => {
     const res = act((d, c) => charGachaPull(d, c, n));
     if (!res.ok) return;
+    if (n > 10) {
+      const m = new Map<string, number>();
+      for (const x of res.value as CharPullResult[]) m.set(x.charId, (m.get(x.charId) || 0) + x.shards);
+      setSum([...m].map(([id, shards]) => ({ id, shards })).sort((a, b) => b.shards - a.shards));
+    } else setSum(null);
     r.start(
       res.value.map((x: CharPullResult, i: number) => {
         const ch = getCharacter(x.charId);
@@ -221,7 +236,7 @@ export function CharBanner() {
           node: (
             <span className="shard-wrap">
               <span className="shard-art" style={{ ['--tc' as string]: ch.color } as React.CSSProperties}>
-                <CharFace ch={ch} size={res.value.length === 1 ? 4 : 3} />
+                <CharFace ch={ch} size={res.value.length === 1 ? 4 : res.value.length > 10 ? 2 : 3} />
               </span>
               <span className="shard-count">×{x.shards}</span>
             </span>
@@ -248,6 +263,7 @@ export function CharBanner() {
           level: x.shards >= 10 ? 2 : x.shards >= 5 ? 1 : 0,
         };
       }),
+      n > 10,
     );
   };
   return (
@@ -261,6 +277,28 @@ export function CharBanner() {
           hint={allOwned ? pool.done ?? '모두 모았어요!' : witch ? `변신 형태의 조각을 모은다 · ${FORM_SHARDS}개면 해금` : `동료의 조각을 모은다 · ${need}개면 해금 · 보유 캐릭터는 복제본`}
         />
         <Cards r={r} />
+        {r.done && r.bulk && sum && (
+          <div className="auto-summary char-sum">
+            <div className="small gold-t">캐릭터 100회 소환 결과 · 조각 {sum.reduce((a, x) => a + x.shards, 0).toLocaleString()}개</div>
+            <div className="row wrap small" style={{ gap: 10, justifyContent: 'center' }}>
+              {sum.map((x) => {
+                const ch = getCharacter(x.id);
+                const total = charShards(s, x.id);
+                const owned = s.ownedCharacters.includes(x.id);
+                const needX = witch ? FORM_SHARDS : CHAR_GACHA.shardsToUnlock;
+                return (
+                  <span key={x.id} className="row" style={{ gap: 4 }}>
+                    <CharFace ch={ch} size={2} />
+                    <b style={{ color: ch.color }}>{ch.name}</b> +{x.shards}
+                    <span className={`tiny ${!owned && total >= needX ? 'gold-t' : 'muted'}`}>
+                      {owned ? `복제본 ${Math.floor(total / COPY_SHARDS)}명` : `${total}/${needX}${total >= needX ? ' 해금 가능!' : ''}`}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="gacha-actions">
           {r.done && (
             <>
@@ -271,15 +309,18 @@ export function CharBanner() {
             </>
           )}
           <Btn variant="purple" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.single} onClick={() => rp.doPull(1)}>
-            1회 소환 · {CHAR_GACHA.single} G
+            1회 소환 · {CHAR_GACHA.single.toLocaleString()} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
           </Btn>
+          <Btn variant="red" size="lg" disabled={allOwned || r.busy || !canChar(100)} onClick={() => rp.doPull(100)} title={`${EMERALD_SUMMON.char}회 소환은 에메랄드 전용 (${charPullPrice(100).toLocaleString()} G 가치)`}>
+            100회 소환 · <GemAmount n={charPullGems(100)} /> <span className="kbd">에메랄드 전용 · 10회마다 {CHAR_GACHA.multiGuarantee}개 묶음 확정</span>
+          </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
-            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b>
+            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b> · <GemAmount n={s.player.gems || 0} />
           </span>
           <span className="tiny dim">
             <span className="kbd">G</span> 이어서 소환
@@ -295,7 +336,7 @@ export function CharBanner() {
                 <EvoFace ch={WITCH} stage={4} size={2} />
               </span>
               <span className="grow">
-                <b style={{ color: WITCH.color }}>{WITCH.title}</b> <span className="tiny muted">{WITCH.name} · 해금한 형태로 전투 중 변신</span>
+                <b style={{ color: WITCH.color }}>{WITCH.title}</b> <span className="tiny muted">출전한 뒤 해금한 형태로 전투 중 자유롭게 변신</span>
               </span>
               <span className="stage-badge sm chaos">CHAOS</span>
             </div>
@@ -346,10 +387,10 @@ export function CharBanner() {
           })}
           <div className="sep" />
           <div className="tiny muted">
-            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정. (꽝 없음)
+            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정, 100회 소환(<b className="gem-t">에메랄드 전용</b> · 에메랄드 {charPullGems(100).toLocaleString()}개 = {charPullPrice(100).toLocaleString()} G 가치를 에메랄드 1개 {GEM_RATE.toLocaleString()} G로 환산해 올림)은 10회마다 1번씩 확정. (꽝 없음)
             {witch ? (
               <>
-                <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {CHAR_GACHA.leftoverGold} G가 돼요.
+                <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {goldIncome(CHAR_GACHA.leftoverGold).toLocaleString()} G가 돼요.
                 <br />· 해금한 형태는 전투 중 <span className="kbd">T</span>로 변신해서 써요.
               </>
             ) : (
@@ -375,6 +416,7 @@ const petLevel = (rarity: PetRarity) => (rarity === 'legendary' ? 2 : rarity ===
 const BULK_STOP: Record<PetBulkResult['stopReason'], string> = {
   max: '설정한 횟수만큼 모두 소환했어요.',
   gold: '골드가 부족해 연속 소환을 멈췄어요.',
+  emerald: '에메랄드가 부족해 연속 소환을 멈췄어요.',
 };
 
 export function PetBanner() {
@@ -382,7 +424,10 @@ export function PetBanner() {
   const r = useReveal();
   const [bulkN, setBulkN] = useState<number>(100);
   const [bulk, setBulk] = useState<PetBulkResult | null>(null);
-  const rp = useRepeatPull<PetPull>(r, (t) => (typeof t === 'number' ? pull(t) : runBulk(t.bulk)), petPullCost, s.player.gold, 1);
+  // bulk runs of EMERALD_SUMMON.petBulk pulls or more are paid in emeralds only
+  const canPet = (t: PetPull) => (typeof t !== 'number' && petBulkUsesEmeralds(t.bulk) ? (s.player.gems || 0) >= emeraldsFor(petBulkUnitPrice(t.bulk)) : s.player.gold >= petPullCost(t));
+  const bulkGem = petBulkUsesEmeralds(bulkN);
+  const rp = useRepeatPull<PetPull>(r, (t) => (typeof t === 'number' ? pull(t) : runBulk(t.bulk)), canPet, 1);
   const pull = (n: 1 | 10) => {
     const res = act((d, c) => petGachaPull(d, c, n));
     if (!res.ok) return;
@@ -420,8 +465,10 @@ export function PetBanner() {
   const startBulk = async () => {
     const ok = await confirmDialog({
       title: '연속 소환',
-      text: `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G${bulkPremiumPct(bulkN) ? ` (기본 ${PET_GACHA.multi.toLocaleString()} G + 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''} · 최대 ${petBulkMaxCost(bulkN).toLocaleString()} G\n골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`,
-      ok: '연속 소환 시작',
+      text: bulkGem
+        ? `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 에메랄드 전용 (${EMERALD_SUMMON.petBulk.toLocaleString()}회 이상) · 최대 에메랄드 ${petBulkMaxGems(bulkN).toLocaleString()}개\n(10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G 가치${bulkPremiumPct(bulkN) ? `, 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 내요)\n에메랄드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`
+        : `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G${bulkPremiumPct(bulkN) ? ` (기본 ${PET_GACHA.multi.toLocaleString()} G + 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''} · 최대 ${petBulkMaxCost(bulkN).toLocaleString()} G\n골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`,
+      ok: bulkGem ? '에메랄드로 연속 소환' : '연속 소환 시작',
     });
     if (!ok) return;
     rp.doPull({ bulk: bulkN });
@@ -449,7 +496,15 @@ export function PetBanner() {
                       소환 <b>{bulk.results.length.toLocaleString()}</b>회
                     </span>
                     <span>
-                      사용 <b className="gold-t">{bulk.spent.toLocaleString()} G</b> <span className="tiny muted">(10회당 {bulk.unit.toLocaleString()} G)</span>
+                      {bulk.currency === 'emerald' ? (
+                        <>
+                          사용 <GemAmount n={bulk.spentGems} /> <span className="tiny muted">(에메랄드 전용 · 10회당 {bulk.unit.toLocaleString()} G 가치)</span>
+                        </>
+                      ) : (
+                        <>
+                          사용 <b className="gold-t">{bulk.spent.toLocaleString()} G</b> <span className="tiny muted">(10회당 {bulk.unit.toLocaleString()} G)</span>
+                        </>
+                      )}
                     </span>
                     {PET_RARITIES.map((rr) => {
                       const n = bulkCounts.get(rr) || 0;
@@ -491,7 +546,7 @@ export function PetBanner() {
             </>
           )}
           <Btn variant="purple" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.single} onClick={() => rp.doPull(1)}>
-            1회 소환 · {PET_GACHA.single} G
+            1회 소환 · {PET_GACHA.single.toLocaleString()} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {PET_GACHA.multi.toLocaleString()} G <span className="kbd">희귀 1마리 이상 확정</span>
@@ -499,7 +554,16 @@ export function PetBanner() {
         </div>
         <div className="auto-panel">
           <div className="win-title" style={{ marginBottom: 6 }}>
-            BULK SUMMON <span className="sub">연속 소환 · 10회당 {petBulkUnitPrice(bulkN).toLocaleString()} G{bulkPremiumPct(bulkN) ? ` (대량 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''}</span>
+            BULK SUMMON{' '}
+            <span className="sub">
+              {bulkGem ? (
+                <>
+                  연속 소환 · <b className="gem-t">에메랄드 전용</b> · 최대 <GemAmount n={petBulkMaxGems(bulkN)} size={12} />
+                </>
+              ) : (
+                <>연속 소환 · 10회당 {petBulkUnitPrice(bulkN).toLocaleString()} G{bulkPremiumPct(bulkN) ? ` (대량 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''}</>
+              )}
+            </span>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <label className="small row" style={{ gap: 6 }}>
@@ -507,23 +571,23 @@ export function PetBanner() {
               <select className="input" style={{ width: 170 }} value={bulkN} onChange={(e) => setBulkN(Number(e.target.value))}>
                 {PET_GACHA.bulkPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회 · 10회당 {petBulkUnitPrice(n).toLocaleString()} G
+                    {n.toLocaleString()}회 · {petBulkUsesEmeralds(n) ? `에메랄드 최대 ${petBulkMaxGems(n).toLocaleString()}개` : `10회당 ${petBulkUnitPrice(n).toLocaleString()} G`}
                   </option>
                 ))}
               </select>
             </label>
             <span className="grow" />
-            <Btn variant="red" disabled={r.busy || s.player.gold < petBulkUnitPrice(bulkN)} onClick={startBulk} sfx="confirm">
-              연속 소환 시작
+            <Btn variant="red" disabled={r.busy || !canPet({ bulk: bulkN })} onClick={startBulk} sfx="confirm">
+              {bulkGem ? '에메랄드로 연속 소환' : '연속 소환 시작'}
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {petBulkMaxCost(bulkN).toLocaleString()} G · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder()}
+            {bulkGem ? <>최대 에메랄드 {petBulkMaxGems(bulkN).toLocaleString()}개 ({petBulkMaxCost(bulkN).toLocaleString()} G 가치)</> : <>최대 {petBulkMaxCost(bulkN).toLocaleString()} G</>} · <b className="gem-t">{EMERALD_SUMMON.petBulk.toLocaleString()}회 이상은 에메랄드로만 소환</b>(골드 가치를 에메랄드 1개 = {GEM_RATE.toLocaleString()} G로 환산, 소환한 만큼만 · 올림) · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드(에메랄드)가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder(PET_GACHA.bulkMax)}
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
-            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b> · 펫 {s.pets.length}마리
+            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b> · <GemAmount n={s.player.gems || 0} /> · 펫 {s.pets.length}마리
           </span>
           <span className="tiny dim">
             <span className="kbd">G</span> 이어서 소환

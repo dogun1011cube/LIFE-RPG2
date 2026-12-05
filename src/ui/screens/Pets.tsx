@@ -13,6 +13,7 @@ import { AscFx, Btn, calmClass, Pager, PixelIcon, usePaged, Win } from '../compo
 import { statText } from '../GearInfo';
 import { confirmDialog, go } from '../uiStore';
 import { PetIcon, PetRarityText } from './GachaBanners';
+import { GemAmount } from './GemShop';
 
 /** "화염" — or "전 속성(물리→마법→화염→독→신성)" for the GOD's rotating hits. */
 function typeLabel(a: Pick<PetAction, 'type' | 'types'>) {
@@ -360,10 +361,10 @@ export function Pets() {
               const p = party[i + 1];
               if (i >= slots)
                 return (
-                  <button key={i} className="party-slot locked" onClick={() => go('shop')} title="상점 → GEMS에서 출전 칸 열기">
+                  <button key={i} className="party-slot locked" onClick={() => go('shop')} title="상점 → EMERALD에서 출전 칸 열기">
                     <PixelIcon icon="lock" tint="#8d94c4" size={14} />
                     <span className="tiny">
-                      출전 칸 {i + 2} · <span className="gem-t">💎{PET_SLOT_GEMS}</span>
+                      출전 칸 {i + 2} · <GemAmount n={PET_SLOT_GEMS} size={12} />
                     </span>
                   </button>
                 );
@@ -387,7 +388,7 @@ export function Pets() {
             })}
           </div>
           {party.length > 1 && <div className="tiny blue-t">파티 보너스 합계: {statText(sumStats(party.map((p) => petPassive(p.kind, p.rarity))))}</div>}
-          <div className="tiny dim">출전한 펫은 모두 함께 싸우고 패시브도 모두 적용돼요. 출전 칸은 상점 → GEMS에서 보석 {PET_SLOT_GEMS}개씩 열 수 있어요. (최대 {PET_SLOT_MAX + 1}마리)</div>
+          <div className="tiny dim">출전한 펫은 모두 함께 싸우고 패시브도 모두 적용돼요. 출전 칸은 상점 → EMERALD에서 에메랄드 {PET_SLOT_GEMS}개씩 열 수 있어요. (최대 {PET_SLOT_MAX + 1}마리)</div>
         </Win>
 
         <Win title="DETAIL" sub="펫 정보">
@@ -435,7 +436,7 @@ export function Pets() {
                     )}
                     {partner && slots < PET_SLOT_MAX && (
                       <Btn variant="ghost" size="sm" onClick={() => go('shop')}>
-                        출전 칸 늘리기 💎{PET_SLOT_GEMS}
+                        출전 칸 늘리기 <GemAmount n={PET_SLOT_GEMS} size={12} />
                       </Btn>
                     )}
                   </>
@@ -483,7 +484,7 @@ export function Pets() {
                     <span className="tiny muted">보유 각성석 {stones}개</span>
                     {stones === 0 && (
                       <Btn size="sm" variant="ghost" onClick={() => go('shop')}>
-                        상점 → GEMS
+                        상점 → EMERALD
                       </Btn>
                     )}
                   </div>

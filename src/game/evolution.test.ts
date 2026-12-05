@@ -5,15 +5,16 @@ import { makeCtx } from './core';
 import type { Ctx } from './core';
 import { seeded } from './rng';
 import type { GameState } from './types';
-import { CHARACTERS, FORM_IDS, FORM_SHARDS, getCharacter, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
+import { CHARACTERS, FORM_IDS, FORM_SHARDS, fullName, getCharacter, INFINITY_STONES, TRAIT, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
 import { CHAR_STAGES, COPY_SHARDS, EVOLVE_COPIES, STAGE_MAX, stageBonus, stageSkills } from '../data/evolution';
 import { canEvolve, charBattleOpts, charCopies, charSummonPool, evolveCharacter, fuseWitch, witchFusionStatus } from './evolution';
 import { charGachaPull, unlockCharacter } from './pets';
-import { activeSkills, canTransform, createBattle, resolveTurn, spawnMonster } from './battle';
-import type { BattleState } from './battle';
+import { activeSkills, canTransform, createBattle, monsterAtk, resolveTurn, spawnMonster, stoneBonus } from './battle';
+import type { BattleEvent, BattlePlayer, BattleState } from './battle';
 import { deriveStats } from './progression';
 import { setActiveCharacter } from './inventory';
 import { CHAR_GACHA } from '../data/pets';
+import { GOLD_INCOME_MULT } from '../data/economy';
 import { EPIC_COLORS } from '../render/heroFx';
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
@@ -31,7 +32,7 @@ function rich(shards = 0, stage = 0): GameState {
     d.ownedCharacters = [...ALL];
     d.charShards = Object.fromEntries(ALL.map((id) => [id, shards]));
     d.charStage = Object.fromEntries(ALL.map((id) => [id, stage]));
-    d.player.gold = 5_000_000_000;
+    d.player.gold = 5_000_000_000_000;
   });
 }
 
@@ -51,8 +52,8 @@ describe('character evolution', () => {
       expect(CHAR_STAGES[i].statMult).toBeGreaterThan(CHAR_STAGES[i - 1].statMult);
       expect(CHAR_STAGES[i].skillMult).toBeGreaterThan(CHAR_STAGES[i - 1].skillMult);
     }
-    // reaching Legendary costs 500,000,000 G in all (1 : 5 : 20 : 80)
-    expect(CHAR_STAGES.reduce((sum, x) => sum + (x.cost?.gold ?? 0), 0)).toBe(500_000_000);
+    // reaching Legendary costs 500,000,000,000 G in all (1 : 5 : 20 : 80; gold prices ×1000)
+    expect(CHAR_STAGES.reduce((sum, x) => sum + (x.cost?.gold ?? 0), 0)).toBe(500_000_000_000);
     for (const c of CHARACTERS) {
       expect(c.evoNames?.length).toBe(4);
       expect(c.evoUlt?.key).toBe('R');
@@ -182,7 +183,7 @@ describe('chaos witch fusion', () => {
     const u = run(s, (d, c) => unlockCharacter(d, c, id));
     expect(u.s.ownedCharacters).toContain(id);
     expect(u.s.charShards[id]).toBe(0);
-    expect(u.s.player.gold).toBe(gold0 + 12 * CHAR_GACHA.leftoverGold);
+    expect(u.s.player.gold).toBe(gold0 + 12 * CHAR_GACHA.leftoverGold * GOLD_INCOME_MULT);
     // all five owned → the banner is complete
     const all = produce(u.s, (d) => void (d.ownedCharacters = [WITCH.id, ...FORM_IDS]));
     expect(charSummonPool(all).done).toContain('변신');
@@ -206,7 +207,7 @@ describe('witch transformation in battle', () => {
     for (const c of CHARACTERS) expect(EPIC_COLORS[c.evoUlt!.fx]).toBeDefined();
   });
 
-  it('only unlocked forms are offered; transforming keeps the turn and goes on cooldown', () => {
+  it('only unlocked forms are offered; transforming keeps the turn and has no cooldown', () => {
     const s = witchSave(['armor']);
     const b = battle(s);
     expect(b.player.forms).toEqual(['witch', 'armor']);
@@ -219,15 +220,27 @@ describe('witch transformation in battle', () => {
     expect(r.state.monster.hp).toBe(b.monster.hp);
     expect(r.events.some((e) => e.k === 'pTransform' && e.form === 'armor')).toBe(true);
     expect(r.events.some((e) => e.k === 'mAttack')).toBe(false);
-    expect(r.state.player.cooldowns.transform).toBe(TRANSFORM.cd);
+    expect(TRANSFORM.cd).toBe(0);
+    expect(r.state.player.cooldowns.transform ?? 0).toBe(0);
     // the form's skills are usable right away
     const q = activeSkills('armor')[0];
     const r2 = resolveTurn(r.state, { type: 'skill', skillId: q.id }, seeded(2));
     expect(r2.events.some((e) => e.k === 'pSkill' && e.fx === 'ar_repulsor')).toBe(true);
-    // can't switch back until the cooldown has run out
-    expect(canTransform(r2.state, 'witch')).toBe(false);
-    const locked = resolveTurn(r.state, { type: 'transform', form: 'void' }, seeded(1));
-    expect(locked.state).toBe(r.state);
+    // no cooldown: switch back (or on) right away, as often as you like — still a free action
+    expect(canTransform(r2.state, 'witch')).toBe(true);
+    expect(canTransform(r.state, 'void')).toBe(false); // not unlocked
+    const back = resolveTurn(r.state, { type: 'transform', form: 'witch' }, seeded(1));
+    expect(back.state.player.charId).toBe('witch');
+    expect(back.state.turn).toBe(b.turn);
+    let again = back.state;
+    for (let i = 0; i < 6; i++) again = resolveTurn(again, { type: 'transform', form: i % 2 ? 'witch' : 'armor' }, seeded(1)).state;
+    expect(again.player.charId).toBe('witch');
+    // the +atk buff is refreshed, never stacked
+    const tbuffs = again.player.buffs.filter((x) => x.src === 'transform');
+    expect(tbuffs.length).toBe(1);
+    expect(tbuffs[0]).toMatchObject({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
+    const unlocked = resolveTurn(r.state, { type: 'transform', form: 'void' }, seeded(1));
+    expect(unlocked.state).toBe(r.state);
   });
 
   it('a non-witch character has no forms', () => {
@@ -236,11 +249,25 @@ describe('witch transformation in battle', () => {
     expect(resolveTurn(b, { type: 'transform', form: 'void' }, seeded(1)).state).toBe(b);
   });
 
-  it('the starting form can be chosen outside battle', () => {
-    const s = run(witchSave(['time']), (d, c) => setActiveCharacter(d, c, 'time')).s;
-    const b = battle(s);
-    expect(b.player.charId).toBe('time');
-    expect(b.player.forms).toContain('witch');
+  it('only the Scarlet Witch sets out; the forms are picked by transforming in battle', () => {
+    expect(WITCH.name).toBe('Scarlet Witch');
+    expect(fullName(WITCH)).toBe('Scarlet Witch');
+    const s0 = witchSave(['time', 'doom']);
+    expect(s0.player.activeCharacter).toBe('witch');
+    expect(() => run(s0, (d, c) => setActiveCharacter(d, c, 'time'))).toThrow('변신 형태는 출전할 수 없어요');
+    expect(run(s0, (d, c) => setActiveCharacter(d, c, 'witch')).s.player.activeCharacter).toBe('witch');
+    const b = battle(s0);
+    expect(b.player.charId).toBe('witch');
+    expect(b.player.forms).toEqual(['witch', 'doom', 'time']);
+    // switching in battle brings each form's own start-up
+    const t = resolveTurn(b, { type: 'transform', form: 'time' }, seeded(1)).state;
+    expect(t.player.variants).toBe(1); // Kang arrives with his first variant
+    expect(resolveTurn(t, { type: 'transform', form: 'doom' }, seeded(1)).state.player.bots).toBe(1);
+    // an old save that set out as a form now sets out as the witch (forms stay owned)
+    const old = JSON.parse(JSON.stringify(produce(s0, (d) => void (d.player.activeCharacter = 'doom'))));
+    const n = normalizeState(old);
+    expect(n.player.activeCharacter).toBe('witch');
+    expect(n.ownedCharacters).toEqual(expect.arrayContaining(['witch', 'time', 'doom']));
   });
 
   it('stun skips the monster; bosses only for one turn', () => {
@@ -262,7 +289,7 @@ describe('witch transformation in battle', () => {
   it('erasing skills take a share of current HP (much less on bosses)', () => {
     const s = witchSave();
     const t = resolveTurn(battle(s), { type: 'transform', form: 'titan' }, seeded(1)).state;
-    const pre = { ...t, player: { ...t.player, mp: 1e7, maxMp: 1e7 } };
+    const pre = { ...t, player: { ...t.player, mp: 1e7, maxMp: 1e7, stones: 6 } };
     const r = activeSkills('titan')[3];
     const hp0 = pre.monster.hp;
     const norm = resolveTurn(pre, { type: 'skill', skillId: r.id }, seeded(5));
@@ -282,7 +309,7 @@ describe('witch transformation in battle', () => {
     const r = resolveTurn(used, { type: 'skill', skillId: e.id }, seeded(2));
     expect(r.state.player.cooldowns[w.id] ?? 0).toBe(0);
     expect(r.state.player.cooldowns[e.id]).toBe(e.cd - 1);
-    expect(r.state.player.cooldowns.transform).toBeGreaterThan(0); // transform is not reset
+    expect(canTransform(r.state, 'witch')).toBe(true); // transforming never waits
     expect(q).toBeDefined();
   });
 
@@ -296,5 +323,236 @@ describe('witch transformation in battle', () => {
         expect(r.events.some((e) => e.k === 'pSkill'), `${f.id} ${sk.key}`).toBe(true);
       }
     }
+  });
+});
+
+describe('Marvel form traits', () => {
+  const save = produce(run(rich(0, STAGE_MAX), (d, c) => fuseWitch(d, c)).s, (d) => void d.ownedCharacters.push(...FORM_IDS));
+  /** A battle already in `form`, with endless MP and optional player / monster overrides. */
+  const inForm = (form: string, pl: Partial<BattlePlayer> = {}, mon: Partial<BattleState['monster']> = {}): BattleState => {
+    let b = battle(save);
+    if (form !== 'witch') b = resolveTurn(b, { type: 'transform', form }, seeded(1)).state;
+    return { ...b, player: { ...b.player, mp: 1e7, maxMp: 1e7, ...pl }, monster: { ...b.monster, ...mon } };
+  };
+  const use = (b: BattleState, key: 'Q' | 'W' | 'E' | 'R', rng = seeded(7)) => resolveTurn(b, { type: 'skill', skillId: activeSkills(b.player.charId).find((x) => x.key === key)!.id }, rng);
+  const defend = (b: BattleState, rng = seeded(7)) => resolveTurn(b, { type: 'defend' }, rng);
+  /** Always the same roll: no misses, no crits, plain monster attacks. */
+  const flat = (v = 0.99) => () => v;
+  const firstHit = (ev: BattleEvent[]) => {
+    const h = ev.find((e) => e.k === 'pAttack');
+    return h && h.k === 'pAttack' ? h.dmg : 0;
+  };
+  const traitEv = (ev: BattleEvent[], kind: string) => ev.filter((e) => e.k === 'trait' && e.kind === kind);
+  const follows = (ev: BattleEvent[], kind: string) => ev.filter((e) => e.k === 'followUp' && e.kind === kind);
+  const STUN = { stun: 99 };
+
+  it('every form has a trait', () => {
+    for (const f of WITCH_FORMS) expect(f.trait?.name, f.id).toBeTruthy();
+    expect(WITCH.trait).toBeUndefined();
+  });
+
+  it('The Void: comes back once at 50% HP (poison gone), the second death is final', () => {
+    const b = inForm('void', { hp: 1, poison: { pct: 50, turns: 3 } });
+    const r = defend(b);
+    expect(r.state.over).toBeFalsy();
+    expect(r.state.player.revived).toBe(true);
+    expect(r.state.player.poison).toBeNull();
+    expect(r.state.player.hp).toBeGreaterThanOrEqual(Math.round((b.player.maxHp * TRAIT.voidRevivePct) / 100));
+    expect(traitEv(r.events, 'revive')).toHaveLength(1);
+    const again = defend({ ...r.state, player: { ...r.state.player, hp: 1, poison: { pct: 50, turns: 3 } } });
+    expect(again.state.over).toBe('defeat');
+    // other forms just die
+    expect(defend(inForm('armor', { hp: 1, poison: { pct: 50, turns: 3 } })).state.over).toBe('defeat');
+  });
+
+  it('The Void: regenerates 5% HP every round', () => {
+    const b = inForm('void', {}, STUN);
+    const hp0 = Math.round(b.player.maxHp / 2);
+    const r = defend({ ...b, player: { ...b.player, hp: hp0 } });
+    expect(r.state.player.hp).toBe(hp0 + Math.round((b.player.maxHp * TRAIT.voidRegenPct) / 100));
+    const w = inForm('witch', {}, STUN);
+    expect(defend({ ...w, player: { ...w.player, hp: hp0 } }).state.player.hp).toBe(hp0);
+  });
+
+  it('The Void: terror weakens and can freeze the monster; Channel the Void hits the frightened harder', () => {
+    const b = inForm('void', {}, STUN);
+    const w = use(b, 'W');
+    expect(w.state.monster.terror).toEqual({ pct: 40, turns: 2 });
+    expect(traitEv(w.events, 'terror')).toHaveLength(1);
+    // −40% damage taken from a frightened monster
+    const strong = inForm('void', {}, { atk: 1e6 });
+    const hit = (st: BattleState) => {
+      const a = defend(st, flat()).events.find((e) => e.k === 'mAttack');
+      return a && a.k === 'mAttack' ? a.dmg : 0;
+    };
+    const plain = hit(strong);
+    const scared = hit({ ...strong, monster: { ...strong.monster, terror: { pct: 40, turns: 3 } } });
+    expect(plain).toBeGreaterThan(100);
+    expect(scared).toBe(Math.round(plain * 0.6));
+    // freezes 25% of the time (bosses half as often)
+    const scaredMon = { terror: { pct: 40, turns: 3 } };
+    const froze = defend(inForm('void', {}, scaredMon), flat(0.2));
+    expect(traitEv(froze.events, 'freeze')).toHaveLength(1);
+    expect(froze.events.some((e) => e.k === 'mAttack')).toBe(false);
+    expect(traitEv(defend(inForm('void', {}, { ...scaredMon, boss: true }), flat(0.2)).events, 'freeze')).toHaveLength(0);
+    // devour: ×1.6 on a frightened monster
+    const e1 = firstHit(use(b, 'E', flat()).events);
+    const e2 = firstHit(use({ ...b, monster: { ...b.monster, terror: { pct: 40, turns: 3 } } }, 'E', flat()).events);
+    expect(e2 / e1).toBeCloseTo(1.6, 2);
+  });
+
+  it('Iron Man: the arc reactor charges with every action and the Unibeam spends it', () => {
+    let b = inForm('armor', {}, STUN);
+    expect(b.player.reactor ?? 0).toBe(0);
+    b = use(b, 'Q').state;
+    expect(b.player.reactor).toBe(TRAIT.reactorGain);
+    for (let i = 0; i < 6; i++) b = defend(b).state;
+    expect(b.player.reactor).toBe(TRAIT.reactorMax);
+    const full = use(b, 'R', flat());
+    expect(full.state.player.reactor).toBe(0);
+    const empty = use({ ...b, player: { ...b.player, reactor: 0 } }, 'R', flat());
+    expect(firstHit(full.events) / firstHit(empty.events)).toBeCloseTo(2, 2);
+  });
+
+  it('Iron Man: the nano shield soaks damage first and lasts 3 rounds', () => {
+    const b = inForm('armor', {}, STUN);
+    const e = use(b, 'E');
+    const shield = Math.round(b.player.maxHp * 0.35);
+    expect(e.state.player.shield).toBe(shield);
+    expect(defend(e.state).state.player.shield).toBe(shield);
+    expect(defend(defend(e.state).state).state.player.shield).toBe(0);
+    // a big hit: the shield takes its share, the rest goes through
+    const atk = Math.round(e.state.player.maxHp * 2); // hits harder than the shield, but not lethal
+    const hurt = defend({ ...e.state, player: { ...e.state.player, hp: e.state.player.maxHp }, monster: { ...e.state.monster, stun: 0, atk } }, flat());
+    const a = hurt.events.find((x) => x.k === 'mAttack');
+    expect(a && a.k === 'mAttack' && a.absorbed).toBe(shield);
+    expect(hurt.state.player.shield).toBe(0);
+    expect(a && a.k === 'mAttack' && a.dmg).toBeGreaterThan(0);
+    expect(hurt.state.player.hp).toBe(e.state.player.maxHp - (a && a.k === 'mAttack' ? a.dmg : 0));
+  });
+
+  it('Iron Man: House Party Protocol (JARVIS) marks the monster to take +25% damage', () => {
+    const b = inForm('armor', {}, STUN);
+    const w = use(b, 'W');
+    expect(w.state.monster.mark).toEqual({ pct: 25, turns: 2 });
+    const q1 = firstHit(use(b, 'Q', flat()).events);
+    const q2 = firstHit(use({ ...b, monster: { ...b.monster, mark: { pct: 25, turns: 3 } } }, 'Q', flat()).events);
+    expect(q2 / q1).toBeCloseTo(1.25, 2);
+  });
+
+  it('Doctor Doom: Doombots arrive, fire after every action and take hits for him', () => {
+    const b = inForm('doom', {}, STUN);
+    expect(b.player.bots).toBe(1);
+    const w = use(b, 'W');
+    expect(w.state.player.bots).toBe(TRAIT.botsMax);
+    expect(use(w.state, 'Q').state.player.bots).toBe(TRAIT.botsMax); // capped
+    expect(follows(use(w.state, 'Q').events, 'bot')).toHaveLength(3);
+    // only while he is Doom
+    expect(follows(use({ ...w.state, player: { ...w.state.player, charId: 'witch' } }, 'Q').events, 'bot')).toHaveLength(0);
+    // a bot throws itself in front of the attack
+    const hit = defend({ ...w.state, monster: { ...w.state.monster, stun: 0, atk: 1e7 } }, flat());
+    const a = hit.events.find((x) => x.k === 'mAttack');
+    expect(a && a.k === 'mAttack' && a.blocked).toBe(true);
+    expect(hit.state.player.hp).toBe(w.state.player.hp);
+    expect(hit.state.player.bots).toBe(TRAIT.botsMax - 1);
+  });
+
+  it('Doctor Doom: Doom\'s Time sends every bot in to explode; Invocation of Sorcery steals the monster\'s attack', () => {
+    const b = inForm('doom', { bots: 3 }, STUN);
+    const r = use(b, 'R');
+    expect(follows(r.events, 'botBlast')).toHaveLength(3);
+    expect(follows(r.events, 'bot')).toHaveLength(0);
+    expect(r.state.player.bots).toBe(0);
+    const e = use(b, 'E');
+    expect(e.state.monster.drain).toEqual({ pct: 35, turns: 2 });
+    expect(monsterAtk(e.state.monster)).toBeCloseTo(monsterAtk(b.monster) * 0.65, 5);
+    expect(e.state.player.buffs.some((x) => x.kind === 'atk' && x.pct === 35)).toBe(true);
+  });
+
+  it('Thanos: skills gather the Infinity Stones in order, each adding a power', () => {
+    let b = inForm('titan', {}, STUN);
+    expect(b.player.stones ?? 0).toBe(0);
+    b = use(b, 'Q').state;
+    expect(b.player.stones).toBe(1);
+    b = use(b, 'W').state;
+    expect(b.player.stones).toBe(3);
+    b = use(b, 'E').state;
+    expect(b.player.stones).toBe(4);
+    b = use(use(b, 'Q').state, 'Q').state;
+    b = use(b, 'Q').state;
+    expect(b.player.stones).toBe(6); // never more than six
+    expect(INFINITY_STONES.map((x) => x.ko)).toEqual(['Power', 'Space', 'Reality', 'Soul', 'Mind', 'Time']);
+    const at = (n: number, charId = 'titan') => stoneBonus({ ...b.player, charId, stones: n });
+    expect(at(0)).toMatchObject({ n: 0, dmg: 0, dodge: 0, pierce: 0, lifesteal: 0, crit: 0, regen: 0 });
+    expect(at(1)).toMatchObject({ dmg: 15, dodge: 0 });
+    expect(at(3)).toMatchObject({ dmg: 15, dodge: 15, pierce: 0.15, lifesteal: 0 });
+    expect(at(6)).toMatchObject({ n: 6, lifesteal: 8, crit: 15, regen: 4 });
+    expect(at(6, 'witch').n).toBe(0); // only in his form
+    // the power stone: +15% damage
+    const p0 = inForm('titan', {}, STUN);
+    const q0 = firstHit(use(p0, 'Q', flat()).events);
+    const q1 = firstHit(use({ ...p0, player: { ...p0.player, stones: 1 } }, 'Q', flat()).events);
+    expect(q1 / q0).toBeCloseTo(1.15, 2);
+    // the time stone: 4% HP every round
+    const half = Math.round(p0.player.maxHp / 2);
+    expect(defend({ ...p0, player: { ...p0.player, hp: half, stones: 6 } }).state.player.hp).toBe(half + Math.round(p0.player.maxHp * 0.04));
+  });
+
+  it('Thanos: the snap erases 8% per stone (50% and double damage with all six) and spends them', () => {
+    const b = inForm('titan', {}, STUN);
+    const cutOf = (r: ReturnType<typeof use>) => {
+      const t = r.events.find((e) => e.k === 'text' && e.text.startsWith('딱.'));
+      return t && t.k === 'text' ? Number(/HP (\d+)%/.exec(t.text)![1]) : 0;
+    };
+    expect(cutOf(use({ ...b, player: { ...b.player, stones: 0 } }, 'R'))).toBe(0);
+    expect(cutOf(use({ ...b, player: { ...b.player, stones: 3 } }, 'R'))).toBe(24);
+    const six = use({ ...b, player: { ...b.player, stones: 6 } }, 'R', flat());
+    expect(cutOf(six)).toBe(50);
+    expect(six.state.player.stones).toBe(0);
+    expect(traitEv(six.events, 'snap')[0]).toMatchObject({ value: 6 });
+    const five = use({ ...b, player: { ...b.player, stones: 5 } }, 'R', flat());
+    expect(firstHit(six.events) / firstHit(five.events)).toBeCloseTo((2 * 1.15 * 1) / (1.15 * 1), 0); // ×2 on top
+    expect(cutOf(use({ ...b, player: { ...b.player, stones: 6 }, monster: { ...b.monster, boss: true } }, 'R'))).toBe(18);
+  });
+
+  it('Kang: a new variant joins every round (up to five) and they all shoot with him', () => {
+    let b = inForm('time', {}, STUN);
+    expect(b.player.variants).toBe(1);
+    b = defend(b).state;
+    expect(b.player.variants).toBe(2);
+    for (let i = 0; i < 6; i++) b = defend(b).state;
+    expect(b.player.variants).toBe(TRAIT.variantsMax);
+    expect(follows(use(b, 'Q').events, 'variant')).toHaveLength(TRAIT.variantsMax);
+    expect(b.player.hpLog?.length).toBe(3);
+  });
+
+  it('Kang: Multiversal War adds 2 hits per variant; foresight dodges about 20% of attacks', () => {
+    const b = inForm('time', { variants: 4 }, STUN);
+    const r = use(b, 'R');
+    const sk = r.events.find((e) => e.k === 'pSkill');
+    expect(sk && sk.k === 'pSkill' && sk.hits).toBe(9 + 4 * 2);
+    expect(r.events.filter((e) => e.k === 'pAttack')).toHaveLength(17);
+    let seen = 0;
+    let attacks = 0;
+    for (let i = 1; i <= 400; i++) {
+      for (const e of defend(inForm('time', {}, { atk: 1 }), seeded(i)).events) {
+        if (e.k !== 'mAttack') continue;
+        attacks++;
+        if (e.foresight) seen++;
+      }
+    }
+    expect(seen / attacks).toBeGreaterThan(0.12);
+    expect(seen / attacks).toBeLessThan(0.28);
+    for (let i = 1; i <= 50; i++) expect(defend(inForm('doom', { bots: 0 }, { atk: 1 }), seeded(i)).events.some((e) => e.k === 'mAttack' && e.foresight)).toBe(false);
+  });
+
+  it('Kang: Reset Charge returns HP to its best of the last 3 rounds (at least +15%)', () => {
+    const b = inForm('time', { variants: 0 }, STUN); // no variant shots (their lifesteal would heal too)
+    const max = b.player.maxHp;
+    const r = use({ ...b, player: { ...b.player, hp: Math.round(max * 0.3), hpLog: [Math.round(max * 0.9), Math.round(max * 0.5), Math.round(max * 0.4)] } }, 'E');
+    expect(traitEv(r.events, 'rewind')).toHaveLength(1);
+    expect(r.state.player.hp).toBe(Math.round(max * 0.9));
+    const low = use({ ...b, player: { ...b.player, hp: Math.round(max * 0.5), hpLog: [] } }, 'E');
+    expect(low.state.player.hp).toBe(Math.round(max * 0.5) + Math.round(max * 0.15));
   });
 });

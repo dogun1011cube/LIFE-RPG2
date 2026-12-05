@@ -166,7 +166,7 @@ export function mergeRunes(s: GameState, ctx: Ctx, runeItemId: string, all = fal
 export function socketBlocker(s: GameState, e: InventoryEntry): string | null {
   if (getItem(e.itemId).category !== 'equipment') return '장비에만 룬 칸을 뚫을 수 있어요.';
   if (extraRuneSockets(e) >= RUNE_EXTRA_MAX) return `이미 룬 칸을 최대(+${RUNE_EXTRA_MAX}칸)까지 뚫었어요.`;
-  if (!countOf(s, RUNE_SOCKET_STONE)) return '룬 칸 확장석이 없어요. 상점 → GEMS에서 보석으로 살 수 있어요.';
+  if (!countOf(s, RUNE_SOCKET_STONE)) return '룬 칸 확장석이 없어요. 상점 → EMERALD에서 에메랄드로 살 수 있어요.';
   return null;
 }
 
@@ -193,7 +193,7 @@ export function transcendBlocker(s: GameState, e: InventoryEntry, maxPlus: numbe
   if (e.plus < maxPlus) return `+${maxPlus}까지 강화한 장비만 초월 강화할 수 있어요. (지금 +${e.plus})`;
   const need = starCost(star + 1);
   const have = countOf(s, STAR_STONE);
-  if (have < need) return `초월석이 부족해요. (★${star + 1}: ${need}개 필요 · 보유 ${have}개) 상점 → GEMS에서 보석으로 살 수 있어요.`;
+  if (have < need) return `초월석이 부족해요. (★${star + 1}: ${need}개 필요 · 보유 ${have}개) 상점 → EMERALD에서 에메랄드로 살 수 있어요.`;
   return null;
 }
 

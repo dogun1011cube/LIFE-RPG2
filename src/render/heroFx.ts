@@ -1,4 +1,4 @@
-import { ATK_INFO, getCharacter } from '../data/characters';
+import { ATK_INFO, fullName, getCharacter } from '../data/characters';
 import type { AtkType } from '../data/characters';
 import { stageInfo } from '../data/evolution';
 import type { BattleEvent } from '../game/battle';
@@ -6,6 +6,7 @@ import { VH, VW } from './backgrounds';
 import { silhouette, spriteCanvas } from './draw';
 import type { BattleScene, Fx, SkillCtx } from './BattleScene';
 import type { HeroSpriteId } from './sprites';
+import { drawStones, STONE_COLS } from './traitFx';
 
 // ─────────────────────────────────────────────────────────────
 // Evolution looks, the chaos witch's transformations and the
@@ -66,13 +67,17 @@ export const EPIC_COLORS: Record<string, [string, string]> = {
   tm_stop: ['#38d9a9', '#c3fae8'],
   tm_rewind: ['#38d9a9', '#c3fae8'],
   tm_conquest: ['#38d9a9', '#c3fae8'],
+  vd_terror: ['#9d4edd', '#e0aaff'],
+  dm_bots: ['#69db7c', '#ffd43b'],
+  dm_drain: ['#b197fc', '#ffd43b'],
 };
 
 /** Ultimates that get the long, layered cut-in. */
 export const EPIC_ULT = new Set(['sw_evo', 'mg_evo', 'pf_evo', 'px_evo', 'cl_evo', 'cw_genesis', 'vd_collapse', 'ar_cannon', 'dm_edict', 'tt_balance', 'tm_conquest']);
 export const isEpicFx = (fx: string) => fx in EPIC_COLORS;
 /** Witch / form skills (their cast always shows a chaos sigil). */
-const isChaos = (fx: string) => /^(cw|vd|ar|dm|tt|tm)_/.test(fx);
+/** Chaos-witch family skills (the witch and her five forms) play as ~5 s letterboxed scenes. */
+export const isChaos = (fx: string) => /^(cw|vd|ar|dm|tt|tm)_/.test(fx);
 
 const ELEM: AtkType[] = ['phys', 'magic', 'fire', 'poison', 'holy'];
 const ELEM_COL = ELEM.map((t) => (t === 'phys' ? '#ffffff' : ATK_INFO[t].color));
@@ -216,7 +221,8 @@ export function drawHeroBack(s: BattleScene, ctx: CanvasRenderingContext2D, t: n
       }
       case 'titan': {
         s.glow(ctx, cx, cy, 34 + pulse * 4, '#ffa94d', 0.3 * a0);
-        gemsOrbit(s, ctx, cx, cy + 2, t, still, false);
+        if (s.trait.stones >= 6) rays(ctx, cx, cy, t, still, '#ffe066', '#ffa94d', 12, 44 + pulse * 4, 0.2 * a0);
+        drawStones(s, ctx, cx, cy + 2, false);
         break;
       }
       case 'time': {
@@ -258,7 +264,7 @@ export function drawHeroFront(s: BattleScene, ctx: CanvasRenderingContext2D, t: 
   }
   if (L.id === 'witch') ribbons(s, ctx, cx, cy + 4, t, still, true, WITCH_RED);
   if (L.id === 'doom') runes(ctx, cx, cy, t, still, true);
-  if (L.id === 'titan') gemsOrbit(s, ctx, cx, cy + 2, t, still, true);
+  if (L.id === 'titan') drawStones(s, ctx, cx, cy + 2, true);
   if (!still && Math.random() < 0.35)
     s.particles.push({ x: cx + rnd(-18, 18), y: y + hh - rnd(0, 16), vx: 0, vy: -rnd(18, 36), life: 0.8, max: 0.8, color: Math.random() < 0.6 ? L.color : L.color2, size: 1, grav: 0, glow: true });
 }
@@ -292,20 +298,6 @@ function runes(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number,
     ctx.fillRect(ox - 1, oy - 2, 3, 1);
     ctx.fillRect(ox, oy - 2, 1, 4);
     ctx.fillRect(ox - 1, oy + 1, 3, 1);
-  }
-  ctx.globalAlpha = 1;
-}
-
-function gemsOrbit(s: BattleScene, ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, still: boolean, front: boolean) {
-  for (let i = 0; i < 5; i++) {
-    const a = (still ? 0 : t * 1.8) + (i * Math.PI * 2) / 5;
-    if (Math.sin(a) > 0 !== front) continue;
-    const ox = cx + Math.cos(a) * 25;
-    const oy = cy + Math.sin(a) * 9;
-    s.glow(ctx, ox, oy, 6, ELEM_COL[i], front ? 0.8 : 0.4);
-    ctx.globalAlpha = front ? 1 : 0.55;
-    ctx.fillStyle = ELEM_COL[i];
-    ctx.fillRect(Math.round(ox) - 1, Math.round(oy) - 1, 3, 3);
   }
   ctx.globalAlpha = 1;
 }
@@ -605,14 +597,20 @@ export function drawEpicFx(s: BattleScene, ctx: CanvasRenderingContext2D, f: Fx,
       return true;
     }
     case 'gems': {
-      // the five element stars orbiting, then pulled together
+      // the Infinity Stones she holds orbit the gauntlet, then are pulled together (empty sockets stay dark)
       const r = f.r! * (k < 0.6 ? 1 : 1 - ease((k - 0.6) / 0.4));
-      for (let i = 0; i < 5; i++) {
-        const a = k * 14 + (i * Math.PI * 2) / 5;
+      const held = f.seed ?? 6;
+      for (let i = 0; i < 6; i++) {
+        const a = k * 14 + (i * Math.PI * 2) / 6;
         const x = f.x + Math.cos(a) * r;
         const y = f.y + Math.sin(a) * r * 0.55;
-        s.glow(ctx, x, y, 12, ELEM_COL[i], 0.9);
-        ctx.fillStyle = ELEM_COL[i];
+        if (i >= held) {
+          ctx.fillStyle = '#495057';
+          ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+          continue;
+        }
+        s.glow(ctx, x, y, 12, STONE_COLS[i], 0.9);
+        ctx.fillStyle = STONE_COLS[i];
         ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
@@ -758,10 +756,83 @@ const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 // ══════════════════════════════════════════════════════════════
 
 /** The cast of every new skill. BattleScene has set `s.skill` already. */
-export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean) {
+/** The build-up of a chaos skill (~2 s): power gathers around the hero in the form's own way. */
+async function chaosCharge(s: BattleScene, fx: string, c1: string, c2: string) {
+  const h = s.heroCenter();
+  const feet = s.hero.y - 1;
+  const D = 2800;
+  s.dimTo(0.6);
+  s.hero.castUntil = s.now() + (D + 400) / s.speed;
+  s.hero.castColor = c1;
+  s.addFx({ kind: 'tint', dur: D, x: 0, y: 0, color: c1, w: 0.1, layer: 'back' });
+  s.addFx({ kind: 'circle', dur: D + 300, x: h.x, y: feet, r: 30, squash: 0.32, color: c1, color2: c2, layer: 'back' });
+  s.addFx({ kind: 'circle', dur: D + 300, x: h.x, y: h.y, r: 22, squash: 1, color: c2, color2: c1, layer: 'back' });
+  s.addFx({ kind: 'rays', dur: D, x: h.x, y: h.y, r: 96, color: c1, seed: Math.random() });
+  // each form gathers its power differently
+  const form = fx.slice(0, 2);
+  if (form === 'tt') s.addFx({ kind: 'gems', dur: D, x: h.x, y: h.y, r: 26, seed: s.trait.stones });
+  else if (form === 'tm') s.addFx({ kind: 'clock', dur: D, x: h.x, y: h.y - 4, r: 32, a: 3, color: c1, color2: c2 });
+  else if (form === 'ar' || form === 'dm') s.addFx({ kind: 'hex', dur: D, x: h.x, y: h.y, r: 28, color: c1, color2: c2 });
+  else s.addFx({ kind: 'glow', dur: D, x: h.x, y: h.y, r: 44, color: c1 });
+  const waves = 5;
+  for (let i = 0; i < waves; i++) {
+    s.converge(h.x, h.y, [c1, c2, '#ffffff'], 24 + i * 8, 58 + i * 8, 460);
+    s.fx.push({ kind: 'shock', t0: s.now(), dur: 520, x: h.x, y: h.y, r: 74 - i * 8, r2: 6, w: 2, color: i % 2 ? c2 : c1, color2: '#ffffff' });
+    if (form === 'vd' || form === 'cw')
+      for (let j = 0; j < (s.reduceMotion ? 3 : 10); j++) {
+        const a = Math.random() * Math.PI * 2;
+        s.particles.push({ x: h.x + Math.cos(a) * 50, y: h.y + Math.sin(a) * 30, vx: -Math.cos(a) * 70, vy: -Math.sin(a) * 42, life: 0.7, max: 0.7, color: j % 2 ? c1 : c2, size: 2, grav: 0, glow: true, shape: 'spark' });
+      }
+    s.shake(420, 0.5 + i * 0.45);
+    await s.wait(D / waves - 30);
+  }
+  s.screenFlash(hexA(c2, 0.42), 200);
+  for (let i = 0; i < 2; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 80, dur: 560, x: h.x, y: h.y, r: 4, r2: 72 + i * 26, w: 3 - i, color: i ? c2 : c1, color2: '#ffffff' });
+  s.burst(h.x, h.y, [c1, c2, '#ffffff'], 32, 150, 0, 2, 0.6, true, 'spark', 2);
+  await s.wait(140);
+}
+
+/** The afterglow when a chaos skill ends (~1 s): embers drift up, light fades from the target. */
+export async function epicOutro(s: BattleScene, sk: SkillCtx) {
+  if (!isChaos(sk.fx) || !EPIC_COLORS[sk.fx]) return;
+  const [c1, c2] = EPIC_COLORS[sk.fx];
+  const c = s.monsterCenter();
+  const h = s.heroCenter();
+  s.dimTo(0.32);
+  s.addFx({ kind: 'glow', dur: 1000, x: c.x, y: c.y, r: 50, color: c1 });
+  s.addFx({ kind: 'tint', dur: 900, x: 0, y: 0, color: c1, w: 0.07 });
+  s.fx.push({ kind: 'shock', t0: s.now(), dur: 950, x: c.x, y: c.y, r: 10, r2: 90, w: 1, color: c2, color2: '#ffffff' });
+  s.fx.push({ kind: 'shock', t0: s.now(), dur: 900, x: h.x, y: s.hero.y - 1, r: 8, r2: 46, w: 1, squash: 0.32, color: c1, color2: '#ffffff' });
+  for (let i = 0; i < (s.reduceMotion ? 8 : 34); i++) {
+    const fromHero = i % 3 === 0;
+    const x = fromHero ? h.x + rnd(-16, 16) : c.x + rnd(-c.w / 2, c.w / 2);
+    const y = fromHero ? s.hero.y - rnd(0, 10) : c.y + rnd(-c.h / 3, c.h / 2);
+    s.particles.push({ x, y, vx: rnd(-10, 10), vy: -rnd(16, 46), life: rnd(0.7, 1.1), max: 1.1, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -6, glow: true, shape: i % 4 ? 'sq' : 'plus' });
+  }
+  await s.wait(sk.ult ? 1000 : 1050);
+  // every chaos skill plays for at least ~4.3 s (≈5 s with the monster's answer): linger on the aftermath
+  const t0 = s.caption?.t0;
+  if (t0 !== undefined) {
+    const left = CHAOS_MIN_MS / s.speed - (s.now() - t0);
+    if (left > 60) {
+      s.addFx({ kind: 'glow', dur: left * s.speed + 300, x: c.x, y: c.y, r: 40, color: c2 });
+      for (let i = 0; i < (s.reduceMotion ? 4 : 16); i++)
+        s.particles.push({ x: c.x + rnd(-c.w / 2, c.w / 2), y: c.y + rnd(-c.h / 3, c.h / 2), vx: rnd(-6, 6), vy: -rnd(10, 30), life: rnd(0.8, 1.4), max: 1.4, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -4, glow: true });
+      await s.wait(left * s.speed);
+    }
+  }
+}
+
+/** Shortest a chaos skill's scene lasts (before the monster answers), in ms at speed ×1. */
+export const CHAOS_MIN_MS = 4300;
+
+export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string) {
   const [c1, c2] = EPIC_COLORS[fx];
   const h = s.heroCenter();
   const feet = s.hero.y - 1;
+  const chaos = isChaos(fx);
+  // chaos skills play as a ~5 s scene: letterbox with the name and the character's line
+  if (chaos) s.caption = { t0: s.now(), name, key, line, color: c1, color2: c2, ult, lineAt: (ult ? 1450 : 200) / s.speed };
   s.hero.castUntil = s.now() + (ult ? 1900 : 800) / s.speed;
   s.hero.castColor = c1;
   if (ult) {
@@ -782,9 +853,10 @@ export async function epicCast(s: BattleScene, fx: string, name: string, key: st
     await s.wait(150);
     return;
   }
+  if (chaos) await chaosCharge(s, fx, c1, c2);
   s.dimTo(0.42);
-  s.text(name, h.x + 8, h.y - 46, c1, 11, `[${key}]`, 1000);
-  if (isChaos(fx)) {
+  if (!chaos) s.text(name, h.x + 8, h.y - 46, c1, 11, `[${key}]`, 1000);
+  if (chaos) {
     s.addFx({ kind: 'circle', dur: 900, x: h.x, y: feet, r: 26, squash: 0.32, color: c1, color2: c2, layer: 'back' });
     s.addFx({ kind: 'glow', dur: 700, x: h.x, y: h.y, r: 40, color: c1 });
   }
@@ -1129,6 +1201,21 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       return true;
     }
 
+    case 'vd_terror': {
+      // 공포 잠식: the light dies, the void's eyes open over the enemy and shadows coil around it
+      s.addFx({ kind: 'tint', dur: 1500, x: 0, y: 0, color: '#10002b', w: 0.55, ...back });
+      s.addFx({ kind: 'eyes', dur: 1500, x: c.x, y: c.y - c.h / 2 - 22, r: 20 });
+      s.addFx({ kind: 'phantom', dur: 1500, x: c.x + 6, y: gy + 18, r: 7, color: '#3c096c', w: 0.45, sprite: 'hero_void', ...back });
+      for (let i = 0; i < 5; i++) s.fx.push({ kind: 'tendril', t0: s.now() + i * 80, dur: 1000, x: c.x + (i - 2) * 22, y: gy + 2, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-12, 10), color: c1, color2: '#10002b', seed: i * 3 });
+      await s.wait(620);
+      const m = s.monster;
+      if (m) m.shakeUntil = s.now() + 700;
+      s.addFx({ kind: 'shock', dur: 600, x: c.x, y: c.y, r: 70, r2: 6, w: 3, color: c1, color2: '#ffffff' });
+      s.burst(c.x, c.y, VOID_COL, 34, 100, -20, 2, 0.9, true, 'spark', 2);
+      await s.impact(ev, sk, { big: true, hold: 300 });
+      return true;
+    }
+
     // ── armor ────────────────────────────────────────────────
     case 'ar_repulsor': {
       s.addFx({ kind: 'glow', dur: 260, x: hand.x, y: hand.y, r: 18, color: c1 });
@@ -1185,6 +1272,40 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       s.addFx({ kind: 'shock', dur: 360, x: c.x, y: c.y, r: 3, r2: 38, w: 2, color: '#ffd43b', color2: c1 });
       s.sparks(c.x, c.y, [c1, '#ffffff', '#ffd43b'], 18, 160);
       await s.impact(ev, sk, { hold: 170 });
+      return true;
+    }
+    case 'dm_bots': {
+      // 둠봇 소환: a portal of arcane tech tears open over the enemy and fires the first volley
+      s.addFx({ kind: 'circle', dur: 1200, x: c.x, y: 30, r: 46, squash: 0.35, color: c1, color2: c2 });
+      s.addFx({ kind: 'circle', dur: 1200, x: s.hero.x, y: s.hero.y - 1, r: 40, squash: 0.32, color: c1, color2: c2, ...back });
+      await s.wait(300);
+      for (let i = 0; i < 4; i++) {
+        s.addFx({ kind: 'laser', dur: 260, x: c.x + (i - 1.5) * 26, y: 30, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-12, 12), w: 3, color: c1, color2: '#ffffff' });
+        await s.wait(60);
+      }
+      s.addFx({ kind: 'glow', dur: 420, x: c.x, y: c.y, r: 44, color: c1 });
+      s.addFx({ kind: 'shock', dur: 460, x: c.x, y: c.y, r: 4, r2: 54, w: 3, color: c2, color2: '#ffffff' });
+      s.sparks(c.x, c.y, [c1, c2, '#ffffff'], 22, 160);
+      await s.impact(ev, sk, { hold: 200 });
+      return true;
+    }
+    case 'dm_drain': {
+      // 힘 흡수: the lord tears the strength out of the enemy and it flows into him
+      s.addFx({ kind: 'phantom', dur: 1500, x: s.hero.x + 4, y: s.hero.y + 12, r: 6, color: c1, w: 0.4, sprite: 'hero_doom', ...back });
+      s.addFx({ kind: 'circle', dur: 1300, x: c.x, y: c.y, r: 30, squash: 1, color: c1, color2: c2 });
+      s.addFx({ kind: 'tint', dur: 1300, x: 0, y: 0, color: '#2b1d5c', w: 0.35, ...back });
+      for (let i = 0; i < 3; i++) s.addFx({ kind: 'bolt', dur: 600, x: hand.x, y: hand.y - 4 + i * 4, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-10, 10), color: i % 2 ? c2 : c1 });
+      await s.wait(380);
+      await s.impact(ev, sk, { big: true, hold: 120 });
+      for (let i = 0; i < (s.reduceMotion ? 8 : 40); i++) {
+        const t = rnd(0.35, 0.6);
+        s.particles.push({ x: c.x + rnd(-14, 14), y: c.y + rnd(-14, 14), vx: (h.x - c.x) / t, vy: (h.y - c.y) / t + rnd(-40, 40), life: t, max: t, color: Math.random() < 0.5 ? c1 : c2, size: 2, grav: 0, glow: true });
+      }
+      await s.wait(420);
+      s.addFx({ kind: 'glow', dur: 500, x: h.x, y: h.y, r: 46, color: c2 });
+      s.burst(h.x, h.y, [c1, c2, '#ffffff'], 24, 90, 0, 2, 0.7, true, 'plus', 2);
+      s.say('POWER ABSORBED', h.x + 10, h.y - 40, c2, 11, undefined, 1000);
+      await s.wait(200);
       return true;
     }
     case 'dm_dread': {
@@ -1260,15 +1381,22 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
     }
     case 'tt_balance': {
       if (first) {
-        // 균형의 심판: the five stars gather, the titan's shadow rises
+        // 핑거 스냅: the stones gather, the titan's shadow rises
         s.addFx({ kind: 'phantom', dur: 2600, x: s.hero.x - 10, y: s.hero.y + 10, r: 8, color: c1, w: 0.4, sprite: 'hero_titan', ...back });
-        s.addFx({ kind: 'gems', dur: 1100, x: hand.x, y: hand.y, r: 22, color: c1 });
+        const held = s.trait.snap;
+        const full = held >= 6;
+        s.addFx({ kind: 'gems', dur: 1100, x: hand.x, y: hand.y, r: 22, color: c1, seed: held });
+        if (full) s.addFx({ kind: 'rays', dur: 1600, x: hand.x, y: hand.y, r: 200, color: '#ffe066', seed: 0.9 });
         await s.wait(1000);
-        s.screenFlash('rgba(255,255,255,0.9)', 260);
-        s.text('SNAP', hand.x + 6, hand.y - 18, '#ffffff', 16, undefined, 800);
-        for (let i = 0; i < 5; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 70, dur: 700, x: hand.x, y: hand.y, r: 4, r2: 90 + i * 22, w: 3, color: ELEM_COL[i], color2: '#ffffff' });
-        s.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: 90, color: c1 });
-        s.burst(c.x, c.y, ELEM_COL, 40, 180, 0, 2, 0.9, true, 'spark', 2);
+        s.screenFlash(full ? 'rgba(255,255,255,1)' : 'rgba(255,255,255,0.9)', full ? 420 : 260);
+        s.say(full ? 'INFINITY SNAP' : 'SNAP', hand.x + 6, hand.y - 18, full ? '#ffe066' : '#ffffff', full ? 18 : 16, held ? `STONES ×${held}` : undefined, 1000);
+        for (let i = 0; i < Math.max(1, held); i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 70, dur: 700, x: hand.x, y: hand.y, r: 4, r2: 90 + i * 22, w: 3, color: held ? STONE_COLS[i] : '#ffffff', color2: '#ffffff' });
+        if (full) {
+          s.addFx({ kind: 'tint', dur: 1400, x: 0, y: 0, color: '#ffe066', w: 0.25 });
+          s.shake(800, 6);
+        }
+        s.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: full ? 140 : 90, color: c1 });
+        s.burst(c.x, c.y, held ? STONE_COLS.slice(0, held) : ['#ffffff', c1], full ? 80 : 40, full ? 240 : 180, 0, 2, 0.9, true, 'spark', 2);
         await s.impact(ev, sk, { big: true, hold: 300 });
       } else {
         // the erasure: half of it turns to drifting ash
@@ -1313,13 +1441,19 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       const ang = sk.n * 0.75 + 0.4;
       const px = c.x + Math.cos(ang) * 56;
       const py = gy + 4 - Math.abs(Math.sin(ang)) * 22;
+      // past the ninth hit the council joins in: faster, two at a time
+      const council = sk.n >= 9;
+      if (council && sk.n === 9) {
+        s.say('COUNCIL OF KANGS', c.x, c.y - c.h / 2 - 24, c2, 13, undefined, 1200);
+        s.screenFlash('rgba(56,217,169,0.45)', 200);
+      }
       s.addFx({ kind: 'shock', dur: 600, x: px, y: py - 24, r: 4, r2: 22, w: 2, color: c1, color2: '#ffffff' });
-      s.addFx({ kind: 'clone', dur: 520, x: px, y: py, color: c1, sprite: 'hero_time' });
-      await s.wait(160);
+      s.addFx({ kind: 'clone', dur: 520, x: px, y: py, color: council ? '#c3fae8' : c1, sprite: 'hero_time' });
+      await s.wait(council ? 90 : 160);
       s.addFx({ kind: 'bolt', dur: 220, x: px, y: py - 26, x2: c.x + rnd(-8, 8), y2: c.y + rnd(-10, 10), color: c1 });
       s.addFx({ kind: 'glow', dur: 280, x: c.x, y: c.y, r: 28, color: c1 });
       s.sparks(c.x, c.y, [c1, c2, '#ffffff'], 12, 150);
-      if (last(9)) {
+      if (last(sk.hits ?? 9)) {
         s.converge(c.x, c.y, [c1, c2, '#ffffff'], 60, 100, 380);
         await s.wait(380);
         s.screenFlash('rgba(220,255,245,0.9)', 360);
@@ -1358,7 +1492,7 @@ export async function playTransform(s: BattleScene, form: string, from: string) 
   s.heroImg = spriteCanvas(to.sprite, to.palette || {});
   s.heroLook = look;
   s.hero.alpha = 1;
-  s.cutin = { t0: s.now(), dur: 1000 / s.speed, name: `${to.title} ${to.name}`, key: 'T', color: look.color, color2: was.color, epic: true, label: 'TRANSFORM' };
+  s.cutin = { t0: s.now(), dur: 1000 / s.speed, name: fullName(to), key: 'T', color: look.color, color2: was.color, epic: true, label: 'TRANSFORM' };
   for (let i = 0; i < 4; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 90, dur: 650, x: h.x, y: h.y, r: 4, r2: 70 + i * 22, w: 4 - i * 0.7, color: i % 2 ? '#ff3d7f' : look.color, color2: '#ffffff' });
   s.addFx({ kind: 'shatter', dur: 800, x: h.x, y: h.y, r: 90, color: look.color, color2: '#ff3d7f', seed: Math.random() * 1000 });
   s.burst(h.x, h.y, [look.color, look.color2, '#ff3d7f', '#ffffff'], 46, 170, 0, 2, 0.8, true, 'spark', 2);

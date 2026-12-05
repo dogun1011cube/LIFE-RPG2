@@ -239,8 +239,10 @@ export interface PlayerState {
   hp: number;
   mp: number;
   gold: number;
-  /** Gems: bought with gold (see GEM_RATE), spent in the gem shop. */
+  /** Emeralds (에메랄드, the old "gems" — field name kept for saves): bought with gold (see GEM_RATE), spent in the emerald shop. */
   gems: number;
+  /** Diamonds (다이아몬드): made from DIAMOND_RATE emeralds each. Uses come later. */
+  diamonds: number;
   /** Removed feature — old saves may still carry the number; it is unused. */
   stamina?: number;
   equipment: Record<EquipPosition, string | null>;
@@ -291,6 +293,8 @@ export interface LifetimeStats {
   /** Gems bought with gold / spent in the gem shop. */
   gemsBought: number;
   gemsSpent: number;
+  /** Diamonds made from emeralds. */
+  diamondsMade: number;
   /** Rune merges (3 → 1) and pet awakenings. */
   runeMerges: number;
   petsAwakened: number;

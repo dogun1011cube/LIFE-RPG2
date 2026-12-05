@@ -8,8 +8,11 @@ import { addItem, GameError, gainExp, gainGold, recordMonsterSeen, sfx, toast } 
 import { rollDrop, rollItemOfRarity } from './loot';
 import { deriveStats, unlockStage } from './progression';
 import { pick, randInt } from './rng';
+import type { FightProbe } from './autoBattle';
+import { probeFight } from './autoBattle';
 import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
 import type { GameState } from './types';
+import { goldIncome } from '../data/economy';
 
 function ensureHp(s: GameState) {
   if (s.player.hp <= 0) s.player.hp = 1;
@@ -23,20 +26,16 @@ export function locationUnlocked(s: GameState, id: string): boolean {
   return true;
 }
 
-export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seals?: number } = {}): BattleSetup {
-  const acc = floorAccess(s, f);
-  if (!acc.ok) throw new GameError(acc.reason);
+/** The battle of tower floor `f` (no side effects; startTowerBattle and the auto-climb build on it). */
+export function towerSetup(s: GameState, f: number, opts: { seals?: number } = {}): BattleSetup {
   const info = floorInfo(f);
   if (!info.waves.length) throw new GameError('이 층에는 전투가 없습니다.');
-  ensureHp(s);
   const weaken = f === 13 ? Math.min(3, opts.seals || 0) * 0.12 : 0;
   const waves = info.waves.map((id, i) => {
     // floor 4: the first two spirits are one level lower than the Reaper
     const lv = info.level + (info.type === 'boss' && f >= 20 ? 1 : 0) - (f === 4 && i < info.waves.length - 1 ? 1 : 0);
     return spawnMonster(id, lv, { elite: info.elite, weaken });
   });
-  waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
-  sfx(ctx, 'door');
   return {
     kind: 'tower',
     locationId: 'tower',
@@ -48,6 +47,16 @@ export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seal
     firstClear: !isCleared(s, f),
     modifiers: { curse4: f === 4, doom13: f === 13, seals: opts.seals },
   };
+}
+
+export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seals?: number } = {}): BattleSetup {
+  const acc = floorAccess(s, f);
+  if (!acc.ok) throw new GameError(acc.reason);
+  const setup = towerSetup(s, f, opts);
+  ensureHp(s);
+  setup.waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
+  sfx(ctx, 'door');
+  return setup;
 }
 
 /** Chance that a hunting-ground battle is a Treasure Goblin (×25 gold). */
@@ -107,7 +116,30 @@ export function mineGoldEstimate(s: GameState, depth: number) {
     if (dp.finale && i === dp.waves - 1) gold += spawnMonster(dp.finale, lv, { elite: true }).gold;
     else gold += monsterBase(lv).gold * avg;
   }
-  return { level: lv, gold: Math.round(gold * dp.goldMult) };
+  return { level: lv, gold: goldIncome(Math.round(gold * dp.goldMult)) };
+}
+
+/**
+ * Golden mine monsters soak hits so attacks go back and forth instead of one-shots: their HP is set so
+ * the character you bring needs about MINE.turnsToKill turns of its real damage per monster
+ * (MINE.finaleTurns for the finale). Fights are only stretched as far as the character can take the
+ * monsters' hits (MINE.hpBudget of HP over the whole run), and never below the monster's normal HP.
+ */
+export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterInstance[] {
+  const probes = new Map<string, FightProbe>();
+  // measure over a whole run's worth of turns, so MP running low later on is part of the estimate
+  const runTurns = Math.round(waves.length * MINE.turnsToKill);
+  for (const m of waves) {
+    const key = m.defId + (m.elite ? '*' : '');
+    if (!probes.has(key)) probes.set(key, probeFight(s, m, { turns: runTurns, mpRegen: MINE.mpRegen }));
+    const pr = probes.get(key)!;
+    const want = m.elite ? MINE.finaleTurns : MINE.turnsToKill;
+    const canTake = pr.lossPerTurn > 0 ? MINE.hpBudget / (pr.lossPerTurn * waves.length) : want;
+    const hp = Math.round(Math.max(m.maxHp, pr.dealtPerTurn * Math.min(want, canTake)));
+    m.maxHp = hp;
+    m.hp = hp;
+  }
+  return waves;
 }
 
 /** Multi-wave gold run in the Golden Mine. HP/MP carry over between waves. */
@@ -127,6 +159,7 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
     const id = ctx.rng() < goblin ? 'goblin_gold' : pick(ctx.rng, MINE.pool);
     waves.push(spawnMonster(id, lv));
   }
+  toughenForMine(s, waves);
   waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
   sfx(ctx, 'door');
   return {
@@ -136,7 +169,7 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
     waves,
     canEscape: true,
     bg: 'mine',
-    modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult },
+    modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult, mpRegen: MINE.mpRegen },
   };
 }
 
@@ -174,7 +207,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
       res.lines.push(`⛏ ${dp.name} 채굴 완료! 골드 ×${dp.goldMult}${b.defeated.some((m) => m.defId === 'goblin_gold') ? ' · 황금 고블린 발견!' : ''}`);
       s.stats.mineRuns = (s.stats.mineRuns ?? 0) + 1;
     }
-    if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold} G를 되찾았다!`);
+    if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold.toLocaleString()} G를 되찾았다!`);
     for (const m of b.defeated) {
       const def = getMonster(m.defId);
       const rec = (s.monsters[m.defId] ||= { seen: 1, defeated: 0 });
@@ -206,7 +239,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     if (b.stolenGold > 0) {
       const lost = Math.min(s.player.gold, b.stolenGold);
       s.player.gold -= lost;
-      res.lines.push(`고블린이 ${lost} G를 가지고 도망쳤다…`);
+      res.lines.push(`고블린이 ${lost.toLocaleString()} G를 가지고 도망쳤다…`);
     }
     res.lines.push('마을로 돌아와 정신을 차렸다. (HP 25%로 회복)');
     sfx(ctx, 'defeat');
@@ -216,7 +249,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     if (b.stolenGold > 0) {
       const lost = Math.min(s.player.gold, b.stolenGold);
       s.player.gold -= lost;
-      res.lines.push(`도둑맞은 ${lost} G는 되찾지 못했다.`);
+      res.lines.push(`도둑맞은 ${lost.toLocaleString()} G는 되찾지 못했다.`);
     }
   }
   return res;

@@ -1,4 +1,5 @@
 import type { ChestTier, RankId, Rarity } from '../game/types';
+import { goldPrice } from './economy';
 
 export type BgId = 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower' | 'mine' | 'f4' | 'f7' | 'f13' | 'summit';
 
@@ -79,6 +80,16 @@ export const MINE = {
   goblinChance: 0.1,
   /** Mine runs are about gold: EXP is cut. */
   expMult: 0.5,
+  /** Mine monsters are sized to the character you bring so a fight is a back-and-forth (티키타카):
+   *  each takes about this many turns of your real damage (skills, ultimates, pets included)… */
+  turnsToKill: 6,
+  /** …the finale (황금 용) this many. */
+  finaleTurns: 10,
+  /** Long fights: the mine's golden air restores this % of max MP every round, so skills keep flowing. */
+  mpRegen: 6,
+  /** Fights are only stretched as far as you can take it: a whole run may cost at most about this share
+   *  of your HP (net of healing), so a character the monsters already hurt a lot gets shorter fights. */
+  hpBudget: 0.5,
   /** The hand-made depths (B1~B4); deeper ones come from getMineDepth. */
   depths: HAND_MADE_DEPTHS,
 };
@@ -138,12 +149,19 @@ export function getLocation(id: string) {
 
 // ── Gacha ───────────────────────────────────────────────────
 export const GACHA = {
-  single: 300,
-  multi: 2700,
-  auto: 500, // per pull — auto summon is a premium convenience (single 300, 10-pull 270)
-  autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000] as const,
+  single: goldPrice(300),
+  multi: goldPrice(2700),
+  auto: goldPrice(500), // per pull — auto summon is a premium convenience (single 300, 10-pull 270 per pull, base prices)
+  autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 100000, 300000, 500000, 1000000] as const,
   /** Hard cap for one auto-summon run. */
-  autoMaxCap: 10000,
+  autoMaxCap: 1_000_000,
+  /**
+   * About how many items one auto run may put into the bag. Runs big enough to go past it sell the
+   * gear below a keep grade on the spot (see `minAutoKeep`), so the bag and the save stay small.
+   */
+  autoBagLimit: 10_000,
+  /** Pulls per step of a long auto run (the screen shows progress between steps). */
+  autoChunk: 25_000,
   pity: 60, // guaranteed Legendary+ after this many pulls without one
   rates: [
     ['common', 45],
@@ -170,6 +188,14 @@ export const BULK_PREMIUM: [number, number][] = [
   [3000, 120],
   [5000, 160],
   [10000, 200],
+  // past 10,000 pulls the premium climbs steeply
+  [20000, 400],
+  [30000, 600],
+  [50000, 900],
+  [100000, 1400],
+  [300000, 2400],
+  [500000, 3400],
+  [1000000, 4900],
 ];
 
 /** Premium (%) for a run of `count` pulls. */

@@ -47,13 +47,17 @@ export type CSkillFx =
   | 'ar_repulsor' | 'ar_missile' | 'ar_nano' | 'ar_cannon'
   | 'dm_bolt' | 'dm_dread' | 'dm_ward' | 'dm_edict'
   | 'tt_fist' | 'tt_gauntlet' | 'tt_roar' | 'tt_balance'
-  | 'tm_bullet' | 'tm_stop' | 'tm_rewind' | 'tm_conquest';
+  | 'tm_bullet' | 'tm_stop' | 'tm_rewind' | 'tm_conquest'
+  // Marvel traits (new skills)
+  | 'vd_terror' | 'dm_bots' | 'dm_drain';
 
 export interface CSkill {
   id: string;
   key: SkillKey;
   name: string;
   desc: string;
+  /** A line the character really says in Marvel films / comics, shown as a subtitle while the skill plays. */
+  line?: string;
   /** MP cost as % of max MP. */
   mpPct: number;
   /** Cooldown in turns (starts when used, resets every battle). */
@@ -86,6 +90,31 @@ export interface CSkill {
   cdReset?: boolean;
   /** Clears the user's poison and curse. */
   cleanse?: boolean;
+  // ── Marvel form traits (see TRAIT below) ──
+  /** Terror (공포): the monster deals pct% less damage and may freeze in fear. */
+  terror?: { pct: number; turns: number };
+  /** Damage multiplier against a terrified monster. */
+  vsTerror?: number;
+  /** JARVIS analysis (약점 분석): the monster takes pct% more damage from every hit. */
+  mark?: { pct: number; turns: number };
+  /** Nano shield of this % of max HP (absorbs damage first, TRAIT.shieldTurns turns). */
+  shieldPct?: number;
+  /** Fires the arc reactor: damage × (1 + energy / 100), using up the energy. */
+  reactor?: boolean;
+  /** Summons this many Doombots (up to TRAIT.botsMax). */
+  bots?: number;
+  /** Power absorption: the monster's ATK −pct% and the user's ATK +pct% for N turns. */
+  drain?: { pct: number; turns: number };
+  /** Every Doombot dives in and explodes for this damage multiplier (using them up). */
+  botBlast?: number;
+  /** Infinity Stones gained (Thanos). */
+  stones?: number;
+  /** Finger snap: erases TRAIT.snapPerStone of current HP per stone (all six: 50% and ×2 damage); uses up the stones. */
+  snap?: boolean;
+  /** Rewinds HP to its highest point in the last rounds (at least +15%). */
+  rewind?: boolean;
+  /** Every Kang variant joins with this many extra hits. */
+  council?: number;
   fx: CSkillFx;
 }
 
@@ -111,6 +140,8 @@ export interface CharacterDef {
   evoNames?: [string, string, string, string];
   /** The R skill from the 진화 stage on. */
   evoUlt?: CSkill;
+  /** Passive trait of a transformation form (특성). */
+  trait?: { name: string; desc: string };
 }
 
 export const CHARACTERS: CharacterDef[] = [
@@ -223,120 +254,176 @@ const WITCH_MODS = { hp: 2.9, def: 2.7, atk: 2.9, matk: 2.9, crit: 12 };
 
 export const WITCH: CharacterDef = {
   id: 'witch',
-  name: '루나리아',
-  title: '혼돈의 마녀',
+  name: 'Scarlet Witch',
+  title: 'Scarlet Witch',
   type: 'magic',
   rarity: 'mythic',
   color: '#ff3d7f',
-  desc: 'Legendary에 이른 다섯 영웅이 하나로 합쳐져 태어난 마녀. 현실을 비트는 혼돈 마법을 쓰고, 해금한 형태로 전투 중에 변신한다.',
+  desc: 'Legendary에 이른 다섯 영웅이 하나로 합쳐져 태어난 마녀. 현실을 비트는 혼돈 마법을 쓰고, 출전한 뒤 전투 중에 해금한 형태로 자유롭게 변신한다.',
   tier: 'witch',
   sprite: 'hero_witch',
   mods: WITCH_MODS,
   skills: [
-    { id: 'cw_q', key: 'Q', name: '혼돈 구체', desc: '진홍빛 혼돈 에너지를 쏜다. (마법 ×2.0)', mpPct: 6, cd: 0, power: 2.0, fx: 'cw_orb' },
-    { id: 'cw_w', key: 'W', name: '현실 개변', desc: '현실을 비틀어 적의 방어를 무너뜨린다. (마법 ×2.4, 방어 추가 20% 무시, 3턴간 적 방어 −40%)', mpPct: 10, cd: 2, power: 2.4, pierce: 0.2, defDown: { pct: 40, turns: 3 }, fx: 'cw_warp' },
-    { id: 'cw_e', key: 'E', name: '정신 지배', desc: '적의 정신을 붙잡는다. (마법 ×1.6, 적이 1턴 동안 행동 불가)', mpPct: 16, cd: 5, power: 1.6, stun: 1, fx: 'cw_mind' },
-    { id: 'cw_r', key: 'R', name: '혼돈 개벽', desc: '현실 전체를 혼돈으로 다시 쓴다. (마법 ×1.25 × 6회, 방어 추가 30% 무시)', mpPct: 30, cd: 5, power: 1.25, hits: 6, pierce: 0.3, fx: 'cw_genesis' },
+    { id: 'cw_q', key: 'Q', name: 'Hex Bolt', line: "I can't control their fear. Only my own.", desc: '진홍빛 헥스 에너지를 쏜다. (마법 ×2.0)', mpPct: 6, cd: 0, power: 2.0, fx: 'cw_orb' },
+    { id: 'cw_w', key: 'W', name: 'Chaos Magic', line: 'This is chaos magic, Wanda. And that makes you the Scarlet Witch.', desc: '현실을 비틀어 적의 방어를 무너뜨린다. (마법 ×2.4, 방어 추가 20% 무시, 3턴간 적 방어 −40%)', mpPct: 10, cd: 2, power: 2.4, pierce: 0.2, defDown: { pct: 40, turns: 3 }, fx: 'cw_warp' },
+    { id: 'cw_e', key: 'E', name: 'Westview Hex', line: "You break the rules and become a hero. I do it and I become the enemy. That doesn't seem fair.", desc: '적의 정신을 붙잡는다. (마법 ×1.6, 적이 1턴 동안 행동 불가)', mpPct: 16, cd: 5, power: 1.6, stun: 1, fx: 'cw_mind' },
+    { id: 'cw_r', key: 'R', name: 'Reality Warp', line: 'You took everything from me.', desc: '현실 전체를 혼돈으로 다시 쓴다. (마법 ×1.25 × 6회, 방어 추가 30% 무시)', mpPct: 30, cd: 5, power: 1.25, hits: 6, pierce: 0.3, fx: 'cw_genesis' },
   ],
 };
 
 export const WITCH_FORMS: CharacterDef[] = [
   {
     id: 'void',
-    name: '녹스',
-    title: '공허의 화신',
+    name: 'The Void',
+    title: "Sentry's Shadow",
     type: 'poison',
     rarity: 'mythic',
     color: '#9d4edd',
-    desc: '빛조차 삼키는 공허 그 자체. 촉수로 존재를 갉아먹고, 지운 만큼 자신의 것으로 만든다.',
+    desc: 'Sentry의 어두운 그림자, 빛조차 삼키는 공허 그 자체. 원자 하나만 남아도 다시 태어나고, 적의 공포를 먹고 자란다.',
     tier: 'form',
     sprite: 'hero_void',
     mods: WITCH_MODS,
+    trait: { name: 'Undying Void', desc: 'HP가 0이 되면 전투마다 한 번, 어둠에서 다시 태어나 HP 50%로 부활 (독·저주 해제) · The Void로 있는 동안 매 턴 HP 5% 재생' },
     skills: [
-      { id: 'vd_q', key: 'Q', name: '공허 촉수', desc: '공허의 촉수가 파고든다. (독 ×1.7, 4턴 공허 침식)', mpPct: 6, cd: 0, power: 1.7, poison: { coef: 0.6, turns: 4 }, fx: 'vd_tendril' },
-      { id: 'vd_w', key: 'W', name: '존재 지우기', desc: '존재 자체를 지워 버린다. (독 ×1.3 + 적 현재 HP 12% 삭제)', mpPct: 12, cd: 3, power: 1.3, hpCut: 0.12, fx: 'vd_erase' },
-      { id: 'vd_e', key: 'E', name: '어둠 포식', desc: '어둠이 적을 통째로 삼킨다. (독 ×2.0, 피해의 45% 흡수)', mpPct: 14, cd: 3, power: 2.0, lifesteal: 0.45, fx: 'vd_devour' },
-      { id: 'vd_r', key: 'R', name: '공허 붕괴', desc: '공간이 안쪽으로 무너진다. (독 ×1.8 + 남은 독 피해 ×2.2 즉시 폭발 + 6턴 공허 침식)', mpPct: 30, cd: 5, power: 1.8, burst: 2.2, pierce: 0.2, poison: { coef: 0.95, turns: 6 }, fx: 'vd_collapse' },
+      { id: 'vd_q', key: 'Q', name: 'Abyssal Glimpse', desc: '순간이동해 심연 깊은 곳의 힘을 코앞에서 터뜨린다. (독 ×1.7, 4턴 공허 침식)', mpPct: 6, cd: 0, power: 1.7, poison: { coef: 0.6, turns: 4 }, fx: 'vd_tendril' },
+      { id: 'vd_w', key: 'W', name: 'Existential Threat', desc: '응축된 어둠을 모아 터뜨려 적을 공포에 빠뜨린다. (독 ×1.4, 3턴 공포: 적이 주는 피해 −40%, 매 턴 25% 확률로 공포에 얼어붙음 · 보스 12%)', mpPct: 12, cd: 3, power: 1.4, terror: { pct: 40, turns: 3 }, fx: 'vd_terror' },
+      { id: 'vd_e', key: 'E', name: 'Channel the Void', desc: '블랙홀이 열려 적을 통째로 삼킨다. (독 ×2.0, 공포에 질린 적에게 피해 ×1.6, 피해의 45% 흡수)', mpPct: 14, cd: 3, power: 2.0, vsTerror: 1.6, lifesteal: 0.45, fx: 'vd_devour' },
+      { id: 'vd_r', key: 'R', name: 'Conquer the Void', line: 'The power of a million exploding suns.', desc: 'Sentry가 잠시 공허를 누르고 적의 주위에 갓 태어난 태양을 피워 올린다. (독 ×1.8 + 남은 독 피해 ×2.2 즉시 폭발 + 적 현재 HP 12% 삭제 + 6턴 공허 침식)', mpPct: 30, cd: 5, power: 1.8, burst: 2.2, pierce: 0.2, hpCut: 0.12, poison: { coef: 0.95, turns: 6 }, fx: 'vd_collapse' },
     ],
   },
   {
     id: 'armor',
-    name: '아크',
-    title: '강철의 발명가',
+    name: 'Iron Man',
+    title: 'Armored Avenger',
     type: 'fire',
     rarity: 'mythic',
     color: '#4dd8ff',
-    desc: '스스로 만든 강철 슈트를 입은 천재 발명가. 손바닥 추진 빔과 미사일, 나노 장갑으로 싸운다.',
+    desc: '가슴의 Arc Reactor로 움직이는 슈트를 입은 천재 발명가. JARVIS가 약점을 분석하고, 나노 슈트가 몸을 지킨다.',
     tier: 'form',
     sprite: 'hero_armor',
     mods: WITCH_MODS,
+    trait: { name: 'Arc Reactor', desc: 'Iron Man으로 행동할 때마다 리액터 에너지 +20 (최대 100) · Unibeam이 에너지를 모두 써서 1%당 피해 +1% (최대 ×2)' },
     skills: [
-      { id: 'ar_q', key: 'Q', name: '리펄서 블래스트', desc: '손바닥에서 추진 빔을 쏜다. (화염 ×2.1, 3턴 화상)', mpPct: 6, cd: 0, power: 2.1, burn: { coef: 0.35, turns: 3 }, fx: 'ar_repulsor' },
-      { id: 'ar_w', key: 'W', name: '마이크로 미사일', desc: '어깨의 미사일 포드가 일제히 열린다. (화염 ×0.62 × 6회, 3턴 화상)', mpPct: 12, cd: 2, power: 0.62, hits: 6, burn: { coef: 0.45, turns: 3 }, fx: 'ar_missile' },
-      { id: 'ar_e', key: 'E', name: '나노 아머', desc: '나노 입자가 장갑을 재구성한다. (HP 25% 회복, 3턴간 방어 +50% · 공격 +25%)', mpPct: 14, cd: 4, healPct: 25, buff: { defPct: 50, atkPct: 25, turns: 3 }, fx: 'ar_nano' },
-      { id: 'ar_r', key: 'R', name: '프로톤 캐논', desc: '가슴의 동력로를 개방해 거대한 빔을 쏜다. (화염 ×6.6, 방어 추가 35% 무시, 치명타 +25%, 4턴 화상)', mpPct: 30, cd: 5, power: 6.6, pierce: 0.35, critBonus: 25, burn: { coef: 0.8, turns: 4 }, fx: 'ar_cannon' },
+      { id: 'ar_q', key: 'Q', name: 'Repulsor Blast', line: 'Sometimes you gotta run before you can walk.', desc: '손바닥에서 추진 빔을 쏜다. (화염 ×2.1, 3턴 화상)', mpPct: 6, cd: 0, power: 2.1, burn: { coef: 0.35, turns: 3 }, fx: 'ar_repulsor' },
+      { id: 'ar_w', key: 'W', name: 'House Party Protocol', line: 'JARVIS, House Party Protocol.', desc: 'JARVIS가 약점을 분석하고 대기 중이던 슈트들이 날아와 미사일을 일제히 쏜다. (화염 ×0.62 × 6회, 3턴간 약점 분석: 적이 받는 모든 피해 +25%)', mpPct: 12, cd: 3, power: 0.62, hits: 6, mark: { pct: 25, turns: 3 }, fx: 'ar_missile' },
+      { id: 'ar_e', key: 'E', name: 'Armor Overdrive', line: 'Genius, billionaire, playboy, philanthropist.', desc: '슈트 출력을 한계까지 끌어올리고 나노 입자가 몸을 감싸 보호막이 된다. (최대 HP 35% 보호막 3턴 · 피해를 먼저 막아 줌, 3턴간 공격 +25%)', mpPct: 14, cd: 4, shieldPct: 35, buff: { atkPct: 25, turns: 3 }, fx: 'ar_nano' },
+      { id: 'ar_r', key: 'R', name: 'Unibeam', line: 'I am... Iron Man.', desc: '가슴의 Arc Reactor를 최대 출력으로 개방한다. (화염 ×6.0, 방어 추가 35% 무시, 치명타 +25%, 4턴 화상 · 리액터 에너지 1%당 피해 +1%)', mpPct: 30, cd: 5, power: 6.0, pierce: 0.35, critBonus: 25, burn: { coef: 0.8, turns: 4 }, reactor: true, fx: 'ar_cannon' },
     ],
   },
   {
     id: 'doom',
-    name: '모르두스',
-    title: '철가면 군주',
+    name: 'Doctor Doom',
+    title: 'Monarch of Latveria',
     type: 'magic',
     rarity: 'mythic',
     color: '#b197fc',
-    desc: '철가면 뒤에 얼굴을 숨긴 마도 군주. 금지된 마법과 공포로 적을 굴복시킨다.',
+    desc: '철가면 뒤에 얼굴을 숨긴 Latveria의 군주. 마법과 과학을 함께 다루고, Doombot 군단을 거느리며, 남의 힘을 빼앗아 제 것으로 만든다.',
     tier: 'form',
     sprite: 'hero_doom',
     mods: WITCH_MODS,
+    trait: { name: 'Doombot Legion', desc: '변신하면 Doombot 1기가 함께 온다 (최대 3기) · Doom이 행동할 때마다 Doombot이 레이저로 추가 공격 (마법 ×0.45씩) · 적의 공격을 Doombot이 대신 맞아 준다 (1기당 1회)' },
     skills: [
-      { id: 'dm_q', key: 'Q', name: '마도 전격', desc: '두 손에서 비전 번개가 뿜어진다. (마법 ×1.05 × 2회, 방어 추가 25% 무시)', mpPct: 6, cd: 0, power: 1.05, hits: 2, pierce: 0.25, fx: 'dm_bolt' },
-      { id: 'dm_w', key: 'W', name: '공포의 군림', desc: '군주의 위압이 적을 짓누른다. (마법 ×1.8, 3턴간 적 방어 −45%)', mpPct: 12, cd: 3, power: 1.8, defDown: { pct: 45, turns: 3 }, fx: 'dm_dread' },
-      { id: 'dm_e', key: 'E', name: '비전 결계', desc: '금빛 룬 결계를 두른다. (HP 15% 회복, 3턴간 공격 +35% · 방어 +60%, 독·저주 해제)', mpPct: 14, cd: 4, healPct: 15, buff: { atkPct: 35, defPct: 60, turns: 3 }, cleanse: true, fx: 'dm_ward' },
-      { id: 'dm_r', key: 'R', name: '멸망의 칙령', desc: '군주가 멸망을 선포한다. (마법 ×7.2, 방어 추가 40% 무시)', mpPct: 32, cd: 5, power: 7.2, pierce: 0.4, fx: 'dm_edict' },
+      { id: 'dm_q', key: 'Q', name: 'Plasma Beam', desc: '두 손에서 플라즈마 광선이 뿜어진다. (마법 ×1.05 × 2회, 방어 추가 25% 무시)', mpPct: 6, cd: 0, power: 1.05, hits: 2, pierce: 0.25, fx: 'dm_bolt' },
+      { id: 'dm_w', key: 'W', name: 'Photon Array', desc: 'Latveria의 Doombot이 순간이동해 와 광자탄을 일제히 쏜다. (마법 ×1.2, Doombot 2기 소환 · 최대 3기)', mpPct: 12, cd: 3, power: 1.2, bots: 2, fx: 'dm_bots' },
+      { id: 'dm_e', key: 'E', name: 'Invocation of Sorcery', desc: '마법을 불러내 적의 힘을 빨아들여 자신의 것으로 만든다. (마법 ×1.5, 3턴간 적 공격 −35% · 자신 공격 +35%, 독·저주 해제)', mpPct: 14, cd: 4, power: 1.5, drain: { pct: 35, turns: 3 }, cleanse: true, fx: 'dm_drain' },
+      { id: 'dm_r', key: 'R', name: "Doom's Time", line: 'Kneel before Doom!', desc: '군주의 시간이 왔다. Doombot이 모두 돌진해 자폭한다. (마법 ×7.2, 방어 추가 40% 무시 + Doombot 1기당 마법 ×1.4)', mpPct: 32, cd: 5, power: 7.2, pierce: 0.4, botBlast: 1.4, fx: 'dm_edict' },
     ],
   },
   {
     id: 'titan',
-    name: '볼투스',
-    title: '별의 건틀릿 거신',
+    name: 'Thanos',
+    title: 'The Mad Titan',
     type: 'phys',
     rarity: 'mythic',
     color: '#ffa94d',
-    desc: '다섯 원소의 별을 박은 건틀릿을 낀 거신. 주먹 하나로 산을 부수고, 우주의 균형을 맞춘다며 전장을 반으로 지운다.',
+    desc: 'Infinity Stone을 모으는 Mad Titan. 스톤을 하나씩 모을 때마다 강해지고, 여섯 개가 모이면 손가락을 튕겨 우주의 절반을 지운다.',
     tier: 'form',
     sprite: 'hero_titan',
     mods: WITCH_MODS,
+    trait: { name: 'Infinity Stones', desc: '스킬을 쓸 때마다 스톤을 모은다 (Power → Space → Reality → Soul → Mind → Time) · 스톤마다 능력: Power 모든 피해 +15%, Space 회피 +15%, Reality 방어 무시 +15%, Soul 흡혈 +8%, Mind 치명타 +15%, Time 매 턴 HP 4% 회복 · 궁극기의 핑거 스냅이 스톤을 모두 쓴다' },
     skills: [
-      { id: 'tt_q', key: 'Q', name: '거신의 주먹', desc: '건틀릿으로 내리친다. (물리 ×2.3, 치명타 +20%)', mpPct: 6, cd: 0, power: 2.3, critBonus: 20, fx: 'tt_fist' },
-      { id: 'tt_w', key: 'W', name: '오원소 건틀릿', desc: '건틀릿의 다섯 별이 차례로 빛난다. (물리→마법→화염→독→신성 ×0.95 × 5회, 매 타격 약점 판정)', mpPct: 12, cd: 3, power: 0.95, hits: 5, cycleTypes: ['phys', 'magic', 'fire', 'poison', 'holy'], fx: 'tt_gauntlet' },
-      { id: 'tt_e', key: 'E', name: '거신의 포효', desc: '대지가 흔들리는 포효. (3턴간 공격 +50%, 3턴간 적 방어 −30%)', mpPct: 12, cd: 4, buff: { atkPct: 50, turns: 3 }, defDown: { pct: 30, turns: 3 }, fx: 'tt_roar' },
-      { id: 'tt_r', key: 'R', name: '균형의 심판', desc: '다섯 별이 동시에 빛나며 균형을 맞춘다. (물리 ×3.0 + 적 현재 HP 40% 삭제 · 보스는 14%)', mpPct: 34, cd: 6, power: 3.0, hpCut: 0.4, fx: 'tt_balance' },
+      { id: 'tt_q', key: 'Q', name: "I'll Do It Myself", line: "Fine. I'll do it myself.", desc: '건틀릿으로 내리친다. (물리 ×2.3, 치명타 +20%, 스톤 1개)', mpPct: 6, cd: 0, power: 2.3, critBonus: 20, stones: 1, fx: 'tt_fist' },
+      { id: 'tt_w', key: 'W', name: 'Perfectly Balanced', line: 'Perfectly balanced, as all things should be.', desc: '건틀릿의 스톤이 차례로 빛난다. (물리→마법→화염→독→신성 ×0.95 × 5회, 매 타격 약점 판정, 스톤 2개)', mpPct: 12, cd: 3, power: 0.95, hits: 5, cycleTypes: ['phys', 'magic', 'fire', 'poison', 'holy'], stones: 2, fx: 'tt_gauntlet' },
+      { id: 'tt_e', key: 'E', name: 'Dread It, Run From It', line: 'Dread it. Run from it. Destiny arrives all the same.', desc: '대지가 흔들리는 포효. (3턴간 공격 +50%, 3턴간 적 방어 −30%, 스톤 1개)', mpPct: 12, cd: 4, buff: { atkPct: 50, turns: 3 }, defDown: { pct: 30, turns: 3 }, stones: 1, fx: 'tt_roar' },
+      { id: 'tt_r', key: 'R', name: 'I Am Inevitable', line: 'I am... inevitable.', desc: '모든 스톤이 빛나고, 손가락을 튕긴다. 핑거 스냅. (물리 ×3.0 + 스톤 1개당 적 현재 HP 8% 삭제 · 여섯 개 모두면 50% 삭제와 피해 ×2 · 보스는 35%만, 스톤을 모두 씀)', mpPct: 34, cd: 5, power: 3.0, snap: true, fx: 'tt_balance' },
     ],
   },
   {
     id: 'time',
-    name: '에온',
-    title: '시간 정복자',
+    name: 'Kang',
+    title: 'The Conqueror',
     type: 'holy',
     rarity: 'mythic',
     color: '#38d9a9',
-    desc: '수천 개의 시간대를 정복한 시간 여행자. 시간을 멈추고, 되돌리고, 모든 시간대의 자신을 불러온다.',
+    desc: '수천 개의 시간대를 정복한 Kang the Conqueror. 다른 시간대의 Kang들이 모여 Council을 이루고, 이미 본 미래의 공격은 피해 간다.',
     tier: 'form',
     sprite: 'hero_time',
     mods: WITCH_MODS,
+    trait: { name: 'Council of Kangs', desc: 'Kang으로 있는 동안 매 턴 다른 시간대의 Kang이 1명씩 합류 (최대 5명) · Kang이 행동할 때마다 모든 Kang이 함께 쏜다 (신성 ×0.32씩) · 예지: 적의 공격을 20% 확률로 미리 보고 피한다' },
     skills: [
-      { id: 'tm_q', key: 'Q', name: '시간 탄환', desc: '미래에서 날아온 탄환이 두 번 꽂힌다. (신성 ×1.0 × 2회, 피해의 15% 흡수)', mpPct: 6, cd: 0, power: 1.0, hits: 2, lifesteal: 0.15, fx: 'tm_bullet' },
-      { id: 'tm_w', key: 'W', name: '시간 정지', desc: '세계의 시간을 멈춘다. (신성 ×1.4, 적 2턴 행동 불가 · 보스 1턴)', mpPct: 16, cd: 6, power: 1.4, stun: 2, fx: 'tm_stop' },
-      { id: 'tm_e', key: 'E', name: '시간 역행', desc: '자신의 시간만 되돌린다. (HP 35% 회복, 다른 스킬 쿨타임 초기화, 독·저주 해제)', mpPct: 18, cd: 6, healPct: 35, cdReset: true, cleanse: true, fx: 'tm_rewind' },
-      { id: 'tm_r', key: 'R', name: '시간대 정복', desc: '모든 시간대의 자신이 한꺼번에 공격한다. (신성 ×0.85 × 9회, 방어 추가 20% 무시, 피해의 20% 흡수)', mpPct: 32, cd: 5, power: 0.85, hits: 9, pierce: 0.2, lifesteal: 0.2, fx: 'tm_conquest' },
+      { id: 'tm_q', key: 'Q', name: 'Prune', desc: '신성한 시간선에서 벗어난 변종을 지운다. 시간 탄환이 두 번 꽂힌다. (신성 ×1.0 × 2회, 피해의 15% 흡수)', mpPct: 6, cd: 0, power: 1.0, hits: 2, lifesteal: 0.15, fx: 'tm_bullet' },
+      { id: 'tm_w', key: 'W', name: 'Time Collar', desc: '적의 목에 Time Collar를 채워 시간을 멈춘다. (신성 ×1.4, 적 2턴 행동 불가 · 보스 1턴)', mpPct: 16, cd: 6, power: 1.4, stun: 2, fx: 'tm_stop' },
+      { id: 'tm_e', key: 'E', name: 'Reset Charge', desc: 'Reset Charge를 터뜨려 자신의 시간선만 되돌린다. (HP를 최근 3턴 중 가장 높았던 때로 되돌림 · 최소 15% 회복, 다른 스킬 쿨타임 초기화, 독·저주 해제)', mpPct: 18, cd: 6, rewind: true, cdReset: true, cleanse: true, fx: 'tm_rewind' },
+      { id: 'tm_r', key: 'R', name: 'Multiversal War', line: 'See you soon.', desc: 'Council of Kangs가 모든 시간대에서 한꺼번에 쳐들어온다. (신성 ×0.85 × 9회 + 합류한 Kang 1명당 2회, 방어 추가 20% 무시, 피해의 20% 흡수)', mpPct: 32, cd: 5, power: 0.85, hits: 9, council: 2, pierce: 0.2, lifesteal: 0.2, fx: 'tm_conquest' },
     ],
   },
 ];
 
+/**
+ * Name with title: the Marvel characters (the witch and her forms) go by English names, so theirs read
+ * "Thanos, the Mad Titan"; the others keep the Korean "칭호 이름" order.
+ */
+export function fullName(ch: CharacterDef): string {
+  if (ch.title === ch.name) return ch.name; // Scarlet Witch
+  if (ch.tier === 'witch' || ch.tier === 'form') return `${ch.name}, ${ch.title.replace(/^The /, 'the ')}`;
+  return `${ch.title} ${ch.name}`;
+}
+
 /** Shards to unlock one transformation form. */
 export const FORM_SHARDS = 500;
-/** Witch transformation in battle: cooldown (rounds) and the short attack buff it gives. */
-export const TRANSFORM = { cd: 3, atkPct: 25, turns: 2 };
+/**
+ * Witch transformation in battle: no cooldown (switch freely, it never uses the turn) and a short
+ * attack buff — refreshed, never stacked, so switching back and forth gives no extra power.
+ */
+export const TRANSFORM = { cd: 0, atkPct: 25, turns: 2 };
+
+/** Whether a character is one of the witch's forms (only reachable by transforming in battle). */
+export function isFormOnly(ch: CharacterDef) {
+  return ch.tier === 'form';
+}
+
+/** Numbers behind the forms' Marvel traits (특성). */
+export const TRAIT = {
+  /** Void: revive once at this % HP; regenerate this % every round. */
+  voidRevivePct: 50,
+  voidRegenPct: 5,
+  /** Iron Man: reactor energy per action, cap. */
+  reactorGain: 20,
+  reactorMax: 100,
+  shieldTurns: 3,
+  /** Doctor Doom: Doombots (cap) and their laser. */
+  botsMax: 3,
+  botShot: 0.45,
+  /** Kang: variants (cap), their shots, foresight dodge %. */
+  variantsMax: 5,
+  variantShot: 0.32,
+  foresight: 20,
+  /** Terror: freeze chance per monster action (bosses: half). */
+  terrorFreeze: 0.25,
+  /** Thanos: HP share erased per stone (all six: snapFull). */
+  snapPerStone: 0.08,
+  snapFull: 0.5,
+};
+
+/** The six Infinity Stones, in the order Thanos gathers them. */
+export const INFINITY_STONES = [
+  { id: 'power', ko: 'Power', color: '#b197fc', desc: '모든 피해 +15%' },
+  { id: 'space', ko: 'Space', color: '#4dabf7', desc: '회피 +15%' },
+  { id: 'reality', ko: 'Reality', color: '#ff4d4d', desc: '방어 무시 +15%' },
+  { id: 'soul', ko: 'Soul', color: '#ff922b', desc: '흡혈 +8%' },
+  { id: 'mind', ko: 'Mind', color: '#ffe066', desc: '치명타 +15%' },
+  { id: 'time', ko: 'Time', color: '#51cf66', desc: '매 턴 HP 4% 회복' },
+] as const;
 
 export const ALL_CHARACTERS: CharacterDef[] = [...CHARACTERS, WITCH, ...WITCH_FORMS];
 export const CHARACTER_MAP: Record<string, CharacterDef> = Object.fromEntries(ALL_CHARACTERS.map((c) => [c.id, c]));

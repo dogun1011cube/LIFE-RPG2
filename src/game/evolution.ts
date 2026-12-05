@@ -1,4 +1,4 @@
-import { CHARACTERS, FORM_IDS, FORM_SHARDS, getCharacter, WITCH } from '../data/characters';
+import { CHARACTERS, FORM_IDS, FORM_SHARDS, fullName, getCharacter, WITCH } from '../data/characters';
 import { CHAR_STAGES, COPY_SHARDS, EVOLVE_COPIES, STAGE_MAX, stageInfo, stageTitle } from '../data/evolution';
 import { CHAR_GACHA } from '../data/pets';
 import type { Ctx } from './core';
@@ -73,7 +73,7 @@ export function fuseWitch(s: GameState, ctx: Ctx) {
   s.ownedCharacters = [...s.ownedCharacters.filter((id) => !CHARACTERS.some((c) => c.id === id)), WITCH.id];
   s.player.activeCharacter = WITCH.id;
   const refund = spare > 0 ? gainGold(s, spare * CHAR_GACHA.leftoverGold) : 0;
-  toast(ctx, 'item', '혼돈의 마녀 강림!', `${WITCH.title} ${WITCH.name}${refund ? ` (남은 조각 ${spare}개 → ${refund.toLocaleString()} G)` : ''}`);
+  toast(ctx, 'item', '혼돈의 마녀 강림!', `${fullName(WITCH)}${refund ? ` (남은 조각 ${spare}개 → ${refund.toLocaleString()} G)` : ''}`);
   sfx(ctx, 'gachaLegend');
   return { refund, spare };
 }

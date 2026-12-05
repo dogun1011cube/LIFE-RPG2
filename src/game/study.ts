@@ -4,6 +4,7 @@ import { GameError, gainExp, gainGold, healPct, sfx } from './core';
 import { deriveStats, levelFromExp, subjectTotals } from './progression';
 import { uid } from './rng';
 import type { GameState, StatKey, StudyRecord } from './types';
+import { goldIncome } from '../data/economy';
 
 /** Maximum study time per RPG day (all records of the day combined). */
 export const MAX_DAY_SECONDS = 24 * 3600;
@@ -30,7 +31,7 @@ export function previewStudyReward(s: GameState, seconds: number): StudyRewardPr
   const expBonusPct = d.expBonus + s.player.studyBuff.expPct;
   const goldBonusPct = d.goldBonus + s.player.studyBuff.goldPct;
   const exp = Math.floor(minutes * (1 + expBonusPct / 100));
-  const gold = Math.floor(minutes * studyGoldPerMinute(levelFromExp(s.player.totalExp)) * (1 + goldBonusPct / 100));
+  const gold = goldIncome(Math.floor(minutes * studyGoldPerMinute(levelFromExp(s.player.totalExp)) * (1 + goldBonusPct / 100)));
   return { minutes, exp, gold, expBonusPct, goldBonusPct, healPct: Math.min(100, Math.floor(minutes * HEAL_PCT_PER_MINUTE)) };
 }
 
@@ -128,7 +129,7 @@ export function recordStudy(s: GameState, ctx: Ctx, subjectRaw: string, seconds:
   const p = previewStudyReward(s, seconds);
 
   const exp = gainExp(s, p.exp, 'study');
-  const gold = gainGold(s, p.gold, false);
+  const gold = gainGold(s, p.gold, false, true);
   const hpRestored = healPct(s, p.healPct);
 
   const record: StudyRecord = {

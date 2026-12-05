@@ -8,6 +8,8 @@ import { pickBalanced, rollItemOfRarity } from './loot';
 import { isInvested } from './runes';
 import type { AccessoryKind, ArmorMaterial, ChestTier, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
 import { RARITIES, TOP_RARITY } from './types';
+import { goldIncome, goldPrice } from '../data/economy';
+import { getCharacter, isFormOnly } from '../data/characters';
 
 export const MAX_PLUS = 10;
 export const UPGRADE_RATES = [100, 95, 90, 80, 70, 60, 50, 40, 30, 20];
@@ -15,14 +17,15 @@ export const UPGRADE_RATES = [100, 95, 90, 80, 70, 60, 50, 40, 30, 20];
 export function upgradeCost(entry: InventoryEntry) {
   const def = getItem(entry.itemId);
   const base = def.price || RARITY_INFO[def.rarity].value;
-  return Math.ceil(Math.max(20, base * 0.22) * (entry.plus + 1));
+  return goldPrice(Math.ceil(Math.max(20, base * 0.22) * (entry.plus + 1)));
 }
 
 /** Share of an item's value paid back when selling. */
 export const SELL_RATE = 0.6;
 
+/** Gold one piece sells for — already ×100 like every gold income (paid with `gainGold(…, raw)`). */
 export function sellPrice(entry: InventoryEntry) {
-  return Math.max(1, Math.floor(itemValue(getItem(entry.itemId), entry.plus) * SELL_RATE));
+  return goldIncome(Math.max(1, Math.floor(itemValue(getItem(entry.itemId), entry.plus) * SELL_RATE)));
 }
 
 function entryOf(s: GameState, uid: string) {
@@ -64,8 +67,8 @@ export function sellItem(s: GameState, ctx: Ctx, uid: string, qty = 1) {
   const price = sellPrice(e) * qty;
   const def = getItem(e.itemId);
   removeEntry(s, uid, qty);
-  gainGold(s, price);
-  toast(ctx, 'gold', 'SOLD', `${def.name}${qty > 1 ? ' ×' + qty : ''} → +${price} G`);
+  gainGold(s, price, false, true);
+  toast(ctx, 'gold', 'SOLD', `${def.name}${qty > 1 ? ' ×' + qty : ''} → +${price.toLocaleString()} G`);
   sfx(ctx, 'coin');
   return price;
 }
@@ -119,7 +122,7 @@ export function sellAll(s: GameState, ctx: Ctx, scope: SellScope, maxRarity: Rar
   const p = sellAllPreview(s, scope, maxRarity);
   if (!p.entries.length) throw new GameError('판매할 아이템이 없습니다. (장착·잠금·선택한 등급보다 높은 아이템은 제외돼요)');
   removeEntries(s, new Map(p.entries.map((e) => [e.uid, e.qty])));
-  const g = gainGold(s, p.gold);
+  const g = gainGold(s, p.gold, false, true);
   toast(ctx, 'gold', 'SOLD ALL', `${p.count}개 판매 → +${g.toLocaleString()} G (장착 ${p.skippedEquipped}·잠금 ${p.skippedLocked}·상위 등급 ${p.skippedHigher} 제외)`);
   sfx(ctx, 'coin');
   return { count: p.count, gold: g };
@@ -261,7 +264,7 @@ export function useItem(s: GameState, ctx: Ctx, uid: string): UseResult {
     }
     case 'chest': {
       const chest = openChest(s, ctx, u.tier);
-      res = { kind: 'chest', text: `+${chest.gold} G`, chest };
+      res = { kind: 'chest', text: `+${chest.gold.toLocaleString()} G`, chest };
       sfx(ctx, 'chest');
       break;
     }
@@ -296,18 +299,18 @@ export function setCosmetic(s: GameState, ctx: Ctx, kind: 'title' | 'cape' | 'au
 // Grades go all the way up to Universal Secret (Mythic → S → SS → … ).
 export const SYNTH_COUNT = 3;
 export const SYNTH_COST: Record<Rarity, number> = {
-  common: 60,
-  uncommon: 200,
-  rare: 600,
-  epic: 1800,
-  legendary: 6000,
-  mythic: 20_000,
-  s: 60_000,
-  ss: 180_000,
-  sss: 540_000,
-  ultra: 1_600_000,
-  secret: 5_000_000,
-  supersecret: 15_000_000,
+  common: goldPrice(60),
+  uncommon: goldPrice(200),
+  rare: goldPrice(600),
+  epic: goldPrice(1800),
+  legendary: goldPrice(6000),
+  mythic: goldPrice(20_000),
+  s: goldPrice(60_000),
+  ss: goldPrice(180_000),
+  sss: goldPrice(540_000),
+  ultra: goldPrice(1_600_000),
+  secret: goldPrice(5_000_000),
+  supersecret: goldPrice(15_000_000),
   universal: 0,
 };
 export const SYNTH_GREAT_CHANCE = 0.1;
@@ -691,6 +694,7 @@ export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: Ba
 // ── Characters ───────────────────────────────────────────────
 export function setActiveCharacter(s: GameState, ctx: Ctx, id: string) {
   if (!s.ownedCharacters.includes(id)) throw new GameError('아직 얻지 못한 캐릭터입니다. 소환의 제단에서 만나 보세요.');
+  if (isFormOnly(getCharacter(id))) throw new GameError('변신 형태는 출전할 수 없어요. Scarlet Witch로 출전한 뒤 전투 중에 변신하세요.');
   s.player.activeCharacter = id;
   clampVitals(s);
   sfx(ctx, 'confirm');

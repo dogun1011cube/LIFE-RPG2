@@ -6,6 +6,7 @@ import { addItem, GameError, gainExp, gainGold, goldScale, sfx, toast } from './
 import { levelFromExp, bossCount } from './progression';
 import { todayRecords, todaySeconds, todaySubjects, totalSeconds } from './study';
 import type { GameState } from './types';
+import { goldIncome } from '../data/economy';
 
 export function metricValue(s: GameState, m: QuestMetric): number {
   switch (m) {
@@ -70,21 +71,22 @@ export function claimableCount(s: GameState) {
 /** Quest gold is paid ×5 and grows with level (see goldScale). */
 export const QUEST_GOLD_MULT = 5;
 
+/** Gold a quest really pays (already ×100 like every gold income). */
 export function questGold(s: GameState, r: QuestReward) {
-  return r.gold ? Math.floor(r.gold * QUEST_GOLD_MULT * goldScale(s)) : 0;
+  return r.gold ? goldIncome(Math.floor(r.gold * QUEST_GOLD_MULT * goldScale(s))) : 0;
 }
 
 export function rewardText(r: QuestReward, s?: GameState) {
   const parts: string[] = [];
   if (r.exp) parts.push(`EXP ${r.exp}`);
-  if (r.gold) parts.push(`${(s ? questGold(s, r) : r.gold * QUEST_GOLD_MULT).toLocaleString()} G`);
+  if (r.gold) parts.push(`${(s ? questGold(s, r) : goldIncome(r.gold * QUEST_GOLD_MULT)).toLocaleString()} G`);
   for (const [id, q] of r.items || []) parts.push(`${getItem(id).name}${q > 1 ? ' ×' + q : ''}`);
   return parts.join(' · ');
 }
 
 function grant(s: GameState, ctx: Ctx, r: QuestReward) {
   if (r.exp) gainExp(s, r.exp, 'quest');
-  if (r.gold) gainGold(s, questGold(s, r));
+  if (r.gold) gainGold(s, questGold(s, r), false, true);
   for (const [id, q] of r.items || []) addItem(s, id, q, ctx, false);
 }
 

@@ -251,14 +251,14 @@ export function Inventory() {
                     const invested = isInvested(selEntry);
                     if (RARITIES.indexOf(def.rarity) >= 3 || def.unique || invested) {
                       const note = invested ? '\n※ 뚫은 룬 칸과 초월(★)은 사라져요. (끼운 룬은 가방으로 돌아와요)' : '';
-                      const ok = await confirmDialog({ title: '판매 확인', text: `${def.name}을(를) ${sellPrice(selEntry)} G에 판매할까요?${note}`, ok: '판매', danger: true });
+                      const ok = await confirmDialog({ title: '판매 확인', text: `${def.name}을(를) ${sellPrice(selEntry).toLocaleString()} G에 판매할까요?${note}`, ok: '판매', danger: true });
                       if (!ok) return;
                     }
                     act((d, c) => sellItem(d, c, selEntry.uid, 1));
                     setSel(null);
                   }}
                 >
-                  판매 {sellPrice(selEntry)} G
+                  판매 {sellPrice(selEntry).toLocaleString()} G
                 </Btn>
               </div>
               <RuneMergePanel s={s} entry={selEntry} />

@@ -1,6 +1,6 @@
 import { FLOOR_BOSSES, towerPool } from '../data/monsters';
 import { rankAtLeast, stageReqText } from '../data/ranks';
-import { ITEMS } from '../data/items';
+import { buyPrice, ITEMS } from '../data/items';
 import type { BgId, QuizQ, SlotSymbol } from '../data/world';
 import { QUIZ, SLOT_SYMBOLS, SLOT_WEIGHTS } from '../data/world';
 import type { Ctx } from './core';
@@ -9,6 +9,7 @@ import { deriveStats, unlockStage } from './progression';
 import { pickBalanced } from './loot';
 import { hashStr, pick, seeded, weighted } from './rng';
 import type { GameState, ItemDef, RankId } from './types';
+import { goldPrice } from '../data/economy';
 
 export type FloorType = 'battle' | 'elite' | 'boss' | 'treasure' | 'event' | 'merchant' | 'special';
 
@@ -211,8 +212,12 @@ export function towerNextStep(s: GameState, from: number): TowerNext {
   return { kind: 'visit', floor: from + 1 };
 }
 
-/** Grants first-clear rewards & advances progress. Returns reward summary lines. */
-export function clearFloor(s: GameState, ctx: Ctx, f: number): string[] {
+/**
+ * Grants first-clear rewards & advances progress. Returns reward summary lines.
+ * `auto` (the auto-climb): rewards × `mult` (items roll for their share), no toast / sound, and the floor
+ * doesn't count for today's quests.
+ */
+export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[] }): string[] {
   const lines: string[] = [];
   if (f !== s.tower.highestCleared + 1) {
     // repeat clear: no first-clear reward
@@ -220,19 +225,25 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number): string[] {
     return lines;
   }
   const info = floorInfo(f);
+  const mult = auto?.mult ?? 1;
   s.tower.highestCleared = f;
   s.tower.currentFloor = f + 1;
   s.tower.runs += 1;
-  s.day.floorsCleared += 1;
-  const exp = gainExp(s, info.firstClear.exp, 'other');
-  const gold = gainGold(s, info.firstClear.gold);
-  lines.push(`첫 돌파 보상: EXP +${exp} · +${gold} G`);
+  if (!auto) s.day.floorsCleared += 1;
+  const exp = gainExp(s, info.firstClear.exp * mult, 'other');
+  const gold = gainGold(s, info.firstClear.gold * mult);
+  lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold.toLocaleString()} G`);
   for (const [id, q] of info.firstClear.items) {
-    const r = addItem(s, id, q, ctx, false);
+    const n = Math.floor(q * mult) + (ctx.rng() < q * mult - Math.floor(q * mult) ? 1 : 0);
+    if (n <= 0) continue;
+    const r = addItem(s, id, n, ctx, false);
     lines.push(`획득: ${r.label}`);
+    for (let i = 0; i < n; i++) auto?.items?.push(id);
   }
-  toast(ctx, 'tower', 'TOWER FLOOR CLEARED', `${info.name} 돌파!`);
-  sfx(ctx, 'stairs');
+  if (!auto) {
+    toast(ctx, 'tower', 'TOWER FLOOR CLEARED', `${info.name} 돌파!`);
+    sfx(ctx, 'stairs');
+  }
   return lines;
 }
 
@@ -286,10 +297,10 @@ export const EVENTS: Record<EventId, { title: string; text: string; options: Eve
 };
 
 export function eventBetAmount(f: number) {
-  return 50 + 5 * f;
+  return goldPrice(50 + 5 * f);
 }
 export function shrineOffer(f: number) {
-  return 100 + 8 * f;
+  return goldPrice(100 + 8 * f);
 }
 
 export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string): string {
@@ -314,7 +325,7 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
     }
     case 'library:sell': {
       const g = gainGold(s, 30 + 6 * f, true);
-      text = `책을 팔아 +${g} G를 얻었다.`;
+      text = `책을 팔아 +${g.toLocaleString()} G를 얻었다.`;
       break;
     }
     case 'shrine:pray': {
@@ -325,20 +336,20 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
     }
     case 'shrine:offer': {
       const cost = shrineOffer(f);
-      if (s.player.gold < cost) throw new GameError(`골드가 부족합니다. (${cost} G 필요)`);
+      if (s.player.gold < cost) throw new GameError(`골드가 부족합니다. (${cost.toLocaleString()} G 필요)`);
       s.player.gold -= cost;
       s.stats.goldSpent += cost;
       s.day.goldSpent += cost;
       const pool = ITEMS.filter((i) => i.rarity === 'rare' && i.loot);
       const it = pickBalanced(ctx.rng, pool);
       addItem(s, it.id, 1, ctx, false);
-      text = `${cost} G를 바치자 ${it.name}이(가) 나타났다!`;
+      text = `${cost.toLocaleString()} G를 바치자 ${it.name}이(가) 나타났다!`;
       break;
     }
     case 'trap:careful': {
       if (d.dex >= f * 0.8 + 5 || ctx.rng() < 0.35) {
         const g = gainGold(s, 40 + 5 * f, true);
-        text = `함정을 모두 피했다! +${g} G`;
+        text = `함정을 모두 피했다! +${g.toLocaleString()} G`;
       } else {
         const dmg = Math.round(d.maxHp * 0.2);
         s.player.hp = Math.max(1, s.player.hp - dmg);
@@ -350,26 +361,27 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
       const dmg = Math.round(d.maxHp * 0.1);
       s.player.hp = Math.max(1, s.player.hp - dmg);
       const g = gainGold(s, 20 + 3 * f, true);
-      text = `HP −${dmg}, 그래도 +${g} G를 챙겼다.`;
+      text = `HP −${dmg}, 그래도 +${g.toLocaleString()} G를 챙겼다.`;
       break;
     }
     case 'gambler:bet': {
       const bet = eventBetAmount(f);
-      if (s.player.gold < bet) throw new GameError(`골드가 부족합니다. (${bet} G 필요)`);
+      if (s.player.gold < bet) throw new GameError(`골드가 부족합니다. (${bet.toLocaleString()} G 필요)`);
       if (ctx.rng() < 0.5) {
-        const g = gainGold(s, bet);
-        text = `승리! +${g} G`;
+        // an even bet: winning pays back what was staked (no income multiplier)
+        const g = gainGold(s, bet, false, true);
+        text = `승리! +${g.toLocaleString()} G`;
       } else {
         s.player.gold -= bet;
         s.stats.goldSpent += bet;
         s.day.goldSpent += bet;
-        text = `패배… −${bet} G. 도박사가 낄낄 웃으며 사라졌다.`;
+        text = `패배… −${bet.toLocaleString()} G. 도박사가 낄낄 웃으며 사라졌다.`;
       }
       break;
     }
     case 'gambler:decline': {
       const g = gainGold(s, 15 + 2 * f);
-      text = `"현명하군." 도박사가 팁으로 ${g} G를 건넸다.`;
+      text = `"현명하군." 도박사가 팁으로 ${g.toLocaleString()} G를 건넸다.`;
       break;
     }
     default:
@@ -396,7 +408,7 @@ export function merchantStock(f: number): { item: ItemDef; price: number }[] {
     add(pickBalanced(rng, gear));
     add(pickBalanced(rng, gear));
   }
-  return picks.map((item) => ({ item, price: Math.max(1, Math.floor(item.price * (1 - MERCHANT_DISCOUNT))) }));
+  return picks.map((item) => ({ item, price: Math.max(1, Math.floor(buyPrice(item) * (1 - MERCHANT_DISCOUNT))) }));
 }
 
 // ── Floor 7 slot machine ─────────────────────────────────────

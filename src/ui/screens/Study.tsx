@@ -27,6 +27,7 @@ import type { StatKey } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Bar, Btn, PixelIcon, useNow, Win } from '../components';
 import { confirmDialog } from '../uiStore';
+import { goldIncome } from '../../data/economy';
 
 function Stepper(props: { label: string; value: number; onChange: (v: number) => void; max: number; step?: number }) {
   const step = props.step ?? 1;
@@ -183,7 +184,7 @@ export function Study() {
                 <PixelIcon icon="star" tint="#b57bff" size={16} /> EXP <b className="purple-t">+{preview.exp}</b>
               </span>
               <span>
-                <PixelIcon icon="coin" tint="#ffcf4a" size={16} /> <b className="gold-t">+{preview.gold} G</b>
+                <PixelIcon icon="coin" tint="#ffcf4a" size={16} /> <b className="gold-t">+{preview.gold.toLocaleString()} G</b>
               </span>
               <span>
                 <PixelIcon icon="heart" tint="#ff5a6e" size={16} /> HP <b>+{preview.healPct}%</b>
@@ -210,7 +211,7 @@ export function Study() {
             <PixelIcon icon="book" tint="#2a1a00" size={20} /> RECORD STUDY {seconds >= 60 ? `· ${resolved} ${fmtDuration(seconds, showSec)}` : ''}
           </Btn>
           <div className="tiny dim" style={{ marginTop: 6 }}>
-            1분 = 1 EXP · {Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp))).toLocaleString()} G (레벨이 오를수록 증가) · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
+            1분 = 1 EXP · {goldIncome(Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp)))).toLocaleString()} G (레벨이 오를수록 증가) · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
           </div>
         </Win>
 
@@ -279,14 +280,14 @@ export function Study() {
                       <b>{r.subject}</b> <span className="muted">{fmtDuration(r.seconds, true)}</span>
                     </div>
                     <div className="tiny dim">
-                      {new Date(r.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · EXP +{r.exp} · +{r.gold} G
+                      {new Date(r.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · EXP +{r.exp} · +{r.gold.toLocaleString()} G
                     </div>
                   </div>
                   <button
                     className="btn ghost sm"
                     title="기록 삭제 (보상도 함께 회수)"
                     onClick={async () => {
-                      if (await confirmDialog({ title: '기록 삭제', text: `${r.subject} ${fmtDuration(r.seconds, true)} 기록을 삭제할까요?\n받은 EXP ${r.exp}, ${r.gold} G도 회수됩니다.`, ok: '삭제', danger: true }))
+                      if (await confirmDialog({ title: '기록 삭제', text: `${r.subject} ${fmtDuration(r.seconds, true)} 기록을 삭제할까요?\n받은 EXP ${r.exp}, ${r.gold.toLocaleString()} G도 회수됩니다.`, ok: '삭제', danger: true }))
                         act((d) => deleteStudyRecord(d, r.id));
                     }}
                   >
@@ -444,7 +445,7 @@ export function Study() {
                           </div>
                         ))}
                       <div className="dim">
-                        EXP +{dsum.exp} · +{dsum.gold} G · 몬스터 {dsum.monsters} · 층 {dsum.floors}
+                        EXP +{dsum.exp} · +{dsum.gold.toLocaleString()} G · 몬스터 {dsum.monsters} · 층 {dsum.floors}
                       </div>
                     </div>
                   </details>
