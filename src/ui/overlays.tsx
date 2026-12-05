@@ -3,6 +3,7 @@ import { playSfx } from '../audio/sfx';
 import { getRank } from '../data/ranks';
 import type { GameEvent, RankId, StudyRecord, ToastKind } from '../game/types';
 import { fmtDuration } from '../game/study';
+import { koreanAmount } from '../game/gifts';
 import { onEvents, useGame, act } from '../store/store';
 import { Btn, PixelIcon, RankBadge, Ticker, useNow } from './components';
 import { confirmDialog, setUI, useUI } from './uiStore';
@@ -108,7 +109,10 @@ export function Toasts() {
 type Big =
   | { kind: 'level'; from: number; to: number; gains: Record<string, number>; rewards: string[] }
   | { kind: 'rank'; from: RankId; to: RankId }
-  | { kind: 'study'; record: StudyRecord; hp: number; notes: string[] };
+  | { kind: 'study'; record: StudyRecord; hp: number; notes: string[] }
+  | { kind: 'gift'; gold: number; gems: number; diamonds: number; count: number; notes: string[]; key: number };
+
+let giftKey = 1;
 
 export function BigOverlays() {
   const [queue, setQueue] = useState<Big[]>([]);
@@ -117,6 +121,7 @@ export function BigOverlays() {
       const add: Big[] = [];
       for (const e of events) {
         if (e.type === 'studyReward') add.push({ kind: 'study', record: e.record, hp: e.hpRestored, notes: e.trainingNotes });
+        if (e.type === 'gift') add.push({ kind: 'gift', gold: e.gold, gems: e.gems, diamonds: e.diamonds, count: e.count, notes: e.notes, key: giftKey++ });
       }
       for (const e of events) {
         if (e.type === 'levelUp') add.push({ kind: 'level', from: e.from, to: e.to, gains: e.gains, rewards: e.rewards });
@@ -130,6 +135,7 @@ export function BigOverlays() {
   const next = () => setQueue((q) => q.slice(1));
   if (!cur || battle) return null; // shown after the battle result is closed
   if (cur.kind === 'study') return <StudyReward key={cur.record.id} data={cur} onDone={next} />;
+  if (cur.kind === 'gift') return <GiftArrived key={'gift' + cur.key} data={cur} onDone={next} />;
   if (cur.kind === 'level') return <LevelUp key={'lv' + cur.to} data={cur} onDone={next} />;
   return <RankUp key={'rk' + cur.to} data={cur} onDone={next} />;
 }
@@ -173,6 +179,49 @@ function StudyReward({ data, onDone }: { data: Extract<Big, { kind: 'study' }>; 
         </div>
         <div className="tiny muted" style={{ textAlign: 'center', marginTop: 8 }}>
           클릭해서 닫기
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GiftArrived({ data, onDone }: { data: Extract<Big, { kind: 'gift' }>; onDone: () => void }) {
+  const rows: [string, string, string, number, string][] = [
+    ['gold', 'coin', '#ffcf4a', data.gold, 'G'],
+    ['gem', 'emerald', '#34d27b', data.gems, '개'],
+    ['dia', 'diamond', '#c5f6fa', data.diamonds, '개'],
+  ];
+  const label: Record<string, string> = { gold: '골드', gem: '에메랄드', dia: '다이아몬드' };
+  return (
+    <div className="study-reward gift-arrived" role="dialog" aria-label="관리자 선물">
+      <div className="sr-card win gold">
+        <div className="sr-head">🎁 GIFT</div>
+        <div className="sr-sub">
+          관리자 선물이 도착했어요!{data.count > 1 ? ` (${data.count}개)` : ''}
+        </div>
+        <div className="sr-rows">
+          {rows
+            .filter(([, , , v]) => v > 0)
+            .map(([k, icon, tint, v, unit]) => (
+              <div key={k} className={`sr-row ${k}`}>
+                <PixelIcon icon={icon} tint={tint} size={20} /> {label[k]}
+                {v >= 10_000 && <span className="tiny muted">{koreanAmount(v)}</span>}
+                <b>
+                  +{v.toLocaleString()}
+                  {unit === 'G' ? ' G' : unit}
+                </b>
+              </div>
+            ))}
+          {data.notes.map((n, i) => (
+            <div key={i} className="sr-row note">
+              💬 {n}
+            </div>
+          ))}
+        </div>
+        <div style={{ textAlign: 'center', marginTop: 10 }}>
+          <Btn variant="gold" onClick={onDone} sfx="confirm" autoFocus>
+            받기
+          </Btn>
         </div>
       </div>
     </div>

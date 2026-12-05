@@ -9,6 +9,7 @@ import { TOP_RARITY } from './types';
 import { levelFromExp, unlockStage } from './progression';
 import { deepestMineDepth } from '../data/world';
 import { goldIncome } from '../data/economy';
+import { GIFT_MEMORY } from './gifts';
 
 export const SAVE_VERSION = 3;
 
@@ -125,6 +126,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     realReward: null,
     settings: defaultSettings(),
     legacy: null,
+    giftsReceived: [],
   };
 }
 
@@ -213,6 +215,7 @@ export function normalizeState(raw: unknown): GameState {
     s.stats.mineDeepest = deepestMineDepth(levelFromExp(num(s.player.totalExp)));
   s.stats.mineDeepest = Math.max(0, Math.floor(num(s.stats.mineDeepest)));
   s.tower.autoExp = Math.max(0, Math.floor(num(s.tower.autoExp)));
+  s.giftsReceived = Array.isArray(s.giftsReceived) ? s.giftsReceived.filter((id): id is string => typeof id === 'string' && !!id).slice(-GIFT_MEMORY) : [];
   // the sleep step is gone: an old save left "sleeping" just continues its day
   if (s.day.status !== 'active') {
     s.day.status = 'active';

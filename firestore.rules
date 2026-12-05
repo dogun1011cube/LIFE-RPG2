@@ -4,8 +4,10 @@ rules_version = '2';
 //   meta/counter   : the next UID to hand out (moves forward by exactly 1 per sign-up)
 //   users/{authId} : { uid, username, createdAt } — created once, together with the counter bump
 //   saves/{authId} : the player's cloud save — only the owner can write it
+//   users/{authId}/gifts/{giftId} : currency the administrator sent to the player; the
+//                    player's game adds it to the save and then marks it received (once)
 //   The administrator (the account whose server-assigned UID is 10000001) may READ every
-//   profile and save; nobody can write someone else's data.
+//   profile and save and leave gifts; nobody can write someone else's save.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -45,6 +47,31 @@ service cloud.firestore {
         && request.resource.data.username == request.auth.token.email.split('@')[0]
         && getAfter(counterPath()).data.next == request.resource.data.uid + 1;
       allow update, delete: if false;
+    }
+
+    // gifts from the admin: amounts are whole numbers from 0 to 1,000조, at least one above 0
+    function validGift(g) {
+      return g.keys().hasOnly(['gold', 'gems', 'diamonds', 'note', 'createdAt', 'claimedAt', 'from'])
+        && g.gold is int && g.gold >= 0 && g.gold <= 1000000000000000
+        && g.gems is int && g.gems >= 0 && g.gems <= 1000000000000000
+        && g.diamonds is int && g.diamonds >= 0 && g.diamonds <= 1000000000000000
+        && g.gold + g.gems + g.diamonds > 0
+        && g.note is string && g.note.size() <= 100
+        && g.createdAt is int
+        && g.claimedAt == null
+        && g.from == request.auth.uid;
+    }
+
+    match /users/{userId}/gifts/{giftId} {
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
+      allow create: if isAdmin() && validGift(request.resource.data);
+      // the player marks a gift received exactly once: only claimedAt changes, from null to a time
+      allow update: if signedIn() && request.auth.uid == userId
+        && resource.data.claimedAt == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedAt'])
+        && request.resource.data.claimedAt is int;
+      // the admin can take back a gift that hasn't been received yet
+      allow delete: if isAdmin() && resource.data.claimedAt == null;
     }
 
     match /saves/{userId} {

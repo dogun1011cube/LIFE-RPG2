@@ -2,18 +2,20 @@ import type { FirebaseApp } from 'firebase/app';
 import type { Auth, User } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore/lite';
 import { SAVE_VERSION } from '../game/state';
+import type { GiftAmounts } from '../game/gifts';
 import type { GameState } from '../game/types';
 import { decodeSave, encodeSave, saveSummary } from './codec';
 import { EMULATOR_HOST, FIREBASE_CONFIG } from './config';
-import type { Account, AdminPlayer, CloudSave, OnlineBackend, PushResult } from './types';
-import { displayUsername, loginIdOf, OnlineError, UID_START } from './types';
+import type { Account, AdminPlayer, CloudSave, Gift, OnlineBackend, PushResult } from './types';
+import { displayUsername, giftFrom, loginIdOf, OnlineError, UID_START } from './types';
 
 // ─────────────────────────────────────────────────────────────
 // Firebase backend
 //   Auth      : email/password, where the email is "<login id>@player.liferpg.app"
 //               (players only ever see / type their username; Hangul IDs are
 //               hex-encoded into the login id — see loginIdOf / displayUsername).
-//   Firestore : meta/counter (next UID), users/{authId} (profile), saves/{authId}.
+//   Firestore : meta/counter (next UID), users/{authId} (profile), saves/{authId},
+//               users/{authId}/gifts/{id} (currency the admin sent, waiting to be received).
 // The SDK is loaded lazily so the offline game never downloads it.
 // ─────────────────────────────────────────────────────────────
 
@@ -63,6 +65,15 @@ export async function createFirebaseBackend(): Promise<OnlineBackend> {
   const counterRef = fs.doc(db, 'meta', 'counter');
   const userRef = (id: string) => fs.doc(db, 'users', id);
   const saveRef = (id: string) => fs.doc(db, 'saves', id);
+  const giftsOf = (id: string) => fs.collection(db, 'users', id, 'gifts');
+  const giftRef = (id: string, giftId: string) => fs.doc(db, 'users', id, 'gifts', giftId);
+  /** Errors of the gift calls: a refusal most likely means the new rules aren't published yet. */
+  const giftError = (e: unknown) => {
+    if (e instanceof OnlineError) return e;
+    const code = (e as { code?: string })?.code || '';
+    if (code.includes('permission-denied')) return new OnlineError('서버가 선물 요청을 거부했어요. Firebase 콘솔에서 새 보안 규칙(선물함 허용)을 게시했는지 확인해 주세요.');
+    return toOnlineError(e);
+  };
 
   function need(): User {
     const u = auth.currentUser;
@@ -161,6 +172,60 @@ export async function createFirebaseBackend(): Promise<OnlineBackend> {
         const code = (e as { code?: string })?.code || '';
         if (code.includes('permission-denied')) throw new OnlineError('서버가 목록 조회를 거부했어요. Firebase 콘솔에서 새 보안 규칙(관리자 조회 허용)을 게시했는지 확인해 주세요.');
         throw toOnlineError(e);
+      }
+    },
+    async adminSendGift(authId: string, gift: GiftAmounts & { note: string }): Promise<Gift> {
+      const u = need();
+      const data = { gold: gift.gold, gems: gift.gems, diamonds: gift.diamonds, note: gift.note, createdAt: Date.now(), claimedAt: null, from: u.uid };
+      try {
+        const ref = await fs.addDoc(giftsOf(authId), data);
+        return giftFrom(ref.id, data);
+      } catch (e) {
+        throw giftError(e);
+      }
+    },
+    async adminListGifts(authId: string): Promise<Gift[]> {
+      need();
+      try {
+        const snap = await fs.getDocs(fs.query(giftsOf(authId), fs.orderBy('createdAt', 'desc'), fs.limit(30)));
+        return snap.docs.map((d) => giftFrom(d.id, d.data()));
+      } catch (e) {
+        throw giftError(e);
+      }
+    },
+    async adminCancelGift(authId: string, giftId: string) {
+      need();
+      try {
+        await fs.runTransaction(db, async (tx) => {
+          const snap = await tx.get(giftRef(authId, giftId));
+          if (!snap.exists()) return;
+          if (giftFrom(snap.id, snap.data()).claimedAt !== null) throw new OnlineError('이미 받은 선물이라 취소할 수 없어요.');
+          tx.delete(giftRef(authId, giftId));
+        });
+      } catch (e) {
+        throw giftError(e);
+      }
+    },
+    async pendingGifts(): Promise<Gift[]> {
+      const u = need();
+      try {
+        const snap = await fs.getDocs(fs.query(giftsOf(u.uid), fs.where('claimedAt', '==', null)));
+        return snap.docs.map((d) => giftFrom(d.id, d.data()));
+      } catch (e) {
+        throw giftError(e);
+      }
+    },
+    async markGiftReceived(giftId: string) {
+      const u = need();
+      try {
+        return await fs.runTransaction(db, async (tx) => {
+          const snap = await tx.get(giftRef(u.uid, giftId));
+          if (!snap.exists() || giftFrom(snap.id, snap.data()).claimedAt !== null) return false;
+          tx.update(giftRef(u.uid, giftId), { claimedAt: Date.now() });
+          return true;
+        });
+      } catch (e) {
+        throw giftError(e);
       }
     },
     async push(state: GameState, baseRev: number): Promise<PushResult> {

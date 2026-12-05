@@ -1,6 +1,7 @@
+import type { GiftAmounts } from '../game/gifts';
 import type { GameState } from '../game/types';
 import { decodeSave, encodeSave } from './codec';
-import type { Account, AdminPlayer, CloudSave, OnlineBackend, PushResult } from './types';
+import type { Account, AdminPlayer, CloudSave, Gift, OnlineBackend, PushResult } from './types';
 import { ADMIN_UID, normalizeUsername, OnlineError, UID_START } from './types';
 
 /** Shared fake "server" — several MemoryBackend instances behave like several devices. */
@@ -8,6 +9,9 @@ export class MemoryServer {
   next = UID_START;
   users = new Map<string, { password: string; account: Account }>();
   saves = new Map<string, { rev: number; savedAt: number; data: string }>();
+  /** users/{authId}/gifts */
+  gifts = new Map<string, Gift[]>();
+  giftSeq = 1;
   online = true;
 }
 
@@ -64,6 +68,50 @@ export class MemoryBackend implements OnlineBackend {
     return [...this.server.users.values()]
       .map(({ account }) => ({ ...account, save: this.server.saves.get(account.authId) ?? null }))
       .sort((a, b) => a.uid - b.uid);
+  }
+  private admin() {
+    if (this.need().uid !== ADMIN_UID) throw new OnlineError('서버가 요청을 거부했습니다. (보안 규칙 확인 필요)');
+  }
+  private giftsOf(authId: string) {
+    let list = this.server.gifts.get(authId);
+    if (!list) this.server.gifts.set(authId, (list = []));
+    return list;
+  }
+  async adminSendGift(authId: string, gift: GiftAmounts & { note: string }): Promise<Gift> {
+    this.net();
+    this.admin();
+    const g: Gift = { id: 'gift' + this.server.giftSeq++, gold: gift.gold, gems: gift.gems, diamonds: gift.diamonds, note: gift.note, createdAt: Date.now(), claimedAt: null };
+    this.giftsOf(authId).push(g);
+    return { ...g };
+  }
+  async adminListGifts(authId: string): Promise<Gift[]> {
+    this.net();
+    this.admin();
+    return this.giftsOf(authId)
+      .map((g) => ({ ...g }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async adminCancelGift(authId: string, giftId: string) {
+    this.net();
+    this.admin();
+    const list = this.giftsOf(authId);
+    const i = list.findIndex((g) => g.id === giftId);
+    if (i < 0) return;
+    if (list[i].claimedAt !== null) throw new OnlineError('이미 받은 선물이라 취소할 수 없어요.');
+    list.splice(i, 1);
+  }
+  async pendingGifts(): Promise<Gift[]> {
+    this.net();
+    return this.giftsOf(this.need().authId)
+      .filter((g) => g.claimedAt === null)
+      .map((g) => ({ ...g }));
+  }
+  async markGiftReceived(giftId: string) {
+    this.net();
+    const g = this.giftsOf(this.need().authId).find((x) => x.id === giftId);
+    if (!g || g.claimedAt !== null) return false;
+    g.claimedAt = Date.now();
+    return true;
   }
   async push(state: GameState, baseRev: number): Promise<PushResult> {
     this.net();

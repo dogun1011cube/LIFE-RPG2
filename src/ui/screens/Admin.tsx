@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCharacter } from '../../data/characters';
 import { getItem, SLOT_LABEL } from '../../data/items';
 import { PET_RARITY_INFO } from '../../data/pets';
@@ -9,20 +9,22 @@ import { AWAKEN_MAX, awakenLevel, RUNE_ROMAN, RUNE_TIERS, STAR_MAX } from '../..
 import { MAX_PLUS } from '../../game/inventory';
 import { currentRank, deriveStats, levelFromExp } from '../../game/progression';
 import { fmtDuration } from '../../game/study';
+import { GIFT_NOTE_MAX, giftProblem, koreanAmount, parseAmount } from '../../game/gifts';
 import type { EquipPosition, GameState } from '../../game/types';
 import { EQUIP_POSITIONS } from '../../game/types';
 import { decodeSave } from '../../online/codec';
-import { adminListPlayers, isAdmin, useOnline } from '../../online/session';
-import type { AdminPlayer } from '../../online/types';
+import { adminCancelGift, adminListGifts, adminListPlayers, adminSendGift, isAdmin, useOnline } from '../../online/session';
+import type { AdminPlayer, Gift } from '../../online/types';
 import { formatUid } from '../../online/types';
 import { addSnapshot } from '../../store/persistence';
-import { act, getState, useGame } from '../../store/store';
-import { Btn, ItemIcon, Win } from '../components';
+import { act, emitEvents, getState, useGame } from '../../store/store';
+import { Btn, ItemIcon, PixelIcon, Win } from '../components';
 import { confirmDialog } from '../uiStore';
 
 // ─────────────────────────────────────────────────────────────
-// Admin screen (UID 10000001 only): max-out tool and a read-only view of
-// every player's progress. Reading other players is also enforced by
+// Admin screen (UID 10000001 only): max-out tool, a read-only view of
+// every player's progress, and gifts of currency to a player (they reach
+// the player's game the next time it checks in). Both are also enforced by
 // firestore.rules on the server.
 // ─────────────────────────────────────────────────────────────
 
@@ -142,6 +144,174 @@ function PlayerDetail({ p }: { p: AdminPlayer }) {
   );
 }
 
+type Cur = 'gold' | 'gems' | 'diamonds';
+const CURRENCIES: { key: Cur; label: string; icon: string; tint: string; unit: string; quick: number[] }[] = [
+  { key: 'gold', label: '골드', icon: 'coin', tint: '#ffcf4a', unit: ' G', quick: [1e6, 1e8, 1e10, 1e12] },
+  { key: 'gems', label: '에메랄드', icon: 'emerald', tint: '#34d27b', unit: '개', quick: [1e4, 1e5, 1e6, 1e7] },
+  { key: 'diamonds', label: '다이아몬드', icon: 'diamond', tint: '#c5f6fa', unit: '개', quick: [1, 10, 100, 1000] },
+];
+
+/** "골드 1억 G · 에메랄드 10만개" */
+function giftText(g: Record<Cur, number>) {
+  return (
+    CURRENCIES.filter((c) => g[c.key] > 0)
+      .map((c) => `${c.label} ${koreanAmount(g[c.key])}${c.unit}`)
+      .join(' · ') || '—'
+  );
+}
+
+function GiftPanel({ p }: { p: AdminPlayer }) {
+  const [text, setText] = useState<Record<Cur, string>>({ gold: '', gems: '', diamonds: '' });
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [gifts, setGifts] = useState<Gift[] | null>(null);
+  const [listError, setListError] = useState('');
+
+  const loadGifts = async () => {
+    setListError('');
+    try {
+      setGifts(await adminListGifts(p.authId));
+    } catch (e) {
+      setListError((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    setText({ gold: '', gems: '', diamonds: '' });
+    setNote('');
+    setError('');
+    setGifts(null);
+    void loadGifts();
+  }, [p.authId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const amount: Record<Cur, number> = { gold: parseAmount(text.gold), gems: parseAmount(text.gems), diamonds: parseAmount(text.diamonds) };
+  const unreadable = CURRENCIES.some((c) => Number.isNaN(amount[c.key]));
+  const problem = unreadable ? '수량을 읽을 수 없어요. 숫자나 만·억·조 단위로 입력해 주세요.' : giftProblem({ ...amount, note });
+  const name = p.save?.summary?.name ?? p.username;
+
+  const add = (k: Cur, v: number) => {
+    const cur = Number.isNaN(amount[k]) ? 0 : amount[k];
+    setText((t) => ({ ...t, [k]: String(cur + v) }));
+  };
+
+  const send = async () => {
+    if (problem) return;
+    const ok = await confirmDialog({
+      title: '선물 보내기',
+      text: `${formatUid(p.uid)} · ${p.username} (${name})에게 보냅니다.\n\n${giftText(amount)}${note.trim() ? `\n메모: ${note.trim()}` : ''}\n\n유저가 게임을 켜 두었다면 1분 안에, 아니면 다음에 접속할 때 바로 들어가요. 받기 전에는 아래 목록에서 취소할 수 있어요.`,
+      ok: '보내기',
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError('');
+    try {
+      await adminSendGift(p.authId, { ...amount, note });
+      emitEvents([{ type: 'toast', kind: 'gold', title: '선물을 보냈어요', text: `${p.username} · ${giftText(amount)}` }]);
+      setText({ gold: '', gems: '', diamonds: '' });
+      setNote('');
+      await loadGifts();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (g: Gift) => {
+    const ok = await confirmDialog({ title: '선물 취소', text: `아직 받지 않은 선물을 취소할까요?\n${giftText(g)}`, ok: '취소하기' });
+    if (!ok) return;
+    try {
+      await adminCancelGift(p.authId, g.id);
+    } catch (e) {
+      setListError((e as Error).message);
+    }
+    await loadGifts();
+  };
+
+  return (
+    <div className="col gift-panel">
+      <div className="small">
+        <b>{p.username}</b> ({name})에게 재화를 보내요. 숫자 또는 <b>150만 · 3억 · 2조 5000억</b>처럼 입력할 수 있어요.
+      </div>
+      {CURRENCIES.map((c) => (
+        <div key={c.key} className="gift-field">
+          <label className="row" style={{ gap: 6 }}>
+            <PixelIcon icon={c.icon} tint={c.tint} size={16} />
+            <span className="gift-label">{c.label}</span>
+            <input
+              className="input grow"
+              inputMode="numeric"
+              placeholder="0"
+              value={text[c.key]}
+              onChange={(e) => setText((t) => ({ ...t, [c.key]: e.target.value }))}
+              aria-label={`${c.label} 수량`}
+            />
+          </label>
+          <div className="row wrap gift-quick">
+            {c.quick.map((v) => (
+              <Btn key={v} size="sm" variant="ghost" onClick={() => add(c.key, v)}>
+                +{koreanAmount(v)}
+              </Btn>
+            ))}
+            {text[c.key] && (
+              <Btn size="sm" variant="ghost" onClick={() => setText((t) => ({ ...t, [c.key]: '' }))}>
+                지우기
+              </Btn>
+            )}
+            <span className={`tiny ${Number.isNaN(amount[c.key]) ? 'warn-t' : 'muted'}`} style={{ marginLeft: 'auto' }}>
+              {Number.isNaN(amount[c.key]) ? '읽을 수 없는 수량' : amount[c.key] > 0 ? `= ${amount[c.key].toLocaleString()}${c.unit}` : ''}
+            </span>
+          </div>
+        </div>
+      ))}
+      <input className="input" maxLength={GIFT_NOTE_MAX} placeholder="유저에게 보일 메모 (선택)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="메모" />
+      {error && <div className="warn-line">{error}</div>}
+      <Btn variant="gold" disabled={busy || !!problem} onClick={send} title={problem ?? undefined}>
+        {busy ? '보내는 중…' : `선물 보내기${problem ? '' : ` · ${giftText(amount)}`}`}
+      </Btn>
+      {problem && (text.gold || text.gems || text.diamonds) ? <div className="tiny warn-t">{problem}</div> : null}
+
+      <div className="row between" style={{ marginTop: 6 }}>
+        <div className="win-title" style={{ margin: 0 }}>
+          SENT <span className="sub">보낸 선물 (최근 30개)</span>
+        </div>
+        <Btn size="sm" variant="ghost" onClick={() => void loadGifts()}>
+          새로고침
+        </Btn>
+      </div>
+      {listError && <div className="warn-line">{listError}</div>}
+      {!gifts && !listError && <div className="tiny dim">불러오는 중…</div>}
+      {gifts && gifts.length === 0 && <div className="tiny dim">아직 보낸 선물이 없어요.</div>}
+      {gifts && gifts.length > 0 && (
+        <div className="col gift-list">
+          {gifts.map((g) => (
+            <div key={g.id} className="gift-item">
+              <div className="row between" style={{ gap: 6 }}>
+                <span className="small">{giftText(g)}</span>
+                {g.claimedAt ? (
+                  <span className="tag gift-done">받음</span>
+                ) : (
+                  <span className="row" style={{ gap: 4 }}>
+                    <span className="tag gift-wait">대기 중</span>
+                    <Btn size="sm" variant="ghost" onClick={() => cancel(g)}>
+                      취소
+                    </Btn>
+                  </span>
+                )}
+              </div>
+              <div className="tiny dim">
+                보냄 {when(g.createdAt)}
+                {g.claimedAt ? ` · 받음 ${when(g.claimedAt)}` : ''}
+                {g.note ? ` · 💬 ${g.note}` : ''}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Admin() {
   const s = useGame();
   const online = useOnline();
@@ -150,6 +320,11 @@ export function Admin() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  // on a narrow screen the detail is below the list: bring it into view when a player is picked
+  useEffect(() => {
+    if (sel && typeof window !== 'undefined' && window.innerWidth <= 900) rightRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [sel]);
 
   const load = async () => {
     setLoading(true);
@@ -231,10 +406,15 @@ export function Admin() {
           )}
         </Win>
       </div>
-      <div className="admin-right">
+      <div className="admin-right" ref={rightRef}>
         <Win title="PLAYER" sub="유저 상태 (읽기 전용)">
           {selPlayer ? <PlayerDetail p={selPlayer} /> : <div className="empty-state">왼쪽 목록에서 유저를 선택하세요.</div>}
         </Win>
+        {selPlayer && (
+          <Win title="GIFT" sub="재화 지급" color="gold">
+            <GiftPanel p={selPlayer} />
+          </Win>
+        )}
       </div>
     </div>
   );

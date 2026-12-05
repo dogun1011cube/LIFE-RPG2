@@ -399,6 +399,8 @@ export interface GameState {
   realReward: RealReward | null;
   settings: Settings;
   legacy: { importedFrom?: string; floor?: number; importedAt?: number } | null;
+  /** Ids of gifts from the admin already added to this save (so none is added twice). */
+  giftsReceived: string[];
 }
 
 /** Derived (computed) character stats. */
@@ -438,6 +440,7 @@ export type GameEvent =
   | { type: 'levelUp'; from: number; to: number; gains: Record<string, number>; rewards: string[] }
   | { type: 'rankUp'; from: RankId; to: RankId }
   | { type: 'studyReward'; record: StudyRecord; hpRestored: number; trainingNotes: string[] }
+  | { type: 'gift'; gold: number; gems: number; diamonds: number; count: number; notes: string[] }
   | { type: 'sfx'; name: SfxName };
 
 export type SfxName =
