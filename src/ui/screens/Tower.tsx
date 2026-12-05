@@ -31,6 +31,7 @@ import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
 import { setUI, useHotkey, useUI } from '../uiStore';
 import { goldIncome } from '../../data/economy';
+import { catchUpGoldMult } from '../../game/catchup';
 import { goldScale } from '../../game/core';
 
 const SCALE = 2;
@@ -300,7 +301,7 @@ export function Tower() {
               <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {info.firstClear.exp}
             </span>
             <span>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {goldIncome(info.firstClear.gold).toLocaleString()} G
+              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {Math.floor(goldIncome(info.firstClear.gold) * catchUpGoldMult(s)).toLocaleString()} G
             </span>
             {info.firstClear.items.map(([id, q]) => (
               <span key={id} className="row" style={{ gap: 4 }}>
@@ -430,7 +431,7 @@ export function Tower() {
               {slotAv.ok ? `SPIN! (무료 ${slotAv.free}회)` : slotAv.reason}
             </Btn>
             <div className="tiny dim" style={{ marginTop: 4 }}>
-              7·7·7 = {goldIncome(777 * 10 * goldScale(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
+              7·7·7 = {Math.floor(goldIncome(777 * 10 * goldScale(s)) * catchUpGoldMult(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
             </div>
           </Win>
         )}

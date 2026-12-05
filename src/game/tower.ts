@@ -231,7 +231,7 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: num
   s.tower.runs += 1;
   if (!auto) s.day.floorsCleared += 1;
   const exp = gainExp(s, info.firstClear.exp * mult, 'other');
-  const gold = gainGold(s, info.firstClear.gold * mult);
+  const gold = gainGold(s, info.firstClear.gold * mult, false, false, true);
   lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold.toLocaleString()} G`);
   for (const [id, q] of info.firstClear.items) {
     const n = Math.floor(q * mult) + (ctx.rng() < q * mult - Math.floor(q * mult) ? 1 : 0);
@@ -324,7 +324,7 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
       break;
     }
     case 'library:sell': {
-      const g = gainGold(s, 30 + 6 * f, true);
+      const g = gainGold(s, 30 + 6 * f, true, false, true);
       text = `책을 팔아 +${g.toLocaleString()} G를 얻었다.`;
       break;
     }
@@ -348,7 +348,7 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
     }
     case 'trap:careful': {
       if (d.dex >= f * 0.8 + 5 || ctx.rng() < 0.35) {
-        const g = gainGold(s, 40 + 5 * f, true);
+        const g = gainGold(s, 40 + 5 * f, true, false, true);
         text = `함정을 모두 피했다! +${g.toLocaleString()} G`;
       } else {
         const dmg = Math.round(d.maxHp * 0.2);
@@ -360,7 +360,7 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
     case 'trap:rush': {
       const dmg = Math.round(d.maxHp * 0.1);
       s.player.hp = Math.max(1, s.player.hp - dmg);
-      const g = gainGold(s, 20 + 3 * f, true);
+      const g = gainGold(s, 20 + 3 * f, true, false, true);
       text = `HP −${dmg}, 그래도 +${g.toLocaleString()} G를 챙겼다.`;
       break;
     }
@@ -380,7 +380,7 @@ export function resolveEvent(s: GameState, ctx: Ctx, f: number, optionId: string
       break;
     }
     case 'gambler:decline': {
-      const g = gainGold(s, 15 + 2 * f);
+      const g = gainGold(s, 15 + 2 * f, false, false, true);
       text = `"현명하군." 도박사가 팁으로 ${g.toLocaleString()} G를 건넸다.`;
       break;
     }
@@ -463,7 +463,7 @@ export function spinSlots(s: GameState, ctx: Ctx): SlotResult {
     items.push('p_small');
     text = '꽝… 위로의 물약을 받았다.';
   }
-  const g = gold ? gainGold(s, gold * 10 * goldScale(s)) : 0;
+  const g = gold ? gainGold(s, gold * 10 * goldScale(s), false, false, true) : 0;
   for (const id of items) addItem(s, id, 1, ctx, false);
   sfx(ctx, gold >= 300 || count('seven') === 3 ? 'gachaLegend' : 'coin');
   return { reels, text, gold: g, items };

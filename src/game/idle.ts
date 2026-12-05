@@ -4,6 +4,7 @@ import { rollDrop } from './loot';
 import { deriveStats, levelFromExp } from './progression';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
+import { catchUpGoldMult } from './catchup';
 
 // ─────────────────────────────────────────────────────────────
 // Training ground auto-hunt (자동사냥): rewards build up over real time —
@@ -21,7 +22,8 @@ export const IDLE = {
 export function idleRates(s: GameState) {
   const level = levelFromExp(s.player.totalExp);
   return {
-    goldPerMin: goldIncome(20 + level * 1),
+    // includes the beginner catch-up bonus
+    goldPerMin: Math.floor(goldIncome(20 + level * 1) * catchUpGoldMult(s)),
     expPerMin: 5 + level * 0.1,
     monsterLevel: Math.max(1, level - 2),
   };

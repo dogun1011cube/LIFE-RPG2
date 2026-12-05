@@ -103,7 +103,7 @@ export function advanceDay(s: GameState, ctx: Ctx) {
 
   // 5) morning reward
   if (summary.goalMet) {
-    const g = gainGold(s, 300 + 100 * Math.min(10, s.streak.current));
+    const g = gainGold(s, 300 + 100 * Math.min(10, s.streak.current), false, false, true);
     toast(ctx, 'gold', 'DAILY REWARD', `목표 달성 보상: +${g.toLocaleString()} G · 연속 ${s.streak.current}일`);
   } else {
     toast(ctx, 'info', `DAY ${s.day.number}`, '좋은 아침! 오늘도 한 층 더 올라가 봐요.');

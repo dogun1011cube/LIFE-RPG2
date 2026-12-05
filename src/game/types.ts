@@ -287,6 +287,8 @@ export interface LifetimeStats {
   synthesized: number;
   autoGachaRuns: number;
   mineRuns: number;
+  /** Deepest golden mine depth ever cleared (decides the beginner catch-up bonus with the tower). */
+  mineDeepest: number;
   petMerges: number;
   /** Divine fusions (GOD pets made). */
   godFusions: number;

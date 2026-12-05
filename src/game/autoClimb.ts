@@ -84,7 +84,7 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
       }
     }
     res.exp += gainExp(s, exp * mult, 'battle');
-    res.gold += gainGold(s, gold * mult, true);
+    res.gold += gainGold(s, gold * mult, true, false, true);
   }
   const before = { exp: s.player.totalExp, gold: s.player.gold };
   res.lines = clearFloor(s, ctx, f, { mult, items: res.items });

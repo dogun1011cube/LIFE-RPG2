@@ -11,6 +11,7 @@ import { Bar, HeroSprite, ItemSlot, PixelIcon, RankBadge, Win } from '../compone
 import { heroTitle } from '../heroLook';
 import { go } from '../uiStore';
 import { CharacterDetail, CharacterPicker, EvolutionPanel } from '../CharacterPanel';
+import { CatchUpLine } from '../CatchUp';
 import { SetBonusSummary } from '../GearInfo';
 
 const SLOT_ICON: Record<string, string> = { weapon: 'sword', helmet: 'helmet', armor: 'armor', gloves: 'gloves', boots: 'boots', acc1: 'ring', acc2: 'amulet' };
@@ -87,6 +88,9 @@ export function Status() {
             </div>
             <div className="tiny muted">
               공부 EXP 보너스 <b className="purple-t">+{Math.round(d.expBonus)}%</b> · 골드 보너스 <b className="gold-t">+{d.goldBonus}%</b> · 치명타 피해 ×{d.critDmg}
+            </div>
+            <div className="tiny">
+              <CatchUpLine />
             </div>
             <div className="combat-mods tiny">
               <span>회피 +<b>{d.dodge}%</b></span>

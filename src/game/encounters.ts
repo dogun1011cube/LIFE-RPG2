@@ -13,6 +13,7 @@ import { probeFight } from './autoBattle';
 import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
+import { catchUpGoldMult } from './catchup';
 
 function ensureHp(s: GameState) {
   if (s.player.hp <= 0) s.player.hp = 1;
@@ -116,7 +117,7 @@ export function mineGoldEstimate(s: GameState, depth: number) {
     if (dp.finale && i === dp.waves - 1) gold += spawnMonster(dp.finale, lv, { elite: true }).gold;
     else gold += monsterBase(lv).gold * avg;
   }
-  return { level: lv, gold: goldIncome(Math.round(gold * dp.goldMult)) };
+  return { level: lv, gold: Math.floor(goldIncome(Math.round(gold * dp.goldMult)) * catchUpGoldMult(s)) };
 }
 
 /**
@@ -201,11 +202,12 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     s.player.hp = Math.max(1, Math.min(d.maxHp, b.player.hp));
     const r = totalRewards(b);
     res.exp = gainExp(s, r.exp, 'battle');
-    res.gold = gainGold(s, r.gold, true);
+    res.gold = gainGold(s, r.gold, true, false, true);
     if (kind === 'mine') {
       const dp = getMineDepth(b.setup.modifiers.mineDepth ?? 1);
       res.lines.push(`⛏ ${dp.name} 채굴 완료! 골드 ×${dp.goldMult}${b.defeated.some((m) => m.defId === 'goblin_gold') ? ' · 황금 고블린 발견!' : ''}`);
       s.stats.mineRuns = (s.stats.mineRuns ?? 0) + 1;
+      s.stats.mineDeepest = Math.max(s.stats.mineDeepest || 0, dp.depth);
     }
     if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold.toLocaleString()} G를 되찾았다!`);
     for (const m of b.defeated) {

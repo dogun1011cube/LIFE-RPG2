@@ -24,6 +24,7 @@ import { Tower } from './screens/Tower';
 import type { Screen } from './uiStore';
 import { UidChip } from './online/AccountUI';
 import { AutoHuntPill } from './AutoHunt';
+import { CatchUpPill } from './CatchUp';
 import { go, setUI, useUI } from './uiStore';
 import { DIAMOND_RATE } from '../data/gems';
 
@@ -158,6 +159,7 @@ function Hud() {
           <PixelIcon icon="coin" tint="#ffcf4a" size={18} />
           <Ticker value={s.player.gold} />
         </div>
+        <CatchUpPill />
         <button className="hud-pill gem" title="에메랄드 (상점 → EMERALD에서 골드로 환전)" onClick={() => go('shop')}>
           <PixelIcon icon="emerald" tint="#34d27b" size={16} />
           <span className="num">{s.player.gems.toLocaleString()}</span>

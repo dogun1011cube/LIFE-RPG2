@@ -12,6 +12,7 @@ import { clearFloor, floorInfo } from './tower';
 import { startMineBattle, towerSetup } from './encounters';
 import { spawnMonster } from './battle';
 import { MINE, getMineDepth, mineMonsterLevel } from '../data/world';
+import { catchUpGoldMult } from './catchup';
 import { probeFight } from './autoBattle';
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
@@ -65,11 +66,13 @@ describe('tower auto-climb', () => {
     const monsterGold = setup.waves.reduce((a, m) => a + m.gold, 0);
     const { s: s1, out } = run(s, (d, c) => autoClearFloor(d, c, 1));
     expect(s1.tower.highestCleared).toBe(1);
-    expect(out.gold).toBeLessThanOrEqual(Math.ceil((f1.firstClear.gold + monsterGold * 1.5) * AUTO_CLIMB.rewardMult * GOLD_INCOME_MULT) + 2);
+    // (a new player also gets the beginner catch-up bonus on earned gold)
+    const cu = catchUpGoldMult(s);
+    expect(out.gold).toBeLessThanOrEqual(Math.ceil((f1.firstClear.gold + monsterGold * 1.5) * AUTO_CLIMB.rewardMult * cu * GOLD_INCOME_MULT) + 2);
     expect(out.gold).toBeGreaterThan(0);
     // the first-clear part alone is exactly a tenth
     const { s: s2 } = run(s, (d, c) => clearFloor(d, c, 1, { mult: 0.1 }));
-    expect(s2.player.gold - s.player.gold).toBe(Math.floor(f1.firstClear.gold * 0.1 * GOLD_INCOME_MULT)); // gold income ×100
+    expect(s2.player.gold - s.player.gold).toBe(Math.floor(f1.firstClear.gold * 0.1 * cu * GOLD_INCOME_MULT)); // gold income ×100
     expect(s2.player.totalExp - s.player.totalExp).toBe(Math.floor(f1.firstClear.exp * 0.1));
   });
 
