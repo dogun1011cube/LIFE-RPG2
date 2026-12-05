@@ -7,8 +7,8 @@ import { charStageOf } from '../../game/progression';
 import { RARITY_INFO } from '../../data/items';
 import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
-import type { CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
-import { charGachaPull, charShards, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import type { CharPullCount, CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
+import { charGachaPull, charPullPrice, charShards, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
 import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
 import { CharFace, EvoFace, EvoReveal, StageBadge } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
@@ -34,8 +34,11 @@ interface Card {
   level: number;
 }
 
-/** "~50회 +0% · ~100회 +10% · …" — the bulk summon premium ladder, for texts. */
-export const premiumLadder = () => BULK_PREMIUM.map(([n, p]) => `~${n.toLocaleString()}회 +${p}%`).join(' · ');
+/** "~50회 +0% · ~100회 +10% · …" — the bulk summon premium ladder (up to `cap` pulls), for texts. */
+export const premiumLadder = (cap = Infinity) =>
+  BULK_PREMIUM.filter(([n], i) => n <= cap || (i > 0 && BULK_PREMIUM[i - 1][0] < cap))
+    .map(([n, p]) => `~${n.toLocaleString()}회 +${p.toLocaleString()}%`)
+    .join(' · ');
 
 /** Most cells a bulk / auto summon result grid shows (the best ones when there are more). */
 export const GRID_MAX = 1000;
@@ -208,10 +211,17 @@ export function CharBanner() {
     const res = act((d, cx) => unlockCharacter(d, cx, id));
     if (res.ok && witch) setFormReveal(id);
   };
-  const rp = useRepeatPull<1 | 10>(r, (n) => pull(n), (n) => (n === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single), s.player.gold, 1, allOwned);
-  const pull = (n: 1 | 10) => {
+  const rp = useRepeatPull<CharPullCount>(r, (n) => pull(n), charPullPrice, s.player.gold, 1, allOwned);
+  // a 100-pull: shards gained per character, shown under the result grid
+  const [sum, setSum] = useState<{ id: string; shards: number }[] | null>(null);
+  const pull = (n: CharPullCount) => {
     const res = act((d, c) => charGachaPull(d, c, n));
     if (!res.ok) return;
+    if (n > 10) {
+      const m = new Map<string, number>();
+      for (const x of res.value as CharPullResult[]) m.set(x.charId, (m.get(x.charId) || 0) + x.shards);
+      setSum([...m].map(([id, shards]) => ({ id, shards })).sort((a, b) => b.shards - a.shards));
+    } else setSum(null);
     r.start(
       res.value.map((x: CharPullResult, i: number) => {
         const ch = getCharacter(x.charId);
@@ -221,7 +231,7 @@ export function CharBanner() {
           node: (
             <span className="shard-wrap">
               <span className="shard-art" style={{ ['--tc' as string]: ch.color } as React.CSSProperties}>
-                <CharFace ch={ch} size={res.value.length === 1 ? 4 : 3} />
+                <CharFace ch={ch} size={res.value.length === 1 ? 4 : res.value.length > 10 ? 2 : 3} />
               </span>
               <span className="shard-count">×{x.shards}</span>
             </span>
@@ -248,6 +258,7 @@ export function CharBanner() {
           level: x.shards >= 10 ? 2 : x.shards >= 5 ? 1 : 0,
         };
       }),
+      n > 10,
     );
   };
   return (
@@ -261,6 +272,28 @@ export function CharBanner() {
           hint={allOwned ? pool.done ?? '모두 모았어요!' : witch ? `변신 형태의 조각을 모은다 · ${FORM_SHARDS}개면 해금` : `동료의 조각을 모은다 · ${need}개면 해금 · 보유 캐릭터는 복제본`}
         />
         <Cards r={r} />
+        {r.done && r.bulk && sum && (
+          <div className="auto-summary char-sum">
+            <div className="small gold-t">캐릭터 100회 소환 결과 · 조각 {sum.reduce((a, x) => a + x.shards, 0).toLocaleString()}개</div>
+            <div className="row wrap small" style={{ gap: 10, justifyContent: 'center' }}>
+              {sum.map((x) => {
+                const ch = getCharacter(x.id);
+                const total = charShards(s, x.id);
+                const owned = s.ownedCharacters.includes(x.id);
+                const needX = witch ? FORM_SHARDS : CHAR_GACHA.shardsToUnlock;
+                return (
+                  <span key={x.id} className="row" style={{ gap: 4 }}>
+                    <CharFace ch={ch} size={2} />
+                    <b style={{ color: ch.color }}>{ch.name}</b> +{x.shards}
+                    <span className={`tiny ${!owned && total >= needX ? 'gold-t' : 'muted'}`}>
+                      {owned ? `복제본 ${Math.floor(total / COPY_SHARDS)}명` : `${total}/${needX}${total >= needX ? ' 해금 가능!' : ''}`}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="gacha-actions">
           {r.done && (
             <>
@@ -275,6 +308,9 @@ export function CharBanner() {
           </Btn>
           <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
+          </Btn>
+          <Btn variant="red" size="lg" disabled={allOwned || r.busy || s.player.gold < charPullPrice(100)} onClick={() => rp.doPull(100)}>
+            100회 소환 · {charPullPrice(100).toLocaleString()} G <span className="kbd">10회마다 {CHAR_GACHA.multiGuarantee}개 묶음 확정</span>
           </Btn>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
@@ -346,7 +382,7 @@ export function CharBanner() {
           })}
           <div className="sep" />
           <div className="tiny muted">
-            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정. (꽝 없음)
+            · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정, 100회 소환({charPullPrice(100).toLocaleString()} G)은 10회마다 1번씩 확정. (꽝 없음)
             {witch ? (
               <>
                 <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {CHAR_GACHA.leftoverGold} G가 돼요.
@@ -518,7 +554,7 @@ export function PetBanner() {
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {petBulkMaxCost(bulkN).toLocaleString()} G · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder()}
+            최대 {petBulkMaxCost(bulkN).toLocaleString()} G · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder(PET_GACHA.bulkMax)}
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>

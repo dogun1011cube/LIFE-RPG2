@@ -6,7 +6,7 @@ import type { Ctx } from './core';
 import { makeCtx } from './core';
 import { petBulkCount, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull } from './pets';
 import { seeded } from './rng';
-import { autoGacha, autoGachaMaxCost, autoUnitPrice } from './shop';
+import { autoGacha, autoGachaMaxCost, autoPulls, autoUnitPrice } from './shop';
 import { createNewGame } from './state';
 import type { GameState } from './types';
 
@@ -26,7 +26,6 @@ const rich = (gold: number) =>
 
 describe('equipment auto summon up to 10,000 pulls', () => {
   it('offers 10,000 and pulls that many with "never stop"', () => {
-    expect(GACHA.autoMaxCap).toBe(10_000);
     expect(GACHA.autoMaxPulls).toContain(10_000);
     const s0 = rich(autoGachaMaxCost(10_000) + 5);
     const { s, out } = run(s0, (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 10_000 }));
@@ -41,7 +40,7 @@ describe('equipment auto summon up to 10,000 pulls', () => {
 
   it('never goes past the cap, and still stops at a target when one is set', () => {
     const s0 = rich(1e12);
-    expect(run(s0, (d, c) => autoGacha(d, c, { stopAt: null, maxPulls: 50_000 })).out.results.length).toBe(10_000);
+    expect(autoPulls(5_000_000)).toBe(GACHA.autoMaxCap);
     const t = run(s0, (d, c) => autoGacha(d, c, { stopAt: 'rare', maxPulls: 10_000 })).out;
     expect(t.stopReason).toBe('target');
     expect(t.results.length).toBeLessThan(10_000);
@@ -96,9 +95,9 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
 });
 
 describe('bulk premium: the more pulls at once, the higher the price per pull', () => {
-  it('climbs from +0% to +200% across the run sizes', () => {
+  it('climbs from +0% to +200% up to 10,000 pulls (and much more past it)', () => {
     expect(BULK_PREMIUM[0]).toEqual([50, 0]);
-    expect(BULK_PREMIUM[BULK_PREMIUM.length - 1]).toEqual([10_000, 200]);
+    expect(BULK_PREMIUM.find(([n]) => n === 10_000)).toEqual([10_000, 200]);
     for (let i = 1; i < BULK_PREMIUM.length; i++) {
       expect(BULK_PREMIUM[i][0]).toBeGreaterThan(BULK_PREMIUM[i - 1][0]);
       expect(BULK_PREMIUM[i][1]).toBeGreaterThan(BULK_PREMIUM[i - 1][1]);

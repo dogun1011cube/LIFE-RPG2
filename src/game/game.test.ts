@@ -1554,15 +1554,16 @@ describe('golden mine, hotkeys round', () => {
     }
   });
 
-  it('auto summon goes up to 10,000 pulls (and no further)', () => {
+  it('auto summon goes up to 1,000,000 pulls (and no further)', () => {
     expect(GACHA.autoMaxPulls).toContain(1000);
     expect(GACHA.autoMaxPulls).toContain(10000);
+    expect(GACHA.autoMaxPulls).toContain(1_000_000);
     const s = produce(createNewGame('t'), (d) => void (d.player.gold = 1e9));
     const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'ss', maxPulls: 50000 }), makeCtx(seeded(77), 1_700_000_000_000));
-    expect(out.results.length).toBeLessThanOrEqual(10000);
-    if (out.stopReason === 'max') expect(out.results.length).toBe(10000);
-    expect(out.unit).toBe(autoUnitPrice(10000));
-    expect(out.spent).toBe(out.results.length * out.unit);
+    expect(out.pulled).toBeLessThanOrEqual(50000);
+    if (out.stopReason === 'max') expect(out.pulled).toBe(50000);
+    expect(out.unit).toBe(autoUnitPrice(50000));
+    expect(out.spent).toBe(out.pulled * out.unit);
     expect(s1.gacha.history.length).toBeLessThanOrEqual(200);
   });
 });

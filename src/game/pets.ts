@@ -491,30 +491,51 @@ export function shardRollRarity(n: number): Rarity {
   return n >= 20 ? 'mythic' : n >= 10 ? 'legendary' : n >= 7 ? 'epic' : n >= 4 ? 'rare' : 'uncommon';
 }
 
-export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullResult[] {
+/** Character summon counts offered at once. */
+export type CharPullCount = 1 | 10 | 100;
+
+/** Price of a character summon of `count` pulls (100 = ten 10-pulls). */
+export function charPullPrice(count: CharPullCount) {
+  return count === 1 ? CHAR_GACHA.single : CHAR_GACHA.multi * (count / 10);
+}
+
+export function charGachaPull(s: GameState, ctx: Ctx, count: CharPullCount): CharPullResult[] {
   const pool0 = charSummonPool(s);
   if (!pool0.ids.length) throw new GameError(pool0.done ?? '소환할 캐릭터가 없어요.');
-  spendGold(s, count === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single);
+  spendGold(s, charPullPrice(count));
   if (!s.charShards) s.charShards = {};
   const out: CharPullResult[] = [];
+  // a 100-pull would flood the screen with toasts: it sums them up at the end instead
+  const quiet = count > 10;
+  const nowReady: string[] = [];
+  let copiesGained = 0;
   for (let i = 0; i < count; i++) {
     // locked characters short of their unlock shards come first; then copies for evolution
     // (after the chaos witch: her five forms, 500 shards each)
     const pool = charSummonPool(s).ids;
     const charId = pick(ctx.rng, pool.length ? pool : pool0.ids);
     let shards = weighted(ctx.rng, CHAR_GACHA.shardRolls);
-    if (count === 10 && i === count - 1 && !out.some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
+    // every 10 pulls of a 10- / 100-pull hold at least one roll of multiGuarantee shards
+    if (count >= 10 && i % 10 === 9 && !out.slice(i - 9).some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
     const before = charShards(s, charId);
     s.charShards[charId] = before + shards;
     const total = s.charShards[charId];
     const owned = s.ownedCharacters.includes(charId);
     const need = unlockShards(charId);
     const ready = !owned && total >= need;
-    if (ready && before < need) toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${fullName(getCharacter(charId))} 조각 ${total}/${need}`);
-    if (owned && Math.floor(total / 50) > Math.floor(before / 50)) toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
+    if (ready && before < need) {
+      if (quiet) nowReady.push(charId);
+      else toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${fullName(getCharacter(charId))} 조각 ${total}/${need}`);
+    }
+    if (owned && Math.floor(total / 50) > Math.floor(before / 50)) {
+      if (quiet) copiesGained += Math.floor(total / 50) - Math.floor(before / 50);
+      else toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
+    }
     s.gacha.history.unshift({ at: ctx.now, itemId: 'shard:' + charId, rarity: shardRollRarity(shards), banner: 'char' });
     out.push({ charId, shards, total, ready, need, owned });
   }
+  if (nowReady.length) toast(ctx, 'item', nowReady.some(isFormId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', nowReady.map((id) => getCharacter(id).name).join(' · '));
+  if (copiesGained) toast(ctx, 'item', `복제본 +${copiesGained}`, '진화에 쓸 복제본이 늘었어요.');
   s.gacha.history = s.gacha.history.slice(0, 200);
   s.gacha.charPulls += count;
   s.gacha.pulls += count;

@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
 import { getItem, RARITY_INFO } from '../../data/items';
 import { bulkPremiumPct, GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
-import { autoGacha, autoGachaMaxCost, autoUnitPrice, gachaPull } from '../../game/shop';
+import { AUTO_KEEP_GRADES, autoGachaMaxCost, autoGachaStep, autoKeep, autoUnitPrice, gachaPull, minAutoKeep, newAutoRun } from '../../game/shop';
 import type { Rarity } from '../../game/types';
 import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
@@ -20,15 +20,17 @@ const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
   target: '목표 등급 획득! 자동 소환을 멈췄습니다.',
   max: '설정한 최대 횟수에 도달했습니다.',
   gold: '골드가 부족해 자동 소환을 멈췄습니다.',
+  user: '자동 소환을 멈췄습니다.',
 };
+const keepLabel = (r: Rarity) => (r === 'common' ? '모두 보관' : `${RARITY_INFO[r].ko} 이상`);
 
 type Phase = 'idle' | 'charge' | 'reveal';
-type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: AutoTarget; max: number };
+type LastPull = { kind: 'pull'; n: 1 | 10 } | { kind: 'auto'; target: AutoTarget; max: number; keep: Rarity };
 
 /** One cell of the auto-summon result grid; memoised so each reveal tick renders only the new cells. */
-const AutoCell = memo(function AutoCell({ itemId, rarity, best }: { itemId: string; rarity: Rarity; best: boolean }) {
+const AutoCell = memo(function AutoCell({ itemId, rarity, best, sold }: { itemId: string; rarity: Rarity; best: boolean; sold?: number }) {
   return (
-    <div className={`auto-cell rc-${rarity} ${best ? 'best' : ''}`} style={{ ['--rc' as string]: RARITY_INFO[rarity].color } as React.CSSProperties} title={getItem(itemId).name}>
+    <div className={`auto-cell rc-${rarity} ${best ? 'best' : ''} ${sold ? 'sold' : ''}`} style={{ ['--rc' as string]: RARITY_INFO[rarity].color } as React.CSSProperties} title={getItem(itemId).name + (sold ? ` (판매 +${sold.toLocaleString()} G)` : '')}>
       <ItemIcon item={itemId} size={26} />
     </div>
   );
@@ -44,7 +46,14 @@ function EquipBanner() {
   const [auto, setAuto] = useState<AutoGachaResult | null>(null);
   const [autoTarget, setAutoTarget] = useState<AutoTarget>('legendary');
   const [autoMax, setAutoMax] = useState<number>(30);
+  const [autoKeepSel, setAutoKeepSel] = useState<Rarity>('common');
+  const keepEff = autoKeep(autoMax, autoKeepSel);
+  const keepMin = minAutoKeep(autoMax);
   const [last, setLast] = useState<LastPull | null>(null);
+  // a long auto run goes in steps: progress between them, and a stop button
+  const [prog, setProg] = useState<{ pulled: number; max: number; spent: number } | null>(null);
+  const stopRef = useRef(false);
+  useEffect(() => () => void (stopRef.current = true), []);
 
   const best = results.reduce((a, r) => Math.max(a, RARITIES.indexOf(r.rarity)), 0);
   const bestColor = RARITY_INFO[RARITIES[best]].color;
@@ -60,12 +69,32 @@ function EquipBanner() {
   };
 
 
-  const runAuto = (target: AutoTarget, max: number) => {
-    const r = act((d, c) => autoGacha(d, c, { stopAt: target === 'none' ? null : target, maxPulls: max }));
-    if (!r.ok) return;
-    setLast({ kind: 'auto', target, max });
-    setAuto(r.value);
-    setResults(r.value.results);
+  const runAuto = async (target: AutoTarget, max: number, keep: Rarity) => {
+    const run = newAutoRun({ stopAt: target === 'none' ? null : target, maxPulls: max, keep });
+    stopRef.current = false;
+    let first = true;
+    while (!run.done) {
+      const r = act((d, c) => autoGachaStep(d, c, run, GACHA.autoChunk));
+      if (!r.ok) break;
+      if (first) {
+        first = false;
+        setLast({ kind: 'auto', target, max, keep });
+        setAuto(null);
+        setPhase('idle');
+      }
+      if (run.done) break;
+      if (stopRef.current) {
+        run.stopReason = 'user';
+        run.done = true;
+        break;
+      }
+      setProg({ pulled: run.pulled, max: run.maxPulls, spent: run.spent });
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    setProg(null);
+    if (!run.pulled) return;
+    setAuto({ ...run });
+    setResults(run.results);
     setFlipped(0);
     setPhase('charge');
   };
@@ -76,11 +105,11 @@ function EquipBanner() {
     const pct = bulkPremiumPct(autoMax);
     const ok = await confirmDialog({
       title: '자동 소환',
-      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto} G${pct ? ` + 대량 소환 프리미엄 +${pct}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${keepEff === 'common' ? '나온 아이템은 모두 가방에 담아요.' : `보관 등급: ${RARITY_INFO[keepEff].ko} 이상 — 그보다 낮은 장비는 바로 판매해 골드로 받아요.`}\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
       ok: '자동 소환 시작',
     });
     if (!ok) return;
-    runAuto(autoTarget, autoMax);
+    runAuto(autoTarget, autoMax, keepEff);
   };
 
   // what the reveal walks through: every card, or the auto-summon grid (the best GRID_MAX when there are more)
@@ -102,17 +131,17 @@ function EquipBanner() {
   }, [phase, flipped, cells, auto]);
 
   const done = phase === 'reveal' && flipped >= cells.length;
-  const busy = phase === 'charge' || (phase === 'reveal' && !done);
+  const busy = !!prog || phase === 'charge' || (phase === 'reveal' && !done);
   const lastCost = !last ? GACHA.single : last.kind === 'auto' ? autoUnitPrice(last.max) : last.n === 10 ? GACHA.multi : GACHA.single;
   const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max.toLocaleString()}회${last.target === 'none' ? '' : ` · ${RARITY_INFO[last.target].ko} 이상`}` : `${last.n}회`;
   const repeat = () => {
     if (!last || last.kind === 'pull') pull(last?.kind === 'pull' ? last.n : 1);
-    else runAuto(last.target, last.max);
+    else runAuto(last.target, last.max, last.keep);
   };
   // G: skip the card reveal, then pull again with the same setting
   // (the star-fall listens for any key itself and skips on its own)
   useHotkey('g', () => {
-    if (phase === 'charge') return;
+    if (prog || phase === 'charge') return;
     if (phase === 'reveal' && !done) {
       setFlipped(cells.length);
       return;
@@ -123,9 +152,10 @@ function EquipBanner() {
   });
   const rarityCounts = useMemo(() => {
     const m = new Map<Rarity, number>();
-    for (const r of results) m.set(r.rarity, (m.get(r.rarity) || 0) + 1);
+    if (auto) for (const r of RARITIES) auto.counts[r] && m.set(r, auto.counts[r]!);
+    else for (const r of results) m.set(r.rarity, (m.get(r.rarity) || 0) + 1);
     return m;
-  }, [results]);
+  }, [results, auto]);
   const equipHistory = s.gacha.history.filter((h) => (h.banner ?? 'equip') === 'equip' && !h.itemId.startsWith('pet:') && getItem(h.itemId).category !== 'character');
 
   return (
@@ -142,11 +172,28 @@ function EquipBanner() {
           {phase === 'idle' && <div className="altar-hint small">골드를 바쳐 장비 · 소모품 · 외형을 소환한다</div>}
         </div>
 
+        {prog && (
+          <div className="auto-progress">
+            <div className="small">
+              자동 소환 중… <b className="gold-t">{prog.pulled.toLocaleString()}</b> / {prog.max.toLocaleString()}회
+            </div>
+            <div className="auto-progress-bar">
+              <span style={{ width: (prog.pulled / prog.max) * 100 + '%' }} />
+            </div>
+            <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
+              <span className="tiny muted">사용 {prog.spent.toLocaleString()} G</span>
+              <Btn variant="ghost" size="sm" onClick={() => (stopRef.current = true)}>
+                멈추기
+              </Btn>
+            </div>
+          </div>
+        )}
+
         {phase === 'reveal' && auto && (
           <div className="auto-reveal">
             <div className="auto-grid">
               {cells.slice(0, flipped).map(({ v: r, i }) => (
-                <AutoCell key={i} itemId={r.itemId} rarity={r.rarity} best={i === auto.bestIndex && done} />
+                <AutoCell key={i} itemId={r.itemId} rarity={r.rarity} best={i === auto.bestIndex && done} sold={r.sold} />
               ))}
             </div>
             {done && (
@@ -154,7 +201,7 @@ function EquipBanner() {
                 <div className="small gold-t">{STOP_TEXT[auto.stopReason]}</div>
                 <div className="row wrap small" style={{ gap: 10, justifyContent: 'center' }}>
                   <span>
-                    소환 <b>{results.length.toLocaleString()}</b>회
+                    소환 <b>{auto.pulled.toLocaleString()}</b>회
                   </span>
                   <span>
                     사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b> <span className="tiny muted">(1회 {auto.unit.toLocaleString()} G)</span>
@@ -168,16 +215,28 @@ function EquipBanner() {
                     ) : null;
                   })}
                 </div>
+                {auto.sold > 0 && (
+                  <div className="small">
+                    보관 등급(<RarityText rarity={auto.keep}>{RARITY_INFO[auto.keep].ko}</RarityText> 이상) 미만 장비 <b>{auto.sold.toLocaleString()}</b>개 자동 판매 → <b className="gold-t">+{auto.soldGold.toLocaleString()} G</b>
+                  </div>
+                )}
                 {results.length > cells.length && (
                   <div className="tiny muted">
                     등급이 높은 {cells.length.toLocaleString()}개만 보여줘요. (전체 {results.length.toLocaleString()}개)
                   </div>
                 )}
-                <div className="auto-best">
-                  <span className="tiny muted">최고 등급</span>
-                  <ItemIcon item={results[auto.bestIndex].itemId} size={40} />
-                  <RarityText rarity={results[auto.bestIndex].rarity}>{getItem(results[auto.bestIndex].itemId).name}</RarityText>
-                </div>
+                {results.length < auto.pulled && results.length <= cells.length && (
+                  <div className="tiny muted">보관 등급 이상만 보여줘요. ({results.length.toLocaleString()}개)</div>
+                )}
+                {results[auto.bestIndex] ? (
+                  <div className="auto-best">
+                    <span className="tiny muted">최고 등급</span>
+                    <ItemIcon item={results[auto.bestIndex].itemId} size={40} />
+                    <RarityText rarity={results[auto.bestIndex].rarity}>{getItem(results[auto.bestIndex].itemId).name}</RarityText>
+                  </div>
+                ) : (
+                  <div className="tiny muted">보관 등급 이상은 나오지 않았어요.</div>
+                )}
               </div>
             )}
           </div>
@@ -256,13 +315,31 @@ function EquipBanner() {
                 ))}
               </select>
             </label>
+            <label className="small row" style={{ gap: 6 }} title="이 등급보다 낮은 장비는 가방에 넣지 않고 바로 판매해요">
+              보관
+              <select className="input" style={{ width: 130 }} value={keepEff} onChange={(e) => setAutoKeepSel(e.target.value as Rarity)}>
+                {AUTO_KEEP_GRADES.filter((r) => RARITIES.indexOf(r) >= RARITIES.indexOf(keepMin)).map((r) => (
+                  <option key={r} value={r}>
+                    {keepLabel(r)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <span className="grow" />
             <Btn variant="red" disabled={busy || s.player.gold < autoUnitPrice(autoMax)} onClick={startAuto} sfx="confirm">
               자동 소환 시작
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder()}
+            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
+            <br />
+            보관 등급보다 낮은 장비는 가방에 넣지 않고 바로 판매해 골드로 받아요 (소모품·외형은 그대로). {GACHA.autoBagLimit.toLocaleString()}회를 넘게 뽑으면 가방이 넘치지 않도록 보관 등급에 하한이 생겨요
+            {keepMin !== 'common' ? (
+              <>
+                {' '}— {autoMax.toLocaleString()}회는 <RarityText rarity={keepMin}>{RARITY_INFO[keepMin].ko}</RarityText> 이상만 보관
+              </>
+            ) : null}
+            .
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
@@ -273,7 +350,7 @@ function EquipBanner() {
             <span className="kbd">G</span> 이어서 소환
           </span>
           <span className="muted">
-            전설 천장까지 <b className="gold-t">{GACHA.pity - s.gacha.pity}</b>회 · 총 {s.gacha.pulls}회 소환
+            전설 천장까지 <b className="gold-t">{GACHA.pity - s.gacha.pity}</b>회 · 총 {s.gacha.pulls.toLocaleString()}회 소환
           </span>
         </div>
       </Win>
@@ -305,7 +382,7 @@ function EquipBanner() {
               <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위).
               <br />· 10회 소환은 희귀 이상 1개 이상 확정.
               <br />· 같은 외형(칭호·망토·오라)이 중복되면 등급 가치의 50%를 골드로 돌려받습니다.
-              <br />· 자동 소환은 1회 {GACHA.auto} G부터, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder()}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).
+              <br />· 자동 소환은 1회 {GACHA.auto} G부터 최대 {GACHA.autoMaxCap.toLocaleString()}회까지, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder(GACHA.autoMaxCap)}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).
               <br />· 캐릭터는 <b>캐릭터 소환</b>, 펫은 <b>펫 소환</b> 탭에서 따로 소환해요.
               <br />· 소환은 언제나 보상을 줍니다. 꽝은 없습니다.
             </div>
