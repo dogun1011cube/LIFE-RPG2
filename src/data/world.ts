@@ -90,6 +90,9 @@ export const MINE = {
   /** Fights are only stretched as far as you can take it: a whole run may cost at most about this share
    *  of your HP (net of healing), so a character the monsters already hurt a lot gets shorter fights. */
   hpBudget: 0.5,
+  /** …but they hit hard: a plain monster attack takes about this share of your max HP after your DEF
+   *  and damage reduction, so about three hits finish you (guard, dodge, shields and heals still help). */
+  hitShare: 0.36,
   /** The hand-made depths (B1~B4); deeper ones come from getMineDepth. */
   depths: HAND_MADE_DEPTHS,
 };

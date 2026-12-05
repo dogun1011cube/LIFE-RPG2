@@ -11,7 +11,7 @@ import { towerSetup } from './encounters';
 import { rollDrop } from './loot';
 import { deriveStats } from './progression';
 import { hashStr } from './rng';
-import { clearFloor, floorAccess, floorInfo } from './tower';
+import { clearFloor, floorAccess, floorInfo, towerExpCap } from './tower';
 import type { GameState } from './types';
 
 export const AUTO_CLIMB = {
@@ -60,6 +60,9 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
   const mult = AUTO_CLIMB.rewardMult;
   const res: AutoFloorResult = { floor: f, exp: 0, gold: 0, items: [], lines: [] };
   const info = floorInfo(f);
+  // the floor's EXP cap (a quarter of a level), at the auto-climb's 1/10
+  const budget = towerExpCap(s) * mult;
+  let expGiven = 0;
   if (info.waves.length) {
     const setup = towerSetup(s, f);
     const d = deriveStats(s);
@@ -83,11 +86,12 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
         }
       }
     }
-    res.exp += gainExp(s, exp * mult, 'battle');
+    expGiven = gainExp(s, Math.min(exp * mult, budget), 'battle');
+    res.exp += expGiven;
     res.gold += gainGold(s, gold * mult, true, false, true);
   }
   const before = { exp: s.player.totalExp, gold: s.player.gold };
-  res.lines = clearFloor(s, ctx, f, { mult, items: res.items });
+  res.lines = clearFloor(s, ctx, f, { mult, items: res.items }, budget - expGiven);
   res.exp += s.player.totalExp - before.exp;
   res.gold += s.player.gold - before.gold;
   return res;

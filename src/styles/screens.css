@@ -1407,6 +1407,23 @@
   color: #c5c9ff;
   text-shadow: 2px 2px 0 #000;
 }
+.tower-page {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  color: #e5dbff;
+  background: rgba(20, 16, 50, 0.9);
+  box-shadow: inset 0 0 0 2px var(--purple);
+  white-space: nowrap;
+}
+.tower-page:hover {
+  background: rgba(60, 40, 120, 0.95);
+}
 .tower-detail {
   display: flex;
   flex-direction: column;

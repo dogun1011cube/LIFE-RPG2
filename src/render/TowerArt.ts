@@ -11,16 +11,22 @@ export function towerHeight(floors: number) {
   return TOP_H + floors * FLOOR_H + BASE_H;
 }
 
-/** y (logical px, top of the floor segment) for floor f (1-based). */
-export function floorY(f: number, floors: number) {
-  return TOP_H + (floors - f) * FLOOR_H;
+/** How many floors the tower view draws at once (a canvas thousands of floors tall is past what browsers draw). */
+export const TOWER_WINDOW = 100;
+
+/** y (logical px, top of the floor segment) for floor f (1-based) when the view's top floor is `hi`. */
+export function floorY(f: number, hi: number) {
+  return TOP_H + (hi - f) * FLOOR_H;
 }
 
 /**
- * Renders the whole tower (night sky, layered stone body, lit windows for
- * cleared floors, banners for special floors, seals on rank-gated floors).
+ * Renders floors lo..hi of the tower (night sky, layered stone body, lit windows for cleared floors,
+ * banners for special floors, seals on rank-gated floors). The spire and clouds are drawn when
+ * `summit` (the view reaches the top shown floor), the entrance when lo is floor 1 — otherwise the
+ * stone body runs on past the edge.
  */
-export function renderTower(floors: number, highestCleared: number): HTMLCanvasElement {
+export function renderTower(lo: number, hi: number, highestCleared: number, summit = true): HTMLCanvasElement {
+  const floors = hi - lo + 1;
   const H = towerHeight(floors);
   const c = makeCanvas(TOWER_W, H);
   const ctx = c.getContext('2d')!;
@@ -51,23 +57,48 @@ export function renderTower(floors: number, highestCleared: number): HTMLCanvasE
   const bodyX = 44;
   const bodyW = 92;
 
-  // top: spire disappearing into clouds
-  ctx.fillStyle = '#231d45';
-  for (let i = 0; i < TOP_H; i++) {
-    const w = Math.max(4, Math.floor((i / TOP_H) * bodyW));
-    ctx.fillRect(TOWER_W / 2 - w / 2, i, w, 1);
-  }
-  ctx.fillStyle = '#ffe066';
-  ctx.fillRect(TOWER_W / 2 - 1, 2, 2, 6);
-  // clouds hiding the summit
-  for (let i = 0; i < 26; i++) {
-    ctx.fillStyle = `rgba(${200 + rng() * 40},${200 + rng() * 40},255,${0.08 + rng() * 0.14})`;
-    const cw = 30 + rng() * 60;
-    ctx.fillRect(Math.floor(rng() * (TOWER_W + 40)) - 20, Math.floor(10 + rng() * (TOP_H + 20)), Math.floor(cw), 5 + Math.floor(rng() * 6));
+  // the stone body running on past the edge of the view (fading into the dark)
+  const bodyRun = (y0: number, h: number, fadeDown: boolean) => {
+    ctx.fillStyle = '#2b2550';
+    ctx.fillRect(bodyX, y0, bodyW, h);
+    for (let by = 0; by < h; by += 6) {
+      for (let bx = (by / 6) % 2 ? -6 : 0; bx < bodyW; bx += 12) {
+        ctx.fillStyle = rng() < 0.5 ? '#332c5e' : '#2f2857';
+        ctx.fillRect(bodyX + Math.max(0, bx) + 1, y0 + by + 1, Math.min(11, bodyW - Math.max(0, bx) - 1), Math.min(5, h - by - 1));
+      }
+    }
+    ctx.fillStyle = '#433a7a';
+    ctx.fillRect(bodyX, y0, 3, h);
+    ctx.fillStyle = '#1a1535';
+    ctx.fillRect(bodyX + bodyW - 4, y0, 4, h);
+    const fade = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    fade.addColorStop(fadeDown ? 0 : 1, 'rgba(11,11,36,0)');
+    fade.addColorStop(fadeDown ? 1 : 0, 'rgba(11,11,36,0.9)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(bodyX - 4, y0, bodyW + 8, h);
+  };
+
+  if (summit) {
+    // top: spire disappearing into clouds
+    ctx.fillStyle = '#231d45';
+    for (let i = 0; i < TOP_H; i++) {
+      const w = Math.max(4, Math.floor((i / TOP_H) * bodyW));
+      ctx.fillRect(TOWER_W / 2 - w / 2, i, w, 1);
+    }
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(TOWER_W / 2 - 1, 2, 2, 6);
+    // clouds hiding the summit
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = `rgba(${200 + rng() * 40},${200 + rng() * 40},255,${0.08 + rng() * 0.14})`;
+      const cw = 30 + rng() * 60;
+      ctx.fillRect(Math.floor(rng() * (TOWER_W + 40)) - 20, Math.floor(10 + rng() * (TOP_H + 20)), Math.floor(cw), 5 + Math.floor(rng() * 6));
+    }
+  } else {
+    bodyRun(0, TOP_H, false);
   }
 
-  for (let f = 1; f <= floors; f++) {
-    const y = floorY(f, floors);
+  for (let f = lo; f <= hi; f++) {
+    const y = floorY(f, hi);
     const type = floorType(f);
     const cleared = f <= highestCleared;
     const next = f === highestCleared + 1;
@@ -162,8 +193,12 @@ export function renderTower(floors: number, highestCleared: number): HTMLCanvasE
     }
   }
 
-  // base / entrance
+  // base / entrance (only when the view reaches floor 1)
   const baseY = TOP_H + floors * FLOOR_H;
+  if (lo > 1) {
+    bodyRun(baseY, BASE_H, true);
+    return c;
+  }
   ctx.fillStyle = '#3a3270';
   ctx.fillRect(bodyX - 10, baseY, bodyW + 20, BASE_H);
   ctx.fillStyle = '#4c4288';

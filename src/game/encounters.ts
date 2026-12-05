@@ -2,15 +2,15 @@ import { getMonster, MONSTERS } from '../data/monsters';
 import { getLocation, getMineDepth, MINE, mineMonsterLevel } from '../data/world';
 import { rankAtLeast } from '../data/ranks';
 import type { BattleSetup, BattleState, MonsterInstance } from './battle';
-import { monsterBase, spawnMonster, totalRewards } from './battle';
+import { monsterBase, playerDef, spawnMonster, totalRewards } from './battle';
 import type { Ctx } from './core';
 import { addItem, GameError, gainExp, gainGold, recordMonsterSeen, sfx, toast } from './core';
 import { rollDrop, rollItemOfRarity } from './loot';
 import { deriveStats, unlockStage } from './progression';
 import { pick, randInt } from './rng';
 import type { FightProbe } from './autoBattle';
-import { probeFight } from './autoBattle';
-import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
+import { battleFor, probeFight } from './autoBattle';
+import { clearFloor, floorAccess, floorInfo, isCleared, towerExpCap, towerNextStep } from './tower';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
 import { catchUpGoldMult } from './catchup';
@@ -127,6 +127,8 @@ export function mineGoldEstimate(s: GameState, depth: number) {
  * monsters' hits (MINE.hpBudget of HP over the whole run), and never below the monster's normal HP.
  */
 export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterInstance[] {
+  // hard hitters first, so the HP sizing below measures what the character can really take
+  hardenForMine(s, waves);
   const probes = new Map<string, FightProbe>();
   // measure over a whole run's worth of turns, so MP running low later on is part of the estimate
   const runTurns = Math.round(waves.length * MINE.turnsToKill);
@@ -139,6 +141,25 @@ export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterI
     const hp = Math.round(Math.max(m.maxHp, pr.dealtPerTurn * Math.min(want, canTake)));
     m.maxHp = hp;
     m.hp = hp;
+  }
+  return waves;
+}
+
+/**
+ * Golden mine monsters hit hard: ATK is set so a plain attack takes about MINE.hitShare of the
+ * character's max HP after its DEF and damage reduction (pets and evolution included) — about three
+ * hits and you're down. Guarding, dodging, shields, Doombots and healing still matter. Runs before the
+ * HP sizing, so a character that can't keep up with these hits gets shorter fights. Never weaker than normal.
+ */
+export function hardenForMine(s: GameState, waves: MonsterInstance[]) {
+  const p = battleFor(s, { kind: 'mine', locationId: 'mine', title: '', waves: [waves[0]], canEscape: true, bg: 'mine', modifiers: {} }).player;
+  const reduce = Math.min(60, Math.max(0, p.dmgReduce ?? 0)) / 100;
+  const want = (p.maxHp * MINE.hitShare) / (1 - reduce);
+  for (const m of waves) {
+    const def = playerDef(p) * (m.magic ? 0.6 : 1);
+    // calcDamage: atk² / (atk + def) = want
+    const atk = (want + Math.sqrt(want * want + 4 * want * def)) / 2;
+    m.atk = Math.round(Math.max(m.atk, atk));
   }
   return waves;
 }
@@ -201,7 +222,9 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
   if (outcome === 'victory') {
     s.player.hp = Math.max(1, Math.min(d.maxHp, b.player.hp));
     const r = totalRewards(b);
-    res.exp = gainExp(s, r.exp, 'battle');
+    // a tower floor gives at most a quarter of a level (its monsters and first-clear reward together)
+    const towerBudget = kind === 'tower' ? towerExpCap(s) : Infinity;
+    res.exp = gainExp(s, Math.min(r.exp, towerBudget), 'battle');
     res.gold = gainGold(s, r.gold, true, false, true);
     if (kind === 'mine') {
       const dp = getMineDepth(b.setup.modifiers.mineDepth ?? 1);
@@ -232,7 +255,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     s.day.battlesWon += 1;
     if (kind === 'tower' && b.setup.floor) {
       res.firstClear = b.setup.floor === s.tower.highestCleared + 1;
-      res.lines.push(...clearFloor(s, ctx, b.setup.floor));
+      res.lines.push(...clearFloor(s, ctx, b.setup.floor, undefined, towerBudget - res.exp));
     }
     sfx(ctx, 'victory');
   } else if (outcome === 'defeat') {

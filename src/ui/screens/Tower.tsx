@@ -14,6 +14,7 @@ import {
   FLOOR13_LORE,
   FLOOR4_LORE,
   FLOOR7_LORE,
+  firstClearExp,
   floorAccess,
   floorInfo,
   merchantStock,
@@ -23,8 +24,9 @@ import {
   slotAvailable,
   spinSlots,
   towerNextStep,
+  towerExpCap,
 } from '../../game/tower';
-import { FLOOR_H, floorY, renderTower, TOWER_W, towerHeight } from '../../render/TowerArt';
+import { FLOOR_H, floorY, renderTower, TOP_H, TOWER_W, TOWER_WINDOW, towerHeight } from '../../render/TowerArt';
 import { act, useGame } from '../../store/store';
 import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
@@ -68,8 +70,14 @@ export function Tower() {
   const ui = useUI();
   const highest = s.tower.highestCleared;
   const next = highest + 1;
+  // top floor drawn (a few past the next one, hidden in clouds); the view draws TOWER_WINDOW floors at a time
   const shown = Math.max(20, Math.ceil((highest + 8) / 5) * 5);
   const [sel, setSel] = useState<number>(ui.towerFocus ?? next);
+  const [viewHi, setViewHi] = useState<number | null>(null); // null: follow the top
+  const hi = viewHi === null ? shown : Math.min(shown, Math.max(Math.min(TOWER_WINDOW, shown), viewHi));
+  const lo = Math.max(1, hi - TOWER_WINDOW + 1);
+  const summit = hi === shown;
+  const pageScroll = useRef<'top' | 'bottom' | null>(null);
   const [lore, setLore] = useState<4 | 7 | 13 | null>(null);
   const [quiz, setQuiz] = useState<{ qs: QuizQ[]; idx: number; correct: number; picked: number | null } | null>(null);
   const [eventResult, setEventResult] = useState<string | null>(null);
@@ -80,9 +88,16 @@ export function Tower() {
   const autoStop = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const art = useMemo(() => renderTower(shown, highest), [shown, highest]);
+  const art = useMemo(() => renderTower(lo, hi, highest, summit), [lo, hi, highest, summit]);
   const artUrl = useMemo(() => art.toDataURL(), [art]);
-  const H = towerHeight(shown);
+  const H = towerHeight(hi - lo + 1);
+  const viewFloor = (f: number) => setViewHi(f > shown - TOWER_WINDOW ? null : f + Math.floor(TOWER_WINDOW / 2));
+  const page = (dir: 'up' | 'down') => {
+    playSfx('select');
+    pageScroll.current = dir === 'up' ? 'bottom' : 'top';
+    if (dir === 'down') setViewHi(lo - 1);
+    else setViewHi(hi + TOWER_WINDOW >= shown ? null : hi + TOWER_WINDOW);
+  };
 
   // after clearing the selected floor, move the selection up to the new "next" floor
   const prevHighest = useRef(highest);
@@ -98,12 +113,22 @@ export function Tower() {
     }
   }, [ui.towerFocus]);
 
+  // a floor picked outside the drawn stretch brings the view to it
+  useEffect(() => {
+    if (sel < lo || sel > hi) viewFloor(sel);
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const y = floorY(Math.min(sel, shown), shown) * SCALE;
+    if (pageScroll.current) {
+      el.scrollTo({ top: pageScroll.current === 'top' ? 0 : el.scrollHeight });
+      pageScroll.current = null;
+      return;
+    }
+    const y = floorY(Math.min(hi, Math.max(lo, sel)), hi) * SCALE;
     el.scrollTo({ top: Math.max(0, y - el.clientHeight / 2 + 30), behavior: 'smooth' });
-  }, [sel, shown]);
+  }, [sel, lo, hi]);
 
   const info = floorInfo(sel);
   const access = floorAccess(s, sel);
@@ -237,9 +262,9 @@ export function Tower() {
         </div>
         <div className="tower-scroll" ref={scrollRef}>
           <div className="tower-art" style={{ width: TOWER_W * SCALE, height: H * SCALE, backgroundImage: `url(${artUrl})` }}>
-            {Array.from({ length: shown }, (_, i) => i + 1).map((f) => {
+            {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((f) => {
               const fi = floorInfo(f);
-              const y = floorY(f, shown) * SCALE;
+              const y = floorY(f, hi) * SCALE;
               const isNext = f === next;
               const locked = f > next;
               return (
@@ -263,9 +288,20 @@ export function Tower() {
                 </button>
               );
             })}
-            <div className="tower-top-label" style={{ top: 30 }}>
-              ??? <span className="tiny">구름 너머</span>
-            </div>
+            {summit ? (
+              <div className="tower-top-label" style={{ top: 30 }}>
+                ??? <span className="tiny">구름 너머</span>
+              </div>
+            ) : (
+              <button className="tower-page" style={{ top: 22 }} onClick={() => page('up')}>
+                ▲ 위층 보기 <span className="tiny">({hi + 1}층~)</span>
+              </button>
+            )}
+            {lo > 1 && (
+              <button className="tower-page" style={{ top: (TOP_H + (hi - lo + 1) * FLOOR_H) * SCALE + 16 }} onClick={() => page('down')}>
+                ▼ 아래층 보기 <span className="tiny">(~{lo - 1}층)</span>
+              </button>
+            )}
           </div>
         </div>
       </Win>
@@ -296,9 +332,10 @@ export function Tower() {
 
           <div className="sep" />
           <div className="small muted">첫 돌파 보상 {cleared && <span className="green-t">(획득 완료)</span>}</div>
+          <div className="tiny dim">한 층에서 얻는 EXP(몬스터 + 첫 돌파)는 다음 레벨까지 필요한 EXP의 1/4({towerExpCap(s).toLocaleString()})까지예요.</div>
           <div className="row wrap" style={{ gap: 10 }}>
             <span>
-              <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {info.firstClear.exp}
+              <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {firstClearExp(s, sel).toLocaleString()}
             </span>
             <span>
               <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {Math.floor(goldIncome(info.firstClear.gold) * catchUpGoldMult(s)).toLocaleString()} G

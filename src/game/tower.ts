@@ -6,7 +6,7 @@ import type { BgId, QuizQ, SlotSymbol } from '../data/world';
 import { QUIZ, SLOT_SYMBOLS, SLOT_WEIGHTS } from '../data/world';
 import type { Ctx } from './core';
 import { addItem, GameError, gainExp, gainGold, goldScale, sfx, toast } from './core';
-import { deriveStats, unlockStage } from './progression';
+import { deriveStats, expForLevel, levelFromExp, unlockStage } from './progression';
 import { pickBalanced } from './loot';
 import { hashStr, pick, seeded, weighted } from './rng';
 import type { GameState, ItemDef, RankId } from './types';
@@ -218,7 +218,22 @@ export function towerNextStep(s: GameState, from: number): TowerNext {
  * `auto` (the auto-climb): rewards × `mult` (items roll for their share), no toast / sound, and the floor
  * doesn't count for today's quests.
  */
-export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[] }): string[] {
+/** One tower floor — its monsters and its first-clear reward together — gives at most this share of a level. */
+export const TOWER_EXP_CAP = 0.25;
+
+/** Most EXP one floor can give at the player's level (a quarter of the way to the next level). */
+export function towerExpCap(s: GameState) {
+  const L = levelFromExp(s.player.totalExp);
+  return Math.max(1, Math.floor((expForLevel(L + 1) - expForLevel(L)) * TOWER_EXP_CAP));
+}
+
+/** First-clear EXP as paid (capped at a quarter of a level). */
+export function firstClearExp(s: GameState, f: number) {
+  return Math.min(floorInfo(f).firstClear.exp, towerExpCap(s));
+}
+
+/** `expBudget`: EXP the floor may still give (what its monsters gave already comes off the cap). */
+export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[] }, expBudget?: number): string[] {
   const lines: string[] = [];
   if (f !== s.tower.highestCleared + 1) {
     // repeat clear: no first-clear reward
@@ -233,7 +248,8 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: num
   s.tower.currentFloor = f + 1;
   s.tower.runs += 1;
   if (!auto) s.day.floorsCleared += 1;
-  const exp = gainExp(s, info.firstClear.exp * mult, 'other');
+  const budget = expBudget ?? towerExpCap(s) * mult;
+  const exp = gainExp(s, Math.min(info.firstClear.exp * mult, Math.max(0, budget)), 'other');
   const gold = gainGold(s, info.firstClear.gold * mult * cu);
   lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold.toLocaleString()} G`);
   for (const [id, q] of info.firstClear.items) {
