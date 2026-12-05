@@ -4,11 +4,15 @@ import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
 import { ATK_INFO, affinityOf, getCharacter, SKILL_KEYS } from '../../data/characters';
 import type { BattleEvent, BattleSetup, BattleState, PlayerAction } from '../../game/battle';
-import { activeSkills, createBattle, resolveTurn, skillState } from '../../game/battle';
+import { activeSkills, canTransform, createBattle, resolveTurn, skillState } from '../../game/battle';
+import { charBattleOpts } from '../../game/evolution';
+import { lookOf } from '../../render/heroFx';
+import { CharFace } from '../CharacterPanel';
+import { TRANSFORM } from '../../data/characters';
 import { removeEntry } from '../../game/core';
 import type { BattleResult } from '../../game/encounters';
 import { continueTower, finishBattle, startFieldBattle, startMineBattle, startTowerBattle } from '../../game/encounters';
-import { deriveStats } from '../../game/progression';
+import { charStageOf, deriveStats } from '../../game/progression';
 import { towerNextStep } from '../../game/tower';
 import { PETS } from '../../data/pets';
 import { awakenLevel } from '../../data/gems';
@@ -35,7 +39,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   const battleRef = useRef<BattleState | null>(null);
   const [battle, setBattle] = useState<BattleState>(() => {
     const st = getState();
-    const b = createBattle(setup, deriveStats(st), st.player.hp, st.player.mp, st.player.gold, st.player.activeCharacter, deployedPets(st));
+    const b = createBattle(setup, deriveStats(st), st.player.hp, st.player.mp, st.player.gold, st.player.activeCharacter, deployedPets(st), charBattleOpts(st));
     battleRef.current = b;
     return b;
   });
@@ -69,7 +73,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.reduceMotion = st.settings.reduceMotion;
     scene.speed = speed;
     scene.setBackground(setup.bg);
-    scene.setHero(heroSprite(st), heroPalette(st), heroAura(st));
+    scene.setHero(heroSprite(st), heroPalette(st), heroAura(st), lookOf(st.player.activeCharacter, charStageOf(st, st.player.activeCharacter)));
     scene.setPets(deployedPets(st).map((p) => ({ kind: p.kind, secret: p.rarity === 'secret', awaken: awakenLevel(p) })));
     scene.setMonster(battle.monster, true);
     playSfx('door');
@@ -151,6 +155,15 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pSkill':
         playSfx(ev.ult ? 'ultimate' : 'skill');
+        await scene.play(ev);
+        return;
+      case 'pTransform':
+        playSfx('ultimate');
+        setTimeout(() => playSfx('gachaLegend'), 560 / scene.speed);
+        await scene.play(ev);
+        return;
+      case 'mStun':
+        playSfx(ev.skip ? 'confirm' : 'magic');
         await scene.play(ev);
         return;
       case 'petSkill':
@@ -285,8 +298,21 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
       const k = e.code.startsWith('Key') ? e.code.slice(3) : e.key.toUpperCase();
       const cur = battleRef.current;
       if ((SKILL_KEYS as string[]).includes(k) && cur) {
-        const sk = activeSkills(cur.player.charId).find((x) => x.key === k);
+        const sk = activeSkills(cur.player.charId, cur.player.stage).find((x) => x.key === k);
         if (sk && skillState(cur, sk).ready) void doAction({ type: 'skill', skillId: sk.id });
+        return;
+      }
+      // T: transform into the next unlocked form (the chaos witch only)
+      if (k === 'T' && cur && (cur.player.forms?.length ?? 0) > 1) {
+        const forms = cur.player.forms!;
+        const i = forms.indexOf(cur.player.charId);
+        for (let j = 1; j < forms.length; j++) {
+          const f = forms[(i + j) % forms.length];
+          if (canTransform(cur, f)) {
+            void doAction({ type: 'transform', form: f });
+            break;
+          }
+        }
         return;
       }
       if (e.key === '1') void doAction({ type: 'attack' });
@@ -337,7 +363,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
 
   const def = getMonster(mon.defId);
   const ch = getCharacter(battle.player.charId);
-  const skills = ch.skills;
+  const skills = activeSkills(battle.player.charId, battle.player.stage);
   const aff = affinityOf(mon.defId);
   const items = useMemo(() => s.inventory.filter((e) => getItem(e.itemId).battle), [s.inventory]);
   const isBoss = mon.boss;
@@ -453,6 +479,34 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                   {ATK_INFO[ch.type].ko} 유형
                 </span>
               </div>
+              {(p.forms?.length ?? 0) > 1 && (
+                <div className="form-bar">
+                  <span className="tiny form-bar-lbl">
+                    변신 <span className="kbd">T</span>
+                    {(p.cooldowns.transform || 0) > 0 && <b className="red-t"> 쿨 {p.cooldowns.transform}</b>}
+                  </span>
+                  {p.forms!.map((f) => {
+                    const fc = getCharacter(f);
+                    const cur = f === p.charId;
+                    return (
+                      <button
+                        key={f}
+                        className={`form-btn ${cur ? 'on' : ''}`}
+                        style={{ ['--tc' as string]: fc.color } as React.CSSProperties}
+                        disabled={busy || !canTransform(battle, f)}
+                        title={`${fc.title} ${fc.name} — ${ATK_INFO[fc.type].ko} 유형\n변신은 턴을 쓰지 않아요. (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴, 재사용 ${TRANSFORM.cd}턴)`}
+                        onClick={() => {
+                          playSfx('select');
+                          void doAction({ type: 'transform', form: f });
+                        }}
+                      >
+                        <CharFace ch={fc} size={2} />
+                        <span className="tiny">{fc.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="skill-bar">
                 {skills.map((sk) => {
                   const st = skillState(battle, sk);

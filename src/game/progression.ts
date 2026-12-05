@@ -1,5 +1,6 @@
 import { getItem } from '../data/items';
 import { getCharacter } from '../data/characters';
+import { charStatMult, effectiveStage, stageBonus } from '../data/evolution';
 import { computeRank, computeUnlockStage } from '../data/ranks';
 import { STUDY_SECONDS_PER_TRAINING_POINT } from '../data/subjects';
 import { weaponPassive } from '../data/weapons';
@@ -147,7 +148,11 @@ export function deriveStats(state: GameState): DerivedStats {
   const int = stat('int');
   const dex = stat('dex');
   const luk = stat('luk');
-  const ch = getCharacter(state.player.activeCharacter).mods;
+  const cdef = getCharacter(state.player.activeCharacter);
+  const stage = charStageOf(state, cdef.id);
+  const sm = charStatMult(cdef, stage);
+  const sb = stageBonus(effectiveStage(cdef, stage));
+  const ch = { hp: cdef.mods.hp * sm, def: cdef.mods.def * sm, atk: cdef.mods.atk * sm, matk: cdef.mods.matk * sm, crit: cdef.mods.crit + sb.crit };
   const maxHp = Math.round((90 + level * 10 + str * 3 + (gear.hp || 0)) * ch.hp * (1 + (gear.hpPct || 0) / 100));
   const maxMp = Math.round((15 + level * 2 + int * 1.2 + (gear.mp || 0)) * (1 + (gear.mpPct || 0) / 100));
   // Attack grows in proportion to level: every level adds +10 ATK / +10 MATK,
@@ -160,13 +165,20 @@ export function deriveStats(state: GameState): DerivedStats {
   const expBonus = (gear.expBonus || 0) + streakExpBonus(state.streak.current);
   const goldBonus = Math.round((luk * 0.3 + (gear.goldBonus || 0)) * 10) / 10;
   const pierce = Math.min(COMBAT_CAPS.pierce, Math.max(0, gear.pierce || 0)) / 100;
-  const lifesteal = Math.min(COMBAT_CAPS.lifesteal, Math.max(0, gear.lifesteal || 0));
-  const mpSave = Math.min(COMBAT_CAPS.mpSave, Math.max(0, gear.mpSave || 0));
+  // evolution bonuses come on top of the equipment caps
+  const lifesteal = Math.min(COMBAT_CAPS.lifesteal, Math.max(0, gear.lifesteal || 0)) + sb.lifesteal;
+  const mpSave = Math.min(COMBAT_CAPS.mpSave, Math.max(0, gear.mpSave || 0) + sb.mpSave);
   const dodge = Math.min(COMBAT_CAPS.dodge, Math.max(0, gear.dodge || 0));
-  const dmgReduce = Math.min(COMBAT_CAPS.dmgReduce, Math.max(0, gear.dmgReduce || 0));
-  const dmgPct = gear.dmg || 0;
+  const dmgReduce = Math.min(COMBAT_CAPS.dmgReduce, Math.max(0, gear.dmgReduce || 0)) + sb.dmgReduce;
+  const dmgPct = (gear.dmg || 0) + sb.dmg;
   const typeDmg = { phys: gear.physDmg || 0, magic: gear.magicDmg || 0, fire: gear.fireDmg || 0, poison: gear.poisonDmg || 0, holy: gear.holyDmg || 0 };
+  typeDmg[cdef.type] += sb.typeDmg;
   return { level, str, int, dex, luk, maxHp, maxMp, atk, matk, def, crit, critDmg, expBonus, goldBonus, pierce, lifesteal, dmgPct, typeDmg, mpSave, dodge, dmgReduce, base, training, gear };
+}
+
+/** Evolution stage of a character (0 for characters that never evolved). */
+export function charStageOf(state: GameState, id: string) {
+  return Math.max(0, Math.min(4, state.charStage?.[id] ?? 0));
 }
 
 export function bossCount(state: GameState) {

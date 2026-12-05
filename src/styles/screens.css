@@ -4210,3 +4210,282 @@ body.reduce-motion .god-reveal .gr-rays {
   opacity: 1;
   transform: none;
 }
+
+/* ═════════════ CHARACTER EVOLUTION · CHAOS WITCH ═════════════ */
+.evo-face {
+  --c1: #adb5bd;
+  --c2: #dee2e6;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.evo-face img {
+  display: block;
+}
+.evo-face.s1 > img:last-child {
+  filter: drop-shadow(0 0 3px var(--c1));
+}
+.evo-face.s2 > img:last-child {
+  filter: drop-shadow(1px 0 0 var(--c1)) drop-shadow(-1px 0 0 var(--c1)) drop-shadow(0 0 5px var(--c1));
+}
+.evo-face.s3 > img:last-child {
+  filter: drop-shadow(1px 0 0 var(--c1)) drop-shadow(-1px 0 0 var(--c1)) drop-shadow(0 -1px 0 var(--c2)) drop-shadow(0 0 8px var(--c1));
+  animation: evoPulse 1.8s ease-in-out infinite;
+}
+.evo-face.s4 > img:last-child {
+  filter: drop-shadow(1px 0 0 var(--c1)) drop-shadow(-1px 0 0 var(--c1)) drop-shadow(0 -1px 0 #fff3bf) drop-shadow(0 0 10px var(--c1)) drop-shadow(0 0 18px rgba(255, 212, 59, 0.5));
+  animation: evoPulse 1.4s ease-in-out infinite;
+}
+.evo-face.witch > img:last-child,
+.evo-face.form > img:last-child {
+  filter: drop-shadow(1px 0 0 var(--c1)) drop-shadow(-1px 0 0 var(--c1)) drop-shadow(0 0 8px var(--c1)) drop-shadow(0 0 16px color-mix(in srgb, var(--c1) 60%, transparent));
+  animation: evoPulse 1.6s ease-in-out infinite;
+}
+.evo-crown {
+  position: absolute;
+  top: -22%;
+  left: 50%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 0 4px #ffd43b);
+  animation: grFloat 2.2s ease-in-out infinite;
+}
+@keyframes evoPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.86; }
+}
+.stage-badge {
+  --c1: #adb5bd;
+  display: inline-block;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  color: #000;
+  background: var(--c1);
+  box-shadow: 0 0 0 1px #000;
+  white-space: nowrap;
+}
+.stage-badge.sm {
+  font-size: 9px;
+  line-height: 13px;
+  padding: 0 4px;
+}
+.stage-badge.s4 {
+  background: linear-gradient(90deg, #fff3bf, #ffd43b, #ff922b, #ffd43b, #fff3bf);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+  box-shadow: 0 0 0 1px #000, 0 0 6px rgba(255, 212, 59, 0.8);
+}
+.stage-badge.chaos {
+  color: #fff;
+  background: linear-gradient(90deg, #ff3d7f, #9d4edd, #4dd8ff, #b197fc, #ffa94d, #38d9a9, #ff3d7f);
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+  text-shadow: 0 1px 0 #000;
+}
+.char-card .stage-badge {
+  margin-top: 1px;
+}
+.char-card.witch,
+.char-card.form {
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--tc) 22%, transparent), #070a1e 70%);
+}
+.skill-row.evo {
+  box-shadow: inset 2px 0 0 #ffd43b;
+  background: linear-gradient(90deg, rgba(255, 212, 59, 0.12), transparent 60%);
+}
+.form-note {
+  padding: 5px 7px;
+  background: rgba(255, 61, 127, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 61, 127, 0.45);
+}
+.evo-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+.evo-row {
+  --c1: #adb5bd;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c1) 14%, #070a1e), #070a1e 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 55%, #000);
+}
+.evo-row.locked {
+  opacity: 0.6;
+}
+.evo-row.s4 {
+  box-shadow: inset 0 0 0 1px #ffd43b, 0 0 10px rgba(255, 212, 59, 0.3);
+}
+.evo-row-face {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.evo-row-face.silhouette img {
+  filter: brightness(0) opacity(0.6);
+}
+.evo-pips {
+  display: flex;
+  gap: 3px;
+}
+.evo-pips i {
+  --c1: #adb5bd;
+  width: 22px;
+  height: 5px;
+  background: #1b2045;
+  box-shadow: 0 0 0 1px #000;
+}
+.evo-pips i.on {
+  background: var(--c1);
+  box-shadow: 0 0 0 1px #000, 0 0 5px var(--c1);
+}
+.fusion-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  margin-bottom: 6px;
+  background: radial-gradient(circle at 75% 50%, rgba(255, 61, 127, 0.16), transparent 60%), #070a1e;
+  box-shadow: inset 0 0 0 1px rgba(255, 61, 127, 0.4);
+}
+.fusion-box.ready {
+  box-shadow: inset 0 0 0 2px #ff3d7f, 0 0 14px rgba(255, 61, 127, 0.5);
+  animation: evoPulse 1.4s ease-in-out infinite;
+}
+.fusion-box .arrow {
+  color: #ff9ec4;
+  font-weight: 700;
+}
+.fusion-box .fusion-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+}
+.fusion-box .silhouette img {
+  filter: brightness(0) opacity(0.6);
+}
+.evo-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-top: 6px;
+}
+.form-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 3px 4px;
+  background: linear-gradient(90deg, rgba(255, 61, 127, 0.18), rgba(157, 78, 221, 0.12), transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 61, 127, 0.4);
+}
+.form-bar-lbl {
+  font-weight: 700;
+  color: #ff9ec4;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.form-btn {
+  --tc: #ff3d7f;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px 1px 2px;
+  border: none;
+  cursor: pointer;
+  color: var(--text);
+  background: color-mix(in srgb, var(--tc) 18%, #0b1030);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 70%, #000);
+}
+.form-btn img {
+  width: 24px;
+  height: 24px;
+}
+.form-btn.on {
+  background: color-mix(in srgb, var(--tc) 40%, #0b1030);
+  box-shadow: inset 0 0 0 2px var(--tc), 0 0 8px var(--tc);
+}
+.form-btn:hover:not(:disabled) {
+  filter: brightness(1.3);
+}
+.form-btn:disabled:not(.on) {
+  cursor: not-allowed;
+  filter: grayscale(0.6) brightness(0.65);
+}
+/* the evolution / fusion ceremony re-colours the GOD reveal */
+.evo-reveal .gr-bg {
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--c1) 45%, #000) 0%, #0b0518 45%, #020108 80%);
+}
+.evo-reveal .gr-rays {
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--c1) 60%, transparent) 0deg 4deg, transparent 4deg 12deg, color-mix(in srgb, var(--c2) 45%, transparent) 12deg 15deg, transparent 15deg 26deg);
+}
+.evo-reveal .gr-rays2 {
+  filter: none;
+}
+.evo-reveal .gr-ring {
+  box-shadow: 0 0 0 3px var(--c2), 0 0 18px 4px var(--c1), inset 0 0 14px rgba(255, 255, 255, 0.8);
+}
+.evo-reveal .gr-ring.r2 {
+  box-shadow: 0 0 0 3px var(--c1), 0 0 18px 4px var(--c1);
+}
+.evo-reveal .gr-ring.r3 {
+  box-shadow: 0 0 0 3px #ffffff, 0 0 18px 4px var(--c2);
+}
+.evo-reveal .gr-flash {
+  background: radial-gradient(circle at 50% 45%, #fff 0%, var(--c2) 35%, color-mix(in srgb, var(--c1) 60%, transparent) 60%, transparent 85%);
+}
+.evo-reveal .gr-halo {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, color-mix(in srgb, var(--c1) 55%, transparent) 35%, transparent 70%);
+}
+.evo-reveal .gr-title {
+  font-size: clamp(40px, 10vw, 84px);
+  background: linear-gradient(90deg, #ffffff, var(--c2), var(--c1), #ffffff, var(--c1), var(--c2), #ffffff);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 6px var(--c1)) drop-shadow(0 0 18px var(--c1));
+}
+.evo-reveal.k-witch .gr-title,
+.evo-reveal.k-form .gr-title {
+  background: linear-gradient(90deg, #fff, #ff3d7f, #9d4edd, #4dd8ff, #b197fc, #ffa94d, #38d9a9, #ff3d7f, #fff);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.evo-reveal .gr-sub {
+  color: #fff;
+  text-shadow: 0 0 6px var(--c1), 0 0 14px var(--c1);
+}
+.evo-reveal .gr-info {
+  box-shadow: inset 0 0 0 1px var(--c1), 0 0 16px color-mix(in srgb, var(--c1) 45%, transparent);
+}
+.evo-pet {
+  width: auto;
+  height: auto;
+  padding: 24px;
+}
+@media (max-width: 560px) {
+  .evo-row-face {
+    width: 40px;
+    height: 40px;
+  }
+  .evo-pips i {
+    width: 16px;
+  }
+}
+body.reduce-motion .evo-face img,
+body.reduce-motion .stage-badge,
+body.reduce-motion .fusion-box {
+  animation: none !important;
+}

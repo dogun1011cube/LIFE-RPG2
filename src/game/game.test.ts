@@ -698,7 +698,7 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
     expect(() => run(s, (d, c) => setActiveCharacter(d, c, 'mage'))).toThrow();
   });
 
-  it('the character banner gives shards; 50 shards unlock a character, never duplicates', () => {
+  it('the character banner gives shards; 50 shards unlock a character, then copies for evolution', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => void (d.player.gold = 10_000_000));
     // one pull: shards of a locked character, nothing unlocked yet
@@ -720,9 +720,12 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
       for (const id of lockedCharacters(s)) if (charShards(s, id) >= CHAR_GACHA.shardsToUnlock) s = run(s, (d, c) => unlockCharacter(d, c, id)).s;
     }
     expect([...s.ownedCharacters].sort()).toEqual(['cleric', 'mage', 'pyro', 'swordsman', 'toxin']);
-    expect(Object.values(s.charShards).every((n) => n === 0)).toBe(true); // spent / converted on unlock
-    // with everyone owned the banner closes and owned characters never get shards
-    expect(() => run(s, (d, c) => charGachaPull(d, c, 1))).toThrow('모든 캐릭터');
+    // with everyone owned the banner keeps going: owned characters' shards become copies (50 = 1)
+    const before = Object.values(s.charShards).reduce((a, b) => a + b, 0);
+    const r3 = run(s, (d, c) => charGachaPull(d, c, 10));
+    expect(r3.out.every((x) => x.owned)).toBe(true);
+    expect(Object.values(r3.s.charShards).reduce((a, b) => a + b, 0)).toBe(before + r3.out.reduce((a, x) => a + x.shards, 0));
+    expect(r3.s.ownedCharacters.length).toBe(5);
     // the equipment banner never gives characters
     const r2 = run(s, (d, c) => gachaPull(d, c, 10));
     expect(r2.out.some((x) => getItem(x.itemId).category === 'character')).toBe(false);
@@ -730,14 +733,15 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
     expect(s2.player.activeCharacter).toBe('cleric');
   });
 
-  it('leftover shards above 50 turn into gold on unlock', () => {
-    const s = produce(createNewGame('t'), (d) => void (d.charShards = { mage: 57 }));
+  it('shards above 50 stay as copies on unlock (no gold conversion for heroes)', () => {
+    const s = produce(createNewGame('t'), (d) => void (d.charShards = { mage: 157 }));
     const gold0 = s.player.gold;
     const { s: s1, out } = run(s, (d, c) => unlockCharacter(d, c, 'mage'));
     expect(s1.ownedCharacters).toContain('mage');
-    expect(out.leftover).toBe(7);
-    expect(s1.player.gold).toBeGreaterThan(gold0);
-    expect(s1.charShards.mage).toBe(0);
+    expect(out.leftover).toBe(107);
+    expect(out.refund).toBe(0);
+    expect(s1.player.gold).toBe(gold0);
+    expect(s1.charShards.mage).toBe(107); // 2 copies + 7
   });
 
   it('skills cost MP, go on cooldown, and are blocked until ready', () => {
@@ -1247,7 +1251,10 @@ describe('admin: max out', () => {
     expect(currentRank(s)).toBe('SSS');
     expect(unlockStage(s)).toBe('SSS');
     expect(s.tower.highestCleared).toBe(100);
-    expect(s.ownedCharacters.length).toBe(CHARACTERS.length);
+    // every hero at Legendary is kept, plus the chaos witch and all five forms (she leads)
+    expect(s.ownedCharacters.length).toBe(CHARACTERS.length + 6);
+    expect(s.player.activeCharacter).toBe('witch');
+    for (const c of CHARACTERS) expect(s.charStage[c.id]).toBe(4);
     // pets: GOD leads, the Universal Angel & Devil fill both party slots, all fully awakened
     expect(s.player.petSlots).toBe(PET_SLOT_MAX);
     expect(deployedPets(s).map((p) => [p.kind, p.rarity])).toEqual([

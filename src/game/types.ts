@@ -375,6 +375,8 @@ export interface GameState {
   pets: PetEntry[];
   /** Character shards collected from the character summon (character id → count). */
   charShards: Record<string, number>;
+  /** Evolution stage per base character (0 기본 … 4 Legendary). Missing = 0. */
+  charStage: Record<string, number>;
   /** Training ground auto-hunt: when the current hunt started (null = not hunting). */
   idle: { startedAt: number | null };
   /** Daily attendance (출석 보상): one claim per RPG day, 7-day cycle. */

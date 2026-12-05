@@ -3,7 +3,8 @@ import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
-import { CHARACTERS, getCharacter } from '../data/characters';
+import { CHARACTERS, FORM_SHARDS, getCharacter, isFormId, WITCH } from '../data/characters';
+import { charSummonPool } from './evolution';
 import { pick, uid as makeUid, weighted } from './rng';
 import { pushHistory } from './shop';
 import { withBulkPremium } from '../data/world';
@@ -458,8 +459,17 @@ export interface CharPullResult {
   shards: number;
   /** Shards of this character after the pull. */
   total: number;
-  /** The character can now be unlocked (50+ shards). */
+  /** The character can now be unlocked (50+ shards, forms 500+). */
   ready: boolean;
+  /** Shards needed to unlock (50, or 500 for a witch form). */
+  need: number;
+  /** Already owned: the shards count toward copies (50 = 1) for evolution. */
+  owned: boolean;
+}
+
+/** Shards a character needs to be unlocked. */
+export function unlockShards(id: string) {
+  return isFormId(id) ? FORM_SHARDS : CHAR_GACHA.shardsToUnlock;
 }
 
 /** Characters (ids) the player does not own yet, in roster order. */
@@ -482,24 +492,28 @@ export function shardRollRarity(n: number): Rarity {
 }
 
 export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullResult[] {
-  if (!lockedCharacters(s).length) throw new GameError('이미 모든 캐릭터를 보유하고 있어요!');
+  const pool0 = charSummonPool(s);
+  if (!pool0.ids.length) throw new GameError(pool0.done ?? '소환할 캐릭터가 없어요.');
   spendGold(s, count === 10 ? CHAR_GACHA.multi : CHAR_GACHA.single);
   if (!s.charShards) s.charShards = {};
   const out: CharPullResult[] = [];
   for (let i = 0; i < count; i++) {
-    // characters still short of 50 shards come first; once every locked one is ready, shards keep stacking
-    const locked = lockedCharacters(s);
-    const short = locked.filter((id) => charShards(s, id) < CHAR_GACHA.shardsToUnlock);
-    const charId = pick(ctx.rng, short.length ? short : locked);
+    // locked characters short of their unlock shards come first; then copies for evolution
+    // (after the chaos witch: her five forms, 500 shards each)
+    const pool = charSummonPool(s).ids;
+    const charId = pick(ctx.rng, pool.length ? pool : pool0.ids);
     let shards = weighted(ctx.rng, CHAR_GACHA.shardRolls);
     if (count === 10 && i === count - 1 && !out.some((r) => r.shards >= CHAR_GACHA.multiGuarantee) && shards < CHAR_GACHA.multiGuarantee) shards = CHAR_GACHA.multiGuarantee;
     const before = charShards(s, charId);
     s.charShards[charId] = before + shards;
     const total = s.charShards[charId];
-    const ready = total >= CHAR_GACHA.shardsToUnlock;
-    if (ready && before < CHAR_GACHA.shardsToUnlock) toast(ctx, 'item', '캐릭터 해금 가능!', `${getCharacter(charId).title} ${getCharacter(charId).name} 조각 ${total}/${CHAR_GACHA.shardsToUnlock}`);
+    const owned = s.ownedCharacters.includes(charId);
+    const need = unlockShards(charId);
+    const ready = !owned && total >= need;
+    if (ready && before < need) toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${getCharacter(charId).title} ${getCharacter(charId).name} 조각 ${total}/${need}`);
+    if (owned && Math.floor(total / 50) > Math.floor(before / 50)) toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
     s.gacha.history.unshift({ at: ctx.now, itemId: 'shard:' + charId, rarity: shardRollRarity(shards), banner: 'char' });
-    out.push({ charId, shards, total, ready });
+    out.push({ charId, shards, total, ready, need, owned });
   }
   s.gacha.history = s.gacha.history.slice(0, 200);
   s.gacha.charPulls += count;
@@ -508,20 +522,31 @@ export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullRe
   return out;
 }
 
-/** Spends 50 shards to unlock a character; shards above 50 turn into gold. */
+/**
+ * Spends the unlock shards (50, a witch form 500) to unlock a character. Base characters keep the
+ * spare shards as copies for evolution; a form's spare shards turn into gold.
+ */
 export function unlockCharacter(s: GameState, ctx: Ctx, charId: string) {
   const ch = getCharacter(charId);
+  if (ch.id !== charId || ch.tier === 'witch') throw new GameError('해금할 수 없는 캐릭터입니다.');
   if (s.ownedCharacters.includes(charId)) throw new GameError('이미 보유한 캐릭터입니다.');
+  const form = isFormId(charId);
+  if (form && !s.ownedCharacters.includes(WITCH.id)) throw new GameError('혼돈의 마녀가 있어야 변신 형태를 해금할 수 있어요.');
+  if (!form && s.ownedCharacters.includes(WITCH.id)) throw new GameError('이미 혼돈의 마녀로 융합된 캐릭터입니다.');
+  const need = unlockShards(charId);
   const have = charShards(s, charId);
-  if (have < CHAR_GACHA.shardsToUnlock) throw new GameError(`조각이 부족해요. (${have}/${CHAR_GACHA.shardsToUnlock})`);
-  const leftover = have - CHAR_GACHA.shardsToUnlock;
-  s.charShards[charId] = 0;
+  if (have < need) throw new GameError(`조각이 부족해요. (${have}/${need})`);
+  const leftover = have - need;
   s.ownedCharacters.push(charId);
   const itemId = ITEMS.find((i) => i.character === charId)?.id;
   if (itemId && !s.discovered.includes(itemId)) s.discovered.push(itemId);
   let refund = 0;
-  if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
-  toast(ctx, 'item', 'NEW CHARACTER!', `${ch.title} ${ch.name} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : ''}`);
+  if (form) {
+    s.charShards[charId] = 0;
+    if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
+  } else s.charShards[charId] = leftover;
+  const copies = form ? 0 : Math.floor(leftover / 50);
+  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${ch.title} ${ch.name} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
   sfx(ctx, 'gachaLegend');
   return { leftover, refund };
 }

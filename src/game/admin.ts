@@ -1,4 +1,5 @@
-import { ATK_INFO, CHARACTERS, getCharacter } from '../data/characters';
+import { ATK_INFO, CHARACTERS, FORM_IDS, getCharacter, WITCH } from '../data/characters';
+import { STAGE_MAX } from '../data/evolution';
 import { getItem, ITEMS } from '../data/items';
 import { FLOOR_BOSSES, MONSTERS } from '../data/monsters';
 import { AWAKEN_MAX, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, runeId, STAR_MAX } from '../data/gems';
@@ -36,7 +37,12 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
   for (const id of Object.values(FLOOR_BOSSES)) if (!s.stats.bossesDefeated.includes(id)) s.stats.bossesDefeated.push(id);
   for (const m of MONSTERS) if (m.boss && !s.stats.bossesDefeated.includes(m.id)) s.stats.bossesDefeated.push(m.id);
   // characters, cosmetics, codex
+  // every hero at Legendary (kept — nothing is deleted), plus the chaos witch with all five forms
   for (const c of CHARACTERS) if (!s.ownedCharacters.includes(c.id)) s.ownedCharacters.push(c.id);
+  if (!s.charStage) s.charStage = {};
+  for (const c of CHARACTERS) s.charStage[c.id] = STAGE_MAX;
+  for (const id of [WITCH.id, ...FORM_IDS]) if (!s.ownedCharacters.includes(id)) s.ownedCharacters.push(id);
+  s.player.activeCharacter = WITCH.id;
   for (const it of ITEMS) {
     if (it.category === 'cosmetic' && !s.ownedCosmetics.includes(it.id)) s.ownedCosmetics.push(it.id);
     if (!s.discovered.includes(it.id)) s.discovered.push(it.id);
