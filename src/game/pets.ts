@@ -3,7 +3,7 @@ import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
-import { CHARACTERS, FORM_SHARDS, getCharacter, isFormId, WITCH } from '../data/characters';
+import { CHARACTERS, FORM_SHARDS, fullName, getCharacter, isFormId, WITCH } from '../data/characters';
 import { charSummonPool } from './evolution';
 import { pick, uid as makeUid, weighted } from './rng';
 import { pushHistory } from './shop';
@@ -510,7 +510,7 @@ export function charGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): CharPullRe
     const owned = s.ownedCharacters.includes(charId);
     const need = unlockShards(charId);
     const ready = !owned && total >= need;
-    if (ready && before < need) toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${getCharacter(charId).title} ${getCharacter(charId).name} 조각 ${total}/${need}`);
+    if (ready && before < need) toast(ctx, 'item', isFormId(charId) ? '변신 형태 해금 가능!' : '캐릭터 해금 가능!', `${fullName(getCharacter(charId))} 조각 ${total}/${need}`);
     if (owned && Math.floor(total / 50) > Math.floor(before / 50)) toast(ctx, 'item', '복제본 +1', `${getCharacter(charId).name} 복제본 ${Math.floor(total / 50)}명`);
     s.gacha.history.unshift({ at: ctx.now, itemId: 'shard:' + charId, rarity: shardRollRarity(shards), banner: 'char' });
     out.push({ charId, shards, total, ready, need, owned });
@@ -546,7 +546,7 @@ export function unlockCharacter(s: GameState, ctx: Ctx, charId: string) {
     if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
   } else s.charShards[charId] = leftover;
   const copies = form ? 0 : Math.floor(leftover / 50);
-  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${ch.title} ${ch.name} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
+  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${fullName(ch)} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
   sfx(ctx, 'gachaLegend');
   return { leftover, refund };
 }

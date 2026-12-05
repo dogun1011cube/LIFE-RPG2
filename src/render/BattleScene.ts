@@ -1694,13 +1694,15 @@ export class BattleScene {
     // the line, typed out as a subtitle under the top bar
     if (cp.line && now >= cp.t0 + cp.lineAt) {
       const chars = [...cp.line];
-      const shown = Math.min(chars.length, Math.floor(((now - cp.t0 - cp.lineAt) * this.speed) / 45));
+      // type it out in about 1.8 s however long the line is (18~45 ms a letter)
+      const perChar = Math.max(18, Math.min(45, 1800 / chars.length));
+      const shown = Math.min(chars.length, Math.floor(((now - cp.t0 - cp.lineAt) * this.speed) / perChar));
       ctx.font = 'bold 8px Galmuri11, monospace';
       const lines: string[] = [];
       let cur = '';
       for (const w of cp.line.split(' ')) {
         const next = cur ? `${cur} ${w}` : w;
-        if (ctx.measureText(`「${next}」`).width > 220 && cur) {
+        if (ctx.measureText(`“${next}”`).width > 228 && cur) {
           lines.push(cur);
           cur = w;
         } else cur = next;
@@ -1708,7 +1710,7 @@ export class BattleScene {
       lines.push(cur);
       let left = shown;
       const y0 = barH + 9;
-      const boxW = Math.min(236, Math.max(...lines.map((l) => ctx.measureText(`「${l}」`).width)) + 12);
+      const boxW = Math.min(236, Math.max(...lines.map((l) => ctx.measureText(`“${l}”`).width)) + 12);
       ctx.globalAlpha = a * 0.6;
       ctx.fillStyle = '#05040c';
       ctx.fillRect(Math.round(VW / 2 - boxW / 2), y0 - 7, Math.round(boxW), lines.length * 11 + 3);
@@ -1716,9 +1718,9 @@ export class BattleScene {
       lines.forEach((l, i) => {
         const part = [...l].slice(0, Math.max(0, left)).join('');
         left -= [...l].length + 1;
-        const txt = (i === 0 ? '「' : '') + part + (i === lines.length - 1 && shown >= chars.length ? '」' : '');
+        const txt = (i === 0 ? '“' : '') + part + (i === lines.length - 1 && shown >= chars.length ? '”' : '');
         ctx.textAlign = 'left';
-        const full = (i === 0 ? '「' : '') + l + (i === lines.length - 1 ? '」' : '');
+        const full = (i === 0 ? '“' : '') + l + (i === lines.length - 1 ? '”' : '');
         const x = Math.round(VW / 2 - ctx.measureText(full).width / 2);
         ctx.strokeText(txt, x, y0 + i * 11);
         ctx.fillStyle = '#fff4d6';

@@ -2,7 +2,7 @@ import { getMonster } from '../data/monsters';
 import type { MSkill } from '../data/monsterSkills';
 import { monsterSkills } from '../data/monsterSkills';
 import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
-import { affinityMult, affinityOf, ATK_INFO, getCharacter, INFINITY_STONES, skillMp, TRAIT, TRANSFORM } from '../data/characters';
+import { affinityMult, affinityOf, ATK_INFO, fullName, getCharacter, INFINITY_STONES, skillMp, TRAIT, TRANSFORM } from '../data/characters';
 import { charSkillMult, stageSkills } from '../data/evolution';
 import type { BgId } from '../data/world';
 import type { PetAction, PetKind, PetRarity } from '../data/pets';
@@ -523,7 +523,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   if (skill.reactor) {
     const e = p.reactor ?? 0;
     traitMult *= 1 + e / 100;
-    if (e > 0) ev.push({ k: 'text', text: `아크 리액터 출력 ${e}%! (피해 ×${(1 + e / 100).toFixed(1)})`, tone: 'good' });
+    if (e > 0) ev.push({ k: 'text', text: `Arc Reactor 출력 ${e}%! (피해 ×${(1 + e / 100).toFixed(1)})`, tone: 'good' });
     p.reactor = 0;
     ev.push({ k: 'trait', kind: 'reactor', value: 0 });
   }
@@ -537,7 +537,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     if (stonesHeld >= 6) traitMult *= 2;
   }
   if (skill.council && (p.variants ?? 0) > 0) {
-    ev.push({ k: 'text', text: `캉 협의회 소집! 다른 시간대의 캉 ${p.variants}명이 함께 공격한다!`, tone: 'good' });
+    ev.push({ k: 'text', text: `Council of Kangs 소집! 다른 시간대의 Kang ${p.variants}명이 함께 공격한다!`, tone: 'good' });
   }
   if (skill.power) {
     for (let i = 0; i < hits; i++) {
@@ -554,7 +554,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
       });
     }
     if (skill.cycleTypes) {
-      if (total > 0) ev.push({ k: 'text', text: '스톤의 힘이 차례로 몰아친다!', tone: 'good' });
+      if (total > 0) ev.push({ k: 'text', text: 'Infinity Stone의 힘이 차례로 몰아친다!', tone: 'good' });
     } else if (total > 0 && affinityOf(m.defId).weak.includes(p.atkType)) ev.push({ k: 'text', text: '약점을 찔렀다!', tone: 'good' });
     else if (total > 0 && affinityOf(m.defId).resist.includes(p.atkType)) ev.push({ k: 'text', text: '내성 때문에 피해가 줄었다…', tone: 'info' });
     else if (total > 0 && affinityOf(m.defId).immune.includes(p.atkType)) ev.push({ k: 'text', text: '거의 통하지 않는다…', tone: 'info' });
@@ -585,19 +585,19 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     b.stats.dmgDealt += dmg;
     b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
     const pct = `현재 HP ${Math.round(cut * (m.boss ? 35 : 100))}%${m.boss ? ' · 보스 저항' : ''}`;
-    ev.push({ k: 'text', text: skill.snap ? `딱. 스톤 ${stonesHeld}개의 힘으로 존재가 먼지가 되어 흩어진다! (${pct})` : `존재가 지워진다! (${pct})`, tone: 'good' });
+    ev.push({ k: 'text', text: skill.snap ? `딱. Infinity Stone ${stonesHeld}개의 힘으로 존재가 먼지가 되어 흩어진다! (${pct})` : `존재가 지워진다! (${pct})`, tone: 'good' });
     ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: hits, aff: null, type: p.atkType, cut: true });
   }
   if (skill.snap) {
-    if (stonesHeld === 0) ev.push({ k: 'text', text: '스톤이 하나도 없다… 그냥 손가락을 튕겼을 뿐이다.', tone: 'info' });
-    else ev.push({ k: 'text', text: stonesHeld >= 6 ? '완전한 핑거 스냅! 건틀릿이 타 버렸다… 스톤을 다시 모아야 한다.' : `스톤 ${stonesHeld}개를 모두 썼다.`, tone: stonesHeld >= 6 ? 'good' : 'info' });
+    if (stonesHeld === 0) ev.push({ k: 'text', text: 'Infinity Stone이 하나도 없다… 그냥 손가락을 튕겼을 뿐이다.', tone: 'info' });
+    else ev.push({ k: 'text', text: stonesHeld >= 6 ? '완전한 핑거 스냅! 건틀릿이 타 버렸다… Stone을 다시 모아야 한다.' : `Stone ${stonesHeld}개를 모두 썼다.`, tone: stonesHeld >= 6 ? 'good' : 'info' });
     p.stones = 0;
     ev.push({ k: 'trait', kind: 'stones', value: 0 });
   }
   // Doombots dive in and explode
   if (skill.botBlast && (p.bots ?? 0) > 0 && m.hp > 0) {
     const n = p.bots ?? 0;
-    ev.push({ k: 'text', text: `둠봇 ${n}기가 돌진해 자폭한다!`, tone: 'good' });
+    ev.push({ k: 'text', text: `Doombot ${n}기가 돌진해 자폭한다!`, tone: 'good' });
     for (let i = 0; i < n; i++) {
       if (m.hp <= 0) break;
       total += dealHit(b, ev, rng, { type: p.atkType, mult: skill.botBlast * sm, pierce: skill.pierce, fx: skill.fx, hitIndex: i, follow: 'botBlast' });
@@ -626,7 +626,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     if (skill.mark) {
       m.mark = { ...skill.mark };
       ev.push({ k: 'trait', kind: 'mark', value: skill.mark.turns });
-      ev.push({ k: 'text', text: `자비스: 약점 분석 완료. ${m.name}이(가) 받는 피해 +${skill.mark.pct}% (${skill.mark.turns}턴)`, tone: 'good' });
+      ev.push({ k: 'text', text: `JARVIS: 약점 분석 완료. ${m.name}이(가) 받는 피해 +${skill.mark.pct}% (${skill.mark.turns}턴)`, tone: 'good' });
     }
     if (skill.drain) {
       m.drain = { ...skill.drain };
@@ -667,7 +667,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     const before = p.bots ?? 0;
     p.bots = Math.min(TRAIT.botsMax, before + skill.bots);
     ev.push({ k: 'trait', kind: 'bots', value: p.bots });
-    ev.push({ k: 'text', text: p.bots > before ? `둠봇 ${p.bots - before}기가 순간이동해 왔다! (둠봇 ${p.bots}기)` : `둠봇이 이미 ${TRAIT.botsMax}기 모두 모여 있다.`, tone: 'good' });
+    ev.push({ k: 'text', text: p.bots > before ? `Doombot ${p.bots - before}기가 순간이동해 왔다! (Doombot ${p.bots}기)` : `Doombot이 이미 ${TRAIT.botsMax}기 모두 모여 있다.`, tone: 'good' });
   }
   if (skill.stones) gainStones(b, ev, skill.stones);
   if (skill.buff) {
@@ -685,7 +685,7 @@ function gainStones(b: BattleState, ev: BattleEvent[], n: number) {
   p.stones = Math.min(6, before + n);
   const got = INFINITY_STONES.slice(before, p.stones).map((x) => x.ko).join(' · ');
   ev.push({ k: 'trait', kind: 'stones', value: p.stones });
-  ev.push({ k: 'text', text: `${got} 스톤을 손에 넣었다! (${p.stones}/6)${p.stones >= 6 ? ' — 여섯 개의 스톤이 모두 모였다!' : ''}`, tone: 'good' });
+  ev.push({ k: 'text', text: `${got} Stone을 손에 넣었다! (${p.stones}/6)${p.stones >= 6 ? ' — 여섯 개의 Infinity Stone이 모두 모였다!' : ''}`, tone: 'good' });
 }
 
 /** Marvel traits that act along with the player's action (reactor charge, Doombots, Kang variants). */
@@ -726,7 +726,7 @@ function traitsEndRound(b: BattleState, ev: BattleEvent[]) {
   if (p.charId === 'time' && (p.variants ?? 0) < TRAIT.variantsMax) {
     p.variants = (p.variants ?? 0) + 1;
     ev.push({ k: 'trait', kind: 'variants', value: p.variants });
-    ev.push({ k: 'text', text: `다른 시간대의 캉이 합류했다! (캉 ${p.variants}명)`, tone: 'good' });
+    ev.push({ k: 'text', text: `다른 시간대의 Kang이 합류했다! (Kang ${p.variants}명)`, tone: 'good' });
   }
   if ((p.shieldTurns ?? 0) > 0) {
     p.shieldTurns = (p.shieldTurns ?? 1) - 1;
@@ -926,16 +926,16 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
       p.cooldowns.transform = TRANSFORM.cd;
       p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
       ev.push({ k: 'pTransform', form: to.id, from });
-      ev.push({ k: 'text', text: `변신! ${to.title} ${to.name}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
+      ev.push({ k: 'text', text: `변신! ${fullName(to)}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
       if (to.id === 'doom' && (p.bots ?? 0) < 1) {
         p.bots = 1;
         ev.push({ k: 'trait', kind: 'bots', value: 1 });
-        ev.push({ k: 'text', text: '둠봇 1기가 군주를 따라 도착했다!', tone: 'good' });
+        ev.push({ k: 'text', text: 'Doombot 1기가 Doom을 따라 도착했다!', tone: 'good' });
       }
       if (to.id === 'time' && (p.variants ?? 0) < 1) {
         p.variants = 1;
         ev.push({ k: 'trait', kind: 'variants', value: 1 });
-        ev.push({ k: 'text', text: '다른 시간대의 캉이 합류했다!', tone: 'good' });
+        ev.push({ k: 'text', text: '다른 시간대의 Kang이 합류했다!', tone: 'good' });
       }
       return { state: b, events: ev };
     }

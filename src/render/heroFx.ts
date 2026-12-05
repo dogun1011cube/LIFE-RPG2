@@ -1,4 +1,4 @@
-import { ATK_INFO, getCharacter } from '../data/characters';
+import { ATK_INFO, fullName, getCharacter } from '../data/characters';
 import type { AtkType } from '../data/characters';
 import { stageInfo } from '../data/evolution';
 import type { BattleEvent } from '../game/battle';
@@ -1492,7 +1492,7 @@ export async function playTransform(s: BattleScene, form: string, from: string) 
   s.heroImg = spriteCanvas(to.sprite, to.palette || {});
   s.heroLook = look;
   s.hero.alpha = 1;
-  s.cutin = { t0: s.now(), dur: 1000 / s.speed, name: `${to.title} ${to.name}`, key: 'T', color: look.color, color2: was.color, epic: true, label: 'TRANSFORM' };
+  s.cutin = { t0: s.now(), dur: 1000 / s.speed, name: fullName(to), key: 'T', color: look.color, color2: was.color, epic: true, label: 'TRANSFORM' };
   for (let i = 0; i < 4; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 90, dur: 650, x: h.x, y: h.y, r: 4, r2: 70 + i * 22, w: 4 - i * 0.7, color: i % 2 ? '#ff3d7f' : look.color, color2: '#ffffff' });
   s.addFx({ kind: 'shatter', dur: 800, x: h.x, y: h.y, r: 90, color: look.color, color2: '#ff3d7f', seed: Math.random() * 1000 });
   s.burst(h.x, h.y, [look.color, look.color2, '#ff3d7f', '#ffffff'], 46, 170, 0, 2, 0.8, true, 'spark', 2);

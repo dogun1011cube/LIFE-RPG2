@@ -8,7 +8,7 @@ import { activeSkills, canTransform, createBattle, resolveTurn, skillState } fro
 import { charBattleOpts } from '../../game/evolution';
 import { isChaos, lookOf } from '../../render/heroFx';
 import { CharFace } from '../CharacterPanel';
-import { INFINITY_STONES, TRAIT, TRANSFORM } from '../../data/characters';
+import { fullName, INFINITY_STONES, TRAIT, TRANSFORM } from '../../data/characters';
 import { traitOf } from '../../render/traitFx';
 import { removeEntry } from '../../game/core';
 import type { BattleResult } from '../../game/encounters';
@@ -160,7 +160,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pSkill':
         playSfx(ev.ult ? 'ultimate' : 'skill');
-        if (ev.line) pushLog(`「${ev.line}」`, 'info');
+        if (ev.line) pushLog(`“${ev.line}”`, 'info');
         if (isChaos(ev.fx)) setCine(true);
         await scene.play(ev);
         return;
@@ -190,7 +190,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
           playSfx(big ? 'explode' : ev.kind === 'variant' ? 'heal' : 'zap');
           setMHp(ev.mHp);
         };
-        const who = ev.kind === 'bot' ? '둠봇 레이저' : ev.kind === 'variant' ? `캉 #${ev.hitIndex + 1}` : '둠봇 자폭';
+        const who = ev.kind === 'bot' ? 'Doombot 레이저' : ev.kind === 'variant' ? `Kang #${ev.hitIndex + 1}` : 'Doombot 자폭';
         pushLog(`${who}: ${ev.crit ? '치명타! ' : ''}${ev.dmg} 피해!${ev.aff === 'weak' ? ' (약점!)' : ''}`, ev.crit ? 'crit' : 'good');
         await scene.play(ev);
         setMHp(ev.mHp);
@@ -227,7 +227,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             setPHp(ev.pHp);
           }
         });
-        if (ev.blocked) pushLog('둠봇이 몸을 던져 공격을 대신 맞았다!', 'good');
+        if (ev.blocked) pushLog('Doombot이 몸을 던져 공격을 대신 맞았다!', 'good');
         else if (ev.foresight) pushLog('예지! 이미 본 미래의 공격이다 — 피했다.', 'good');
         else if (ev.miss) pushLog('공격을 피했다!', 'good');
         else if (ev.absorbed && !ev.dmg) pushLog(`나노 보호막이 ${ev.absorbed} 피해를 막았다!`, 'good');
@@ -456,8 +456,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
               {battle.monster.burn && <span className="aff dot-burn">화상 {battle.monster.burn.dmg}/턴 ({battle.monster.burn.turns})</span>}
               {battle.monster.poison && <span className="aff dot-poison">중독 {battle.monster.poison.dmg}/턴 ({battle.monster.poison.turns})</span>}
               {battle.monster.terror && <span className="aff tr-terror" title="주는 피해가 줄고, 공포에 얼어붙어 행동하지 못할 수 있어요.">공포 −{battle.monster.terror.pct}% ({battle.monster.terror.turns})</span>}
-              {battle.monster.mark && <span className="aff tr-mark" title="자비스가 약점을 분석했어요. 받는 모든 피해가 늘어나요.">분석 +{battle.monster.mark.pct}% ({battle.monster.mark.turns})</span>}
-              {battle.monster.drain && <span className="aff tr-drain" title="닥터 둠이 힘을 빼앗았어요.">힘 흡수 −{battle.monster.drain.pct}% ({battle.monster.drain.turns})</span>}
+              {battle.monster.mark && <span className="aff tr-mark" title="JARVIS가 약점을 분석했어요. 받는 모든 피해가 늘어나요.">분석 +{battle.monster.mark.pct}% ({battle.monster.mark.turns})</span>}
+              {battle.monster.drain && <span className="aff tr-drain" title="Doctor Doom이 힘을 빼앗았어요.">힘 흡수 −{battle.monster.drain.pct}% ({battle.monster.drain.turns})</span>}
             </div>
           )}
           {setup.waves.length > 1 && <div className="tiny muted">WAVE {battle.wave + 1} / {setup.waves.length}</div>}
@@ -496,17 +496,17 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             {p.poison && <span className="buff-chip bad">중독 {p.poison.pct}%/턴 ({p.poison.turns})</span>}
             {p.armorBreak && <span className="buff-chip bad">DEF−{p.armorBreak.pct}% ({p.armorBreak.turns})</span>}
             {(p.shield ?? 0) > 0 && <span className="buff-chip tr-shield">보호막 {(p.shield ?? 0).toLocaleString()} ({p.shieldTurns ?? 0})</span>}
-            {p.charId === 'armor' && <span className={`buff-chip tr-reactor ${(p.reactor ?? 0) >= TRAIT.reactorMax ? 'full' : ''}`}>아크 리액터 {p.reactor ?? 0}%</span>}
-            {p.charId === 'doom' && <span className="buff-chip tr-bots">둠봇 ×{p.bots ?? 0}</span>}
+            {p.charId === 'armor' && <span className={`buff-chip tr-reactor ${(p.reactor ?? 0) >= TRAIT.reactorMax ? 'full' : ''}`}>Arc Reactor {p.reactor ?? 0}%</span>}
+            {p.charId === 'doom' && <span className="buff-chip tr-bots">Doombot ×{p.bots ?? 0}</span>}
             {p.charId === 'titan' && (
               <span className="buff-chip tr-stones" title={INFINITY_STONES.map((x, i) => `${i < (p.stones ?? 0) ? '●' : '○'} ${x.ko} — ${x.desc}`).join('\n')}>
                 {INFINITY_STONES.map((x, i) => (
                   <i key={x.id} style={{ background: i < (p.stones ?? 0) ? x.color : undefined }} />
                 ))}
-                스톤 {p.stones ?? 0}/6
+                Stones {p.stones ?? 0}/6
               </span>
             )}
-            {p.charId === 'time' && <span className="buff-chip tr-kang">캉 협의회 ×{p.variants ?? 0}</span>}
+            {p.charId === 'time' && <span className="buff-chip tr-kang">Council ×{p.variants ?? 0}</span>}
             {p.charId === 'void' && <span className={`buff-chip tr-void ${p.revived ? 'used' : ''}`}>{p.revived ? '불멸 사용됨' : '불멸 1회'}</span>}
             {battle.monster.charging === 'ult' ? (
               <span className="buff-chip bad blink">궁극기 준비 중! 방어하세요</span>
@@ -556,7 +556,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                         className={`form-btn ${cur ? 'on' : ''}`}
                         style={{ ['--tc' as string]: fc.color } as React.CSSProperties}
                         disabled={busy || !canTransform(battle, f)}
-                        title={`${fc.title} ${fc.name} — ${ATK_INFO[fc.type].ko} 유형\n변신은 턴을 쓰지 않아요. (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴, 재사용 ${TRANSFORM.cd}턴)`}
+                        title={`${fullName(fc)} — ${ATK_INFO[fc.type].ko} 유형\n변신은 턴을 쓰지 않아요. (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴, 재사용 ${TRANSFORM.cd}턴)`}
                         onClick={() => {
                           playSfx('select');
                           void doAction({ type: 'transform', form: f });

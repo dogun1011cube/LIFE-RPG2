@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ATK_INFO, CHARACTERS, FORM_SHARDS, getCharacter, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
+import { ATK_INFO, CHARACTERS, FORM_SHARDS, fullName, getCharacter, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
 import type { CharacterDef } from '../data/characters';
 import { skillMp } from '../data/characters';
 import { CHAR_STAGES, COPY_SHARDS, EVOLVE_COPIES, STAGE_MAX, stageInfo, stageSkills, stageTitle } from '../data/evolution';
@@ -290,7 +290,7 @@ export function EvolutionPanel() {
               융합 ({fusion.legendary}/5)
             </Btn>
           </div>
-          <div className="tiny muted">Legendary 단계의 서로 다른 다섯 캐릭터를 합치면 <b style={{ color: WITCH.color }}>{WITCH.title} {WITCH.name}</b>이(가) 깨어나요. 다섯 캐릭터는 마녀가 되어 사라지고, 남은 조각은 골드로 바뀌어요.</div>
+          <div className="tiny muted">Legendary 단계의 서로 다른 다섯 캐릭터를 합치면 <b style={{ color: WITCH.color }}>{fullName(WITCH)}</b>이(가) 깨어나요. 다섯 캐릭터는 마녀가 되어 사라지고, 남은 조각은 골드로 바뀌어요.</div>
           {confirm && (
             <div className="evo-confirm win red">
               <div className="small">
@@ -316,7 +316,7 @@ export function EvolutionPanel() {
             </span>
             <div className="grow tiny">
               <b className="small" style={{ color: WITCH.color }}>
-                {WITCH.title} {WITCH.name}
+                {fullName(WITCH)}
               </b>
               <div className="muted">{WITCH.desc}</div>
               <div style={{ marginTop: 3 }}>
@@ -400,7 +400,7 @@ export function EvoReveal({ r, onClose }: { r: Reveal; onClose: () => void }) {
   const c1 = r.kind === 'stage' ? st.color : ch.color;
   const c2 = r.kind === 'stage' ? st.color2 : r.kind === 'witch' ? '#ffe066' : '#ffffff';
   const title = r.kind === 'stage' ? st.en : r.kind === 'witch' ? 'CHAOS' : 'NEW FORM';
-  const sub = r.kind === 'stage' ? `✦ ${ch.name} → ${stageTitle(ch, stage)} ✦` : `✦ ${ch.title} ${ch.name} ✦`;
+  const sub = r.kind === 'stage' ? `✦ ${ch.name} → ${stageTitle(ch, stage)} ✦` : `✦ ${fullName(ch)} ✦`;
   const sparks = r.kind === 'stage' ? [c1, c2, '#ffffff'] : REVEAL_SPARK;
   return (
     <div className={`god-reveal evo-reveal k-${r.kind} s${stage} ph-${phase}`} style={{ ['--c1' as string]: c1, ['--c2' as string]: c2 } as React.CSSProperties} role="dialog" aria-label={title} onClick={() => phase >= 2 && onClose()}>

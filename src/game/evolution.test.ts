@@ -326,7 +326,7 @@ describe('Marvel form traits', () => {
     expect(WITCH.trait).toBeUndefined();
   });
 
-  it('보이드: comes back once at 50% HP (poison gone), the second death is final', () => {
+  it('The Void: comes back once at 50% HP (poison gone), the second death is final', () => {
     const b = inForm('void', { hp: 1, poison: { pct: 50, turns: 3 } });
     const r = defend(b);
     expect(r.state.over).toBeFalsy();
@@ -340,7 +340,7 @@ describe('Marvel form traits', () => {
     expect(defend(inForm('armor', { hp: 1, poison: { pct: 50, turns: 3 } })).state.over).toBe('defeat');
   });
 
-  it('보이드: regenerates 5% HP every round', () => {
+  it('The Void: regenerates 5% HP every round', () => {
     const b = inForm('void', {}, STUN);
     const hp0 = Math.round(b.player.maxHp / 2);
     const r = defend({ ...b, player: { ...b.player, hp: hp0 } });
@@ -349,7 +349,7 @@ describe('Marvel form traits', () => {
     expect(defend({ ...w, player: { ...w.player, hp: hp0 } }).state.player.hp).toBe(hp0);
   });
 
-  it('보이드: terror weakens and can freeze the monster; 어둠 포식 hits the frightened harder', () => {
+  it('The Void: terror weakens and can freeze the monster; Channel the Void hits the frightened harder', () => {
     const b = inForm('void', {}, STUN);
     const w = use(b, 'W');
     expect(w.state.monster.terror).toEqual({ pct: 40, turns: 2 });
@@ -376,7 +376,7 @@ describe('Marvel form traits', () => {
     expect(e2 / e1).toBeCloseTo(1.6, 2);
   });
 
-  it('아이언맨: the arc reactor charges with every action and the Unibeam spends it', () => {
+  it('Iron Man: the arc reactor charges with every action and the Unibeam spends it', () => {
     let b = inForm('armor', {}, STUN);
     expect(b.player.reactor ?? 0).toBe(0);
     b = use(b, 'Q').state;
@@ -389,7 +389,7 @@ describe('Marvel form traits', () => {
     expect(firstHit(full.events) / firstHit(empty.events)).toBeCloseTo(2, 2);
   });
 
-  it('아이언맨: the nano shield soaks damage first and lasts 3 rounds', () => {
+  it('Iron Man: the nano shield soaks damage first and lasts 3 rounds', () => {
     const b = inForm('armor', {}, STUN);
     const e = use(b, 'E');
     const shield = Math.round(b.player.maxHp * 0.35);
@@ -406,7 +406,7 @@ describe('Marvel form traits', () => {
     expect(hurt.state.player.hp).toBe(e.state.player.maxHp - (a && a.k === 'mAttack' ? a.dmg : 0));
   });
 
-  it('아이언맨: 하우스 파티 프로토콜 (JARVIS) marks the monster to take +25% damage', () => {
+  it('Iron Man: House Party Protocol (JARVIS) marks the monster to take +25% damage', () => {
     const b = inForm('armor', {}, STUN);
     const w = use(b, 'W');
     expect(w.state.monster.mark).toEqual({ pct: 25, turns: 2 });
@@ -415,7 +415,7 @@ describe('Marvel form traits', () => {
     expect(q2 / q1).toBeCloseTo(1.25, 2);
   });
 
-  it('닥터 둠: Doombots arrive, fire after every action and take hits for him', () => {
+  it('Doctor Doom: Doombots arrive, fire after every action and take hits for him', () => {
     const b = inForm('doom', {}, STUN);
     expect(b.player.bots).toBe(1);
     const w = use(b, 'W');
@@ -432,7 +432,7 @@ describe('Marvel form traits', () => {
     expect(hit.state.player.bots).toBe(TRAIT.botsMax - 1);
   });
 
-  it('닥터 둠: 멸망의 칙령 sends every bot in to explode; 힘 흡수 steals the monster\'s attack', () => {
+  it('Doctor Doom: Doom\'s Time sends every bot in to explode; Invocation of Sorcery steals the monster\'s attack', () => {
     const b = inForm('doom', { bots: 3 }, STUN);
     const r = use(b, 'R');
     expect(follows(r.events, 'botBlast')).toHaveLength(3);
@@ -444,7 +444,7 @@ describe('Marvel form traits', () => {
     expect(e.state.player.buffs.some((x) => x.kind === 'atk' && x.pct === 35)).toBe(true);
   });
 
-  it('타노스: skills gather the Infinity Stones in order, each adding a power', () => {
+  it('Thanos: skills gather the Infinity Stones in order, each adding a power', () => {
     let b = inForm('titan', {}, STUN);
     expect(b.player.stones ?? 0).toBe(0);
     b = use(b, 'Q').state;
@@ -456,7 +456,7 @@ describe('Marvel form traits', () => {
     b = use(use(b, 'Q').state, 'Q').state;
     b = use(b, 'Q').state;
     expect(b.player.stones).toBe(6); // never more than six
-    expect(INFINITY_STONES.map((x) => x.ko)).toEqual(['파워', '스페이스', '리얼리티', '소울', '마인드', '타임']);
+    expect(INFINITY_STONES.map((x) => x.ko)).toEqual(['Power', 'Space', 'Reality', 'Soul', 'Mind', 'Time']);
     const at = (n: number, charId = 'titan') => stoneBonus({ ...b.player, charId, stones: n });
     expect(at(0)).toMatchObject({ n: 0, dmg: 0, dodge: 0, pierce: 0, lifesteal: 0, crit: 0, regen: 0 });
     expect(at(1)).toMatchObject({ dmg: 15, dodge: 0 });
@@ -473,7 +473,7 @@ describe('Marvel form traits', () => {
     expect(defend({ ...p0, player: { ...p0.player, hp: half, stones: 6 } }).state.player.hp).toBe(half + Math.round(p0.player.maxHp * 0.04));
   });
 
-  it('타노스: the snap erases 8% per stone (50% and double damage with all six) and spends them', () => {
+  it('Thanos: the snap erases 8% per stone (50% and double damage with all six) and spends them', () => {
     const b = inForm('titan', {}, STUN);
     const cutOf = (r: ReturnType<typeof use>) => {
       const t = r.events.find((e) => e.k === 'text' && e.text.startsWith('딱.'));
@@ -490,7 +490,7 @@ describe('Marvel form traits', () => {
     expect(cutOf(use({ ...b, player: { ...b.player, stones: 6 }, monster: { ...b.monster, boss: true } }, 'R'))).toBe(18);
   });
 
-  it('캉: a new variant joins every round (up to five) and they all shoot with him', () => {
+  it('Kang: a new variant joins every round (up to five) and they all shoot with him', () => {
     let b = inForm('time', {}, STUN);
     expect(b.player.variants).toBe(1);
     b = defend(b).state;
@@ -501,7 +501,7 @@ describe('Marvel form traits', () => {
     expect(b.player.hpLog?.length).toBe(3);
   });
 
-  it('캉: 총공격 adds 2 hits per variant; foresight dodges about 20% of attacks', () => {
+  it('Kang: Multiversal War adds 2 hits per variant; foresight dodges about 20% of attacks', () => {
     const b = inForm('time', { variants: 4 }, STUN);
     const r = use(b, 'R');
     const sk = r.events.find((e) => e.k === 'pSkill');
@@ -521,7 +521,7 @@ describe('Marvel form traits', () => {
     for (let i = 1; i <= 50; i++) expect(defend(inForm('doom', { bots: 0 }, { atk: 1 }), seeded(i)).events.some((e) => e.k === 'mAttack' && e.foresight)).toBe(false);
   });
 
-  it('캉: 타임라인 되감기 returns HP to its best of the last 3 rounds (at least +15%)', () => {
+  it('Kang: Reset Charge returns HP to its best of the last 3 rounds (at least +15%)', () => {
     const b = inForm('time', { variants: 0 }, STUN); // no variant shots (their lifesteal would heal too)
     const max = b.player.maxHp;
     const r = use({ ...b, player: { ...b.player, hp: Math.round(max * 0.3), hpLog: [Math.round(max * 0.9), Math.round(max * 0.5), Math.round(max * 0.4)] } }, 'E');

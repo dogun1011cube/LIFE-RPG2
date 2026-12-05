@@ -444,7 +444,7 @@ export async function playTrait(s: BattleScene, ev: TraitEv) {
           const st = INFINITY_STONES[i];
           s.addFx({ kind: 'stone', dur: 900, x: hand.x, y: hand.y, color: st.color });
           s.addFx({ kind: 'shock', dur: 500, x: hand.x, y: hand.y, r: 2, r2: 26, w: 2, color: st.color, color2: '#ffffff' });
-          s.say(`${st.ko} 스톤`, hand.x + 26, hand.y - 18, st.color, 11, 'INFINITY STONE', 1100);
+          s.say(`${st.ko} Stone`, hand.x + 26, hand.y - 18, st.color, 11, 'INFINITY STONE', 1100);
           s.sparks(hand.x, hand.y, [st.color, '#ffffff'], 14, 100);
           await s.wait(260);
           T.stones = i + 1;
