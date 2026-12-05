@@ -45,7 +45,7 @@ export function RuneSockets({ s, entry }: { s: GameState; entry: InventoryEntry 
         </Btn>
         {!stones && extra < RUNE_EXTRA_MAX && (
           <button className="link-btn tiny" onClick={() => go('shop')}>
-            상점 → GEMS
+            상점 → EMERALD
           </button>
         )}
       </div>
@@ -86,9 +86,9 @@ export function RuneSockets({ s, entry }: { s: GameState; entry: InventoryEntry 
                 <div className="tiny muted">
                   가방에 룬이 없어요.{' '}
                   <button className="link-btn" onClick={() => go('shop')}>
-                    상점 → GEMS
+                    상점 → EMERALD
                   </button>
-                  에서 보석으로 살 수 있어요.
+                  에서 에메랄드로 살 수 있어요.
                 </div>
               ) : (
                 bag.map((e) => {
@@ -161,7 +161,7 @@ export function TranscendPanel({ s, entry }: { s: GameState; entry: InventoryEnt
             </Btn>
             {stones < need && (
               <button className="link-btn tiny" onClick={() => go('shop')}>
-                상점 → GEMS에서 초월석 사기
+                상점 → EMERALD에서 초월석 사기
               </button>
             )}
           </div>

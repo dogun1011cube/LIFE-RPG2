@@ -11,6 +11,7 @@ import { AWAKEN_INTERVAL, awakenLevel } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
 import type { ConsumableEffect, DerivedStats } from './types';
+import { goldIncome } from '../data/economy';
 
 // ─────────────────────────────────────────────────────────────
 // Monster scaling — tuned against the expected player curve so that a
@@ -1258,10 +1259,10 @@ function useMonsterSkill(b: BattleState, ev: BattleEvent[], rng: Rng, sk: MSkill
     ev.push({ k: 'text', text: `중독되었다! 매 턴 최대 HP의 ${sk.poison.pct}% 피해 (${sk.poison.turns}턴)`, tone: 'bad' });
   }
   if (sk.steal) {
-    const amount = Math.min(p.gold - b.stolenGold, 5 + m.level * 3);
+    const amount = Math.min(p.gold - b.stolenGold, goldIncome(5 + m.level * 3));
     if (amount > 0) {
       b.stolenGold += amount;
-      ev.push({ k: 'text', text: `${amount} G를 빼앗겼다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
+      ev.push({ k: 'text', text: `${amount.toLocaleString()} G를 빼앗겼다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
     }
   }
 }
@@ -1307,10 +1308,10 @@ function monsterAction(b: BattleState, ev: BattleEvent[], rng: Rng, sk: string) 
       hitPlayer(b, ev, rng, 1.4, 'melee');
       break;
     case 'steal': {
-      const amount = Math.min(p.gold - b.stolenGold, 5 + m.level * 2);
+      const amount = Math.min(p.gold - b.stolenGold, goldIncome(5 + m.level * 2));
       if (amount > 0) {
         b.stolenGold += amount;
-        ev.push({ k: 'text', text: `${m.name}이(가) ${amount} G를 훔쳤다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
+        ev.push({ k: 'text', text: `${m.name}이(가) ${amount.toLocaleString()} G를 훔쳤다! (쓰러뜨리면 되찾는다)`, tone: 'bad' });
         hitPlayer(b, ev, rng, 0.6, 'melee');
       } else basic();
       break;

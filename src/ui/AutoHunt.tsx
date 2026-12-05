@@ -80,7 +80,7 @@ export function AutoHuntPanel() {
       )}
       {last && (last.gold > 0 || last.items.length > 0) && (
         <div className="autohunt-last tiny">
-          지난 수령: +{last.gold} G · EXP +{last.exp}
+          지난 수령: +{last.gold.toLocaleString()} G · EXP +{last.exp}
           {last.items.map((id, i) => (
             <span key={i} className="row" style={{ gap: 3, display: 'inline-flex', marginLeft: 6 }}>
               <ItemIcon item={id} size={14} />
@@ -90,7 +90,7 @@ export function AutoHuntPanel() {
         </div>
       )}
       <div className="tiny dim" style={{ marginTop: 4 }}>
-        분당 약 {r.goldPerMin.toFixed(2)} G · EXP {r.expPerMin.toFixed(2)} (레벨이 오를수록 증가) · {IDLE.dropEveryMin}분마다 아이템 판정 · 최대 {IDLE.maxHours}시간까지 쌓이고, 게임을 꺼도 계속돼요. (능력치 훈련·연속 기록은 공부로만 얻어요)
+        분당 약 {r.goldPerMin.toLocaleString()} G · EXP {r.expPerMin.toFixed(2)} (레벨이 오를수록 증가) · {IDLE.dropEveryMin}분마다 아이템 판정 · 최대 {IDLE.maxHours}시간까지 쌓이고, 게임을 꺼도 계속돼요. (능력치 훈련·연속 기록은 공부로만 얻어요)
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import { Bar, Btn, PixelIcon, RankBadge, Ticker, useNow, Win } from '../componen
 import { heroAura, heroPalette, heroSprite, heroTitle } from '../heroLook';
 import { Stage } from '../Stage';
 import { go, setUI } from '../uiStore';
+import { goldPrice } from '../../data/economy';
 
 const TIPS = [
   '전투는 언제든 자유롭게! 황금 광산에서 골드를 캐고, 탑을 마음껏 올라라.',
@@ -29,7 +30,7 @@ const TIPS = [
 ];
 
 export function innCost(level: number) {
-  return 5 * level + 10;
+  return goldPrice(5 * level + 10);
 }
 
 export function Home() {
@@ -55,7 +56,7 @@ export function Home() {
       if (dd.player.hp >= st.maxHp && dd.player.mp >= st.maxMp) throw new GameError('이미 HP와 MP가 가득 찼습니다.');
       spendGold(dd, cost);
       fullHeal(dd);
-      toast(ctx, 'info', '여관에서 휴식', `HP·MP 완전 회복 (−${cost} G)`);
+      toast(ctx, 'info', '여관에서 휴식', `HP·MP 완전 회복 (−${cost.toLocaleString()} G)`);
       sfx(ctx, 'heal');
     });
 
@@ -174,7 +175,7 @@ export function Home() {
           <Bar kind="st" value={Math.min(today, goal)} max={goal} label={today >= goal ? '★ 목표 달성' : `${Math.floor((today / goal) * 100)}%`} />
           <div className="row" style={{ marginTop: 10 }}>
             <Btn size="sm" variant="ghost" onClick={rest}>
-              <PixelIcon icon="heart" tint="#ff5a6e" size={14} /> 여관 휴식 ({cost} G)
+              <PixelIcon icon="heart" tint="#ff5a6e" size={14} /> 여관 휴식 ({cost.toLocaleString()} G)
             </Btn>
             <DayChangeBtn />
           </div>

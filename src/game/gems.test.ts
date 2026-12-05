@@ -55,8 +55,8 @@ const qtyOf = (s: GameState, id: string) => s.inventory.filter((e) => e.itemId =
 const entry = (s: GameState, uid: string) => s.inventory.find((e) => e.uid === uid) as InventoryEntry;
 
 describe('gems', () => {
-  it('6,000,000 gold buy one gem, one way', () => {
-    expect(GEM_RATE).toBe(6_000_000);
+  it('6,000,000,000 gold buy one emerald, one way', () => {
+    expect(GEM_RATE).toBe(6_000_000_000);
     const s = game(2.5 * GEM_RATE);
     expect(maxGemExchange(s)).toBe(2);
     const { s: s1, out } = run(s, (d, c) => exchangeGems(d, c, 2));
@@ -81,8 +81,8 @@ describe('gems', () => {
     expect(s1.player.gems).toBe(100 - 10 * getItem(runeId('ruin', 1)).gemPrice!);
     expect(qtyOf(s1, runeId('ruin', 1))).toBe(10);
     expect(s1.stats.gemsSpent).toBe(100 - s1.player.gems);
-    expect(() => run(s1, (d, c) => buyWithGems(d, c, pickTicketId('sss')))).toThrow('보석이 부족');
-    expect(() => run(s1, (d, c) => buyWithGems(d, c, 'chest_gold'))).toThrow('보석 상점 상품이 아닙니다');
+    expect(() => run(s1, (d, c) => buyWithGems(d, c, pickTicketId('sss')))).toThrow('에메랄드가 부족');
+    expect(() => run(s1, (d, c) => buyWithGems(d, c, 'chest_gold'))).toThrow('에메랄드 상점 상품이 아닙니다');
   });
 
   it('gem items never show up for gold, in the gacha or in drops', () => {

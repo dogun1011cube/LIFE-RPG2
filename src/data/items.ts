@@ -4,6 +4,7 @@ import { ARMORS } from './armor';
 import { ACCESSORIES } from './accessories';
 import { ASCENDED_GEAR } from './ascended';
 import { GEM_ITEMS } from './gems';
+import { goldPrice } from './economy';
 
 export const RARITY_INFO: Record<Rarity, { ko: string; en: string; short: string; color: string; glow: string; value: number }> = {
   common: { ko: '일반', en: 'COMMON', short: 'COM', color: '#c3c8d4', glow: 'rgba(195,200,212,.35)', value: 30 },
@@ -88,6 +89,12 @@ export function getItem(id: string): ItemDef {
   return it;
 }
 
+/** What the shop (and the tower merchant, before its discount) charges for an item: its price ×1000. */
+export function buyPrice(def: ItemDef) {
+  return goldPrice(def.price);
+}
+
+/** An item's base worth (selling pays a share of it, ×100 like every gold income). */
 export function itemValue(def: ItemDef, plus = 0) {
   const base = def.price || RARITY_INFO[def.rarity].value;
   return Math.round(base * (1 + plus * 0.25));

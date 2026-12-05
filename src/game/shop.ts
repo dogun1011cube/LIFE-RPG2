@@ -1,4 +1,4 @@
-import { getItem, itemValue, ITEMS } from '../data/items';
+import { buyPrice, getItem, itemValue, ITEMS } from '../data/items';
 import { rankAtLeast, stageReqText } from '../data/ranks';
 import { GACHA, withBulkPremium } from '../data/world';
 import type { Ctx, GrantCache } from './core';
@@ -29,7 +29,7 @@ export function dailyDeal(s: GameState): ItemDef {
 }
 
 export function dealPrice(def: ItemDef) {
-  return Math.floor(def.price * (1 - DEAL_DISCOUNT));
+  return Math.floor(buyPrice(def) * (1 - DEAL_DISCOUNT));
 }
 
 export function dealBought(s: GameState) {
@@ -42,7 +42,7 @@ export function buyItem(s: GameState, ctx: Ctx, itemId: string, qty = 1, opts: {
   if (!canBuy(s, def) && !opts.deal && opts.price === undefined) throw new GameError(`아직 해금되지 않은 아이템입니다. (${stageReqText(def.minRank!)} 달성 시 해금)`);
   if (opts.deal && dealBought(s)) throw new GameError('오늘의 특가는 이미 구매했습니다.');
   qty = Math.max(1, Math.min(99, Math.floor(qty)));
-  const unit = opts.price ?? def.price;
+  const unit = opts.price ?? buyPrice(def);
   spendGold(s, unit * qty);
   addItem(s, itemId, qty, ctx, false);
   s.stats.itemsBought += qty;
@@ -101,7 +101,7 @@ function rollOnce(s: GameState, ctx: Ctx, forceRare: boolean, recs: GachaRecord[
       cache.discovered.add(item.id);
       s.discovered.push(item.id);
     }
-    const sold = gainGold(s, Math.max(1, Math.floor(itemValue(item, 0) * SELL_RATE)));
+    const sold = gainGold(s, Math.max(1, Math.floor(itemValue(item, 0) * SELL_RATE)));  // ×100 in gainGold, same as selling from the bag
     recs.push({ at: ctx.now, itemId: item.id, rarity: item.rarity, converted: sold, banner: 'equip' });
     return { itemId: item.id, rarity: item.rarity, sold, pity };
   }

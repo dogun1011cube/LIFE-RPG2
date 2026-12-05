@@ -3566,9 +3566,9 @@ body.reduce-motion .attend-cell.next {
   animation: none;
 }
 
-/* ── gems ── */
+/* ── emeralds (the old gems) & diamonds ── */
 .gem-t {
-  color: #66d9ff;
+  color: #4ee08d;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -3578,12 +3578,44 @@ body.reduce-motion .attend-cell.next {
   color: var(--red, #ff6b6b);
 }
 .hud-pill.gem {
-  color: #66d9ff;
+  color: #4ee08d;
   cursor: pointer;
-  box-shadow: inset 0 0 0 2px #1b6f8f;
+  box-shadow: inset 0 0 0 2px #1d7a46;
+}
+.hud-pill.diamond {
+  color: #c5f6fa;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #3b8fa3;
 }
 .tab.gem-tab:not(.on) {
-  color: #66d9ff;
+  color: #4ee08d;
+}
+.dia-t {
+  color: #c5f6fa;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-shadow: 0 0 6px rgba(150, 240, 255, 0.55);
+}
+.dia-t.red-t {
+  color: var(--red, #ff6b6b);
+  text-shadow: none;
+}
+.gem-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gem-rate.dia {
+  box-shadow: inset 0 0 0 2px #3b8fa3;
+}
+.dia-soon {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: #071a22;
+  box-shadow: inset 0 0 0 2px #1f5566;
+  color: #a5e8f5;
 }
 .gem-shop {
   display: flex;
@@ -3596,7 +3628,7 @@ body.reduce-motion .attend-cell.next {
   gap: 8px;
   padding: 6px 10px;
   background: #070a1e;
-  box-shadow: inset 0 0 0 2px #1b6f8f;
+  box-shadow: inset 0 0 0 2px #1d7a46;
 }
 .gem-rate .arrow {
   color: var(--muted, #8d94c4);
@@ -3604,8 +3636,8 @@ body.reduce-motion .attend-cell.next {
 .gem-sec {
   padding: 8px 4px 4px;
   margin-top: 4px;
-  color: #66d9ff;
-  border-bottom: 2px solid #1b6f8f;
+  color: #4ee08d;
+  border-bottom: 2px solid #1d7a46;
 }
 .gem-sec:first-child {
   margin-top: 0;

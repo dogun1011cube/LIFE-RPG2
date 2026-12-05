@@ -22,14 +22,16 @@ import { RARITIES, TOP_RARITY } from './types';
 // ─────────────────────────────────────────────────────────────
 
 export const ADMIN_MAX_LEVEL = 999;
-export const ADMIN_MAX_GOLD = 999_999_999;
-export const ADMIN_MAX_GEMS = 999_999;
+export const ADMIN_MAX_GOLD = 999_999_999_999; // gold prices are ×1000 now
+export const ADMIN_MAX_GEMS = 999_999; // emeralds
+export const ADMIN_MAX_DIAMONDS = 9_999;
 
 export function adminMaxOut(s: GameState, ctx: Ctx) {
   // level & gold
   s.player.totalExp = Math.max(s.player.totalExp, expForLevel(ADMIN_MAX_LEVEL));
   s.player.gold = Math.max(s.player.gold, ADMIN_MAX_GOLD);
   s.player.gems = Math.max(s.player.gems ?? 0, ADMIN_MAX_GEMS);
+  s.player.diamonds = Math.max(s.player.diamonds ?? 0, ADMIN_MAX_DIAMONDS);
   s.player.adminMaxed = true;
   // tower & bosses → every unlock stage and seal is open
   s.tower.highestCleared = Math.max(s.tower.highestCleared, 100);

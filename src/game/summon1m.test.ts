@@ -50,7 +50,7 @@ describe('equipment auto summon up to 1,000,000 pulls', () => {
     for (let i = 1; i < big.length; i++) expect(autoUnitPrice(big[i])).toBeGreaterThan(autoUnitPrice(big[i - 1]));
     expect(autoUnitPrice(20_000)).toBeGreaterThan(autoUnitPrice(10_000) * 1.5);
     expect(autoUnitPrice(1_000_000)).toBe(GACHA.auto * 50);
-    expect(autoGachaMaxCost(1_000_000)).toBe(25_000_000_000);
+    expect(autoGachaMaxCost(1_000_000)).toBe(25_000_000_000_000); // gold prices ×1000
   });
 
   it('big runs only keep the higher grades, so a run adds about 10,000 items to the bag at most', () => {

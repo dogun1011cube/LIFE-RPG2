@@ -1,4 +1,5 @@
 import type { AtkType, CharacterDef, CSkill } from './characters';
+import { goldPrice } from './economy';
 
 // ─────────────────────────────────────────────────────────────
 // Character evolution (캐릭터 진화): 기본 → 각성 → 진화 → 초월 → Legendary.
@@ -50,7 +51,7 @@ export const CHAR_STAGES: StageInfo[] = [
     color2: '#a5d8ff',
     statMult: 1.2,
     skillMult: 1.1,
-    cost: { copies: EVOLVE_COPIES, gold: 4_700_000 },
+    cost: { copies: EVOLVE_COPIES, gold: goldPrice(4_700_000) },
     bonus: { crit: 5, mpSave: 10 },
     perks: ['능력치 ×1.2 · 스킬 피해 ×1.1', '치명타 +5%', '스킬 MP −10%'],
   },
@@ -62,7 +63,7 @@ export const CHAR_STAGES: StageInfo[] = [
     color2: '#e5dbff',
     statMult: 1.45,
     skillMult: 1.2,
-    cost: { copies: EVOLVE_COPIES, gold: 23_600_000 },
+    cost: { copies: EVOLVE_COPIES, gold: goldPrice(23_600_000) },
     bonus: { typeDmg: 20 },
     perks: ['능력치 ×1.45 · 스킬 피해 ×1.2', '자기 속성 피해 +20%', 'R 스킬이 진화 궁극기로 바뀜'],
   },
@@ -74,7 +75,7 @@ export const CHAR_STAGES: StageInfo[] = [
     color2: '#ffc9c9',
     statMult: 1.75,
     skillMult: 1.35,
-    cost: { copies: EVOLVE_COPIES, gold: 94_300_000 },
+    cost: { copies: EVOLVE_COPIES, gold: goldPrice(94_300_000) },
     bonus: { lifesteal: 5, dmg: 15 },
     perks: ['능력치 ×1.75 · 스킬 피해 ×1.35', '흡혈 +5%', '모든 피해 +15%'],
   },
@@ -86,7 +87,7 @@ export const CHAR_STAGES: StageInfo[] = [
     color2: '#fff3bf',
     statMult: 2.2,
     skillMult: 1.5,
-    cost: { copies: EVOLVE_COPIES, gold: 377_400_000 },
+    cost: { copies: EVOLVE_COPIES, gold: goldPrice(377_400_000) },
     bonus: { dmg: 30, dmgReduce: 15 },
     perks: ['능력치 ×2.2 · 스킬 피해 ×1.5', '모든 피해 +30% 추가', '받는 피해 −15%', '혼돈의 마녀 융합 재료'],
   },

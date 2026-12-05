@@ -85,10 +85,10 @@ describe('pet bulk summon (연속 소환) up to 10,000 pulls', () => {
   });
 
   it('the plain 1 / 10 pulls still work (history newest first)', () => {
-    const s0 = rich(100_000);
+    const s0 = rich(100_000_000);
     const { s, out } = run(s0, (d, c) => petGachaPull(d, c, 10));
     expect(out.length).toBe(10);
-    expect(s.player.gold).toBe(100_000 - PET_GACHA.multi);
+    expect(s.player.gold).toBe(100_000_000 - PET_GACHA.multi);
     expect(s.gacha.history[0].itemId).toBe('pet:' + out[9].kind);
     expect(s.gacha.history[9].itemId).toBe('pet:' + out[0].kind);
   });

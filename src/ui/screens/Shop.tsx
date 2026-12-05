@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { getItem, RARITY_INFO, SHOP_TABS } from '../../data/items';
+import { buyPrice, getItem, RARITY_INFO, SHOP_TABS } from '../../data/items';
 import { stageReqText } from '../../data/ranks';
 import { scaledStats } from '../../game/progression';
 import type { SellScope } from '../../game/inventory';
@@ -10,7 +10,7 @@ import { RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged, Win } from '../components';
 import { confirmDialog } from '../uiStore';
-import { GemAmount, GemShop } from './GemShop';
+import { DiamondAmount, GemAmount, GemShop } from './GemShop';
 import { FamilyBadge, familiesFor, familyLabel, FilterChips, GearFamilyLine, SLOT_OPTS, STAT_NAMES } from '../GearInfo';
 
 export { STAT_NAMES };
@@ -48,7 +48,7 @@ const SellRow = memo(function SellRow({ e, eq, excluded }: { e: InventoryEntry; 
           </span>
         )}
       </span>
-      <span className="gold-t num small">{sellPrice(e)} G</span>
+      <span className="gold-t num small">{sellPrice(e).toLocaleString()} G</span>
       <Btn size="sm" variant="ghost" disabled={eq || !!e.locked} onClick={() => act((d, c) => sellItem(d, c, e.uid, 1))}>
         판매
       </Btn>
@@ -167,7 +167,10 @@ export function Shop() {
           <div className="shop-gold">
             <span className="tiny muted">보유 골드</span>
             <b className="gold-t big num">{s.player.gold.toLocaleString()} G</b>
-            <GemAmount n={s.player.gems} />
+            <span className="row" style={{ gap: 8 }}>
+              <GemAmount n={s.player.gems} />
+              <DiamondAmount n={s.player.diamonds || 0} />
+            </span>
           </div>
         </div>
         <div className={`deal ${bought ? 'sold' : ''}`}>
@@ -177,9 +180,9 @@ export function Shop() {
           <ItemIcon item={deal} size={28} />
           <RarityText rarity={deal.rarity}>{deal.name}</RarityText>
           <span className="tiny dim" style={{ textDecoration: 'line-through' }}>
-            {deal.price} G
+            {buyPrice(deal).toLocaleString()} G
           </span>
-          <b className="gold-t">{dealPrice(deal)} G</b>
+          <b className="gold-t">{dealPrice(deal).toLocaleString()} G</b>
           <span className="grow" />
           <Btn size="sm" variant="red" disabled={bought || s.player.gold < dealPrice(deal)} onClick={() => setConfirm({ def: deal, qty: 1, price: dealPrice(deal), deal: true })}>
             {bought ? '오늘 구매 완료' : '특가 구매'}
@@ -219,7 +222,7 @@ export function Shop() {
             setSel(null);
           }}
         >
-          <PixelIcon icon="gem" tint={tab === 'gems' ? '#0b0b14' : '#4dd8ff'} size={12} /> GEMS <span className="tiny">보석</span>
+          <PixelIcon icon="emerald" tint={tab === 'gems' ? '#0b0b14' : '#34d27b'} size={12} /> EMERALD <span className="tiny">에메랄드</span>
         </button>
       </div>
 
@@ -271,7 +274,7 @@ export function Shop() {
                     </span>
                   </span>
                   {ok ? (
-                    <b className={`num ${s.player.gold >= it.price ? 'gold-t' : 'red-t'}`}>{it.price} G</b>
+                    <b className={`num ${s.player.gold >= buyPrice(it) ? 'gold-t' : 'red-t'}`}>{buyPrice(it).toLocaleString()} G</b>
                   ) : (
                     <span className="tiny dim" title={`${stageReqText(it.minRank!)} 달성 시 해금`}>
                       <PixelIcon icon="lock" tint="#868e96" size={12} /> {stageReqText(it.minRank!)}
@@ -306,7 +309,7 @@ export function Shop() {
                 )}
                 <div className="row between">
                   <span className="muted small">가격</span>
-                  <b className="gold-t num">{(selDef.price * qty).toLocaleString()} G</b>
+                  <b className="gold-t num">{(buyPrice(selDef) * qty).toLocaleString()} G</b>
                 </div>
                 {stackable && (
                   <div className="row">
@@ -320,16 +323,16 @@ export function Shop() {
                     <button className="btn ghost sm" onClick={() => setQty(Math.min(99, qty + 1))}>
                       +
                     </button>
-                    <button className="btn ghost sm" onClick={() => setQty(Math.max(1, Math.min(99, Math.floor(s.player.gold / selDef.price))))}>
+                    <button className="btn ghost sm" onClick={() => setQty(Math.max(1, Math.min(99, Math.floor(s.player.gold / buyPrice(selDef)))))}>
                       MAX
                     </button>
                   </div>
                 )}
                 {!canBuy(s, selDef) && <div className="warn-line">아직 해금되지 않았어요 — {stageReqText(selDef.minRank!)} 달성 시 판매</div>}
-                <Btn variant="gold" size="lg" block disabled={!canBuy(s, selDef) || s.player.gold < selDef.price * qty} onClick={() => setConfirm({ def: selDef, qty, price: selDef.price })}>
+                <Btn variant="gold" size="lg" block disabled={!canBuy(s, selDef) || s.player.gold < buyPrice(selDef) * qty} onClick={() => setConfirm({ def: selDef, qty, price: buyPrice(selDef) })}>
                   BUY · 구매하기
                 </Btn>
-                {s.player.gold < selDef.price * qty && <div className="tiny red-t">골드가 {(selDef.price * qty - s.player.gold).toLocaleString()} G 부족합니다. 공부 1시간 = 약 30 G</div>}
+                {s.player.gold < buyPrice(selDef) * qty && <div className="tiny red-t">골드가 {(buyPrice(selDef) * qty - s.player.gold).toLocaleString()} G 부족합니다.</div>}
               </div>
             ) : (
               <div className="empty-state">아이템을 선택하세요.</div>

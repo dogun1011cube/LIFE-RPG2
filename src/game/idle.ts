@@ -3,6 +3,7 @@ import { addItem, GameError, gainExp, gainGold, sfx, toast } from './core';
 import { rollDrop } from './loot';
 import { deriveStats, levelFromExp } from './progression';
 import type { GameState } from './types';
+import { goldIncome } from '../data/economy';
 
 // ─────────────────────────────────────────────────────────────
 // Training ground auto-hunt (자동사냥): rewards build up over real time —
@@ -20,7 +21,7 @@ export const IDLE = {
 export function idleRates(s: GameState) {
   const level = levelFromExp(s.player.totalExp);
   return {
-    goldPerMin: 20 + level * 1,
+    goldPerMin: goldIncome(20 + level * 1),
     expPerMin: 5 + level * 0.1,
     monsterLevel: Math.max(1, level - 2),
   };
@@ -82,11 +83,11 @@ export function claimIdle(s: GameState, ctx: Ctx, stop = false): IdleClaim {
       items.push(it.id);
     }
   }
-  const gold = st.gold > 0 ? gainGold(s, st.gold) : 0;
+  const gold = st.gold > 0 ? gainGold(s, st.gold, false, true) : 0;
   const exp = st.exp > 0 ? gainExp(s, st.exp, 'battle') : 0;
   s.idle = { startedAt: stop ? null : ctx.now };
   if (st.minutes >= 1) {
-    toast(ctx, 'gold', '자동사냥 보상', `${Math.floor(st.minutes / 60)}시간 ${Math.floor(st.minutes % 60)}분 · +${gold} G · EXP +${exp}${items.length ? ` · 아이템 ${items.length}개` : ''}`);
+    toast(ctx, 'gold', '자동사냥 보상', `${Math.floor(st.minutes / 60)}시간 ${Math.floor(st.minutes % 60)}분 · +${gold.toLocaleString()} G · EXP +${exp}${items.length ? ` · 아이템 ${items.length}개` : ''}`);
     sfx(ctx, 'coin');
   } else if (stop) {
     toast(ctx, 'info', '자동사냥 중지', '모인 보상이 없었어요.');

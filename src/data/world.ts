@@ -1,4 +1,5 @@
 import type { ChestTier, RankId, Rarity } from '../game/types';
+import { goldPrice } from './economy';
 
 export type BgId = 'town' | 'training' | 'forest' | 'dungeon' | 'arena' | 'tower' | 'mine' | 'f4' | 'f7' | 'f13' | 'summit';
 
@@ -148,9 +149,9 @@ export function getLocation(id: string) {
 
 // ── Gacha ───────────────────────────────────────────────────
 export const GACHA = {
-  single: 300,
-  multi: 2700,
-  auto: 500, // per pull — auto summon is a premium convenience (single 300, 10-pull 270)
+  single: goldPrice(300),
+  multi: goldPrice(2700),
+  auto: goldPrice(500), // per pull — auto summon is a premium convenience (single 300, 10-pull 270 per pull, base prices)
   autoMaxPulls: [10, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 100000, 300000, 500000, 1000000] as const,
   /** Hard cap for one auto-summon run. */
   autoMaxCap: 1_000_000,

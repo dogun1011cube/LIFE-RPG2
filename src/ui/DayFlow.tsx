@@ -70,7 +70,7 @@ export function DayFlow() {
               <span>획득 EXP</span>
               <span className="purple-t">+{sum.exp}</span>
               <span>획득 골드</span>
-              <span className="gold-t">+{sum.gold} G</span>
+              <span className="gold-t">+{sum.gold.toLocaleString()} G</span>
               <span>처치한 몬스터</span>
               <span>{sum.monsters}</span>
               <span>돌파한 층</span>

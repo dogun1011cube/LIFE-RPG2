@@ -10,6 +10,7 @@ import type { PetRarity } from '../../data/pets';
 import type { CharPullCount, CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
 import { charGachaPull, charPullPrice, charShards, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
 import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
+import { goldIncome } from '../../data/economy';
 import { CharFace, EvoFace, EvoReveal, StageBadge } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
 import { Btn, PixelIcon, Win } from '../components';
@@ -304,7 +305,7 @@ export function CharBanner() {
             </>
           )}
           <Btn variant="purple" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.single} onClick={() => rp.doPull(1)}>
-            1회 소환 · {CHAR_GACHA.single} G
+            1회 소환 · {CHAR_GACHA.single.toLocaleString()} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={allOwned || r.busy || s.player.gold < CHAR_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {CHAR_GACHA.multi.toLocaleString()} G <span className="kbd">조각 {CHAR_GACHA.multiGuarantee}개 묶음 1회 확정</span>
@@ -385,7 +386,7 @@ export function CharBanner() {
             · 조각 개수: {CHAR_GACHA.shardRolls.map(([n, w]) => `${n}개 ${Math.round((w / CHAR_GACHA.shardRolls.reduce((a, [, x]) => a + x, 0)) * 100)}%`).join(' · ')} · 10회 소환은 조각 {CHAR_GACHA.multiGuarantee}개 이상 묶음이 1번 확정, 100회 소환({charPullPrice(100).toLocaleString()} G)은 10회마다 1번씩 확정. (꽝 없음)
             {witch ? (
               <>
-                <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {CHAR_GACHA.leftoverGold} G가 돼요.
+                <br />· 혼돈의 마녀를 얻은 뒤에는 기존 캐릭터 대신 <b>변신 형태 다섯</b>의 조각이 나와요. 조각 {FORM_SHARDS}개로 해금하고, 넘친 조각은 1개당 {goldIncome(CHAR_GACHA.leftoverGold).toLocaleString()} G가 돼요.
                 <br />· 해금한 형태는 전투 중 <span className="kbd">T</span>로 변신해서 써요.
               </>
             ) : (
@@ -527,7 +528,7 @@ export function PetBanner() {
             </>
           )}
           <Btn variant="purple" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.single} onClick={() => rp.doPull(1)}>
-            1회 소환 · {PET_GACHA.single} G
+            1회 소환 · {PET_GACHA.single.toLocaleString()} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={r.busy || s.player.gold < PET_GACHA.multi} onClick={() => rp.doPull(10)}>
             10회 소환 · {PET_GACHA.multi.toLocaleString()} G <span className="kbd">희귀 1마리 이상 확정</span>

@@ -82,7 +82,7 @@ export function addSubPet(s: GameState, ctx: Ctx, uid: string) {
   if (!s.player.activePet) return setActivePet(s, ctx, uid);
   const subs = s.player.subPets ?? [];
   const slots = petSlots(s);
-  if (!slots) throw new GameError('펫 출전 칸이 없어요. 상점 → GEMS에서 보석으로 열 수 있어요.');
+  if (!slots) throw new GameError('펫 출전 칸이 없어요. 상점 → EMERALD에서 에메랄드로 열 수 있어요.');
   if (subs.length >= slots) throw new GameError(`출전 칸이 모두 찼어요. (${slots + 1}마리) 다른 펫을 먼저 빼 주세요.`);
   s.player.subPets = [...subs, uid];
   toast(ctx, 'info', 'PET PARTY', `${petLabel(p)}도 함께 출전합니다! (${deployedUids(s).length}/${slots + 1})`);
@@ -122,7 +122,7 @@ export function awakenBlocker(s: GameState, p: PetEntry): string | null {
   if (PET_RARITIES.indexOf(p.rarity) < PET_RARITIES.indexOf(AWAKEN_MIN_RARITY)) return `${PET_RARITY_INFO[AWAKEN_MIN_RARITY].ko} 등급 이상 펫만 각성할 수 있어요. (합성으로 등급을 올리세요)`;
   const need = awakenCost(lv + 1);
   const have = stonesOwned(s);
-  if (have < need) return `각성석이 부족해요. (${lv + 1}단계: ${need}개 필요 · 보유 ${have}개) 상점 → GEMS에서 보석으로 살 수 있어요.`;
+  if (have < need) return `각성석이 부족해요. (${lv + 1}단계: ${need}개 필요 · 보유 ${have}개) 상점 → EMERALD에서 에메랄드로 살 수 있어요.`;
   return null;
 }
 
@@ -567,7 +567,7 @@ export function unlockCharacter(s: GameState, ctx: Ctx, charId: string) {
     if (leftover > 0) refund = gainGold(s, leftover * CHAR_GACHA.leftoverGold);
   } else s.charShards[charId] = leftover;
   const copies = form ? 0 : Math.floor(leftover / 50);
-  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${fullName(ch)} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
+  toast(ctx, 'item', form ? 'NEW FORM!' : 'NEW CHARACTER!', `${fullName(ch)} 해금!${refund ? ` (남은 조각 ${leftover}개 → ${refund.toLocaleString()} G)` : copies ? ` (남은 조각 → 복제본 ${copies}명)` : ''}`);
   sfx(ctx, 'gachaLegend');
   return { leftover, refund };
 }

@@ -1,14 +1,14 @@
 import { Fragment, useState } from 'react';
 import { RARITY_INFO } from '../../data/items';
-import { AWAKEN_MAX, GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_SOCKET_STONE, RUNE_SOCKETS, STAR_MAX } from '../../data/gems';
-import { buyWithGems, exchangeGems, gemShopItems, maxGemExchange, pickPool } from '../../game/gems';
+import { AWAKEN_MAX, DIAMOND_RATE, GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_SOCKET_STONE, RUNE_SOCKETS, STAR_MAX } from '../../data/gems';
+import { buyWithGems, exchangeDiamonds, exchangeGems, gemShopItems, maxDiamondExchange, maxGemExchange, pickPool } from '../../game/gems';
 import { countItem } from '../../game/core';
 import type { ItemDef } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Btn, ItemIcon, ItemSlot, PixelIcon, RarityText, Win } from '../components';
 import { confirmDialog, go } from '../uiStore';
 
-/** Where a gem item is used, shown under its description. */
+/** Where an emerald-shop item is used, shown under its description. */
 function gemUseHint(def: ItemDef) {
   const sec = gemSection(def);
   if (sec === 'rune') {
@@ -24,18 +24,30 @@ function gemUseHint(def: ItemDef) {
   return `펫 화면에서 전설 이상 펫을 고르고 [각성]을 눌러요. ${AWAKEN_MAX}단계까지 겹쳐서 올릴 수 있어요.`;
 }
 
-export const GEM_TINT = '#4dd8ff';
+/** Emerald green (the old gems are shown as 에메랄드). */
+export const GEM_TINT = '#34d27b';
+/** Pale diamond cyan. */
+export const DIAMOND_TINT = '#c5f6fa';
 
-/** "💎 1,234" with the pixel gem icon. */
+/** An emerald amount with the pixel emerald icon. */
 export function GemAmount({ n, size = 14, className = '' }: { n: number; size?: number; className?: string }) {
   return (
-    <span className={`gem-t num ${className}`}>
-      <PixelIcon icon="gem" tint={GEM_TINT} size={size} /> {n.toLocaleString()}
+    <span className={`gem-t num ${className}`} title="에메랄드">
+      <PixelIcon icon="emerald" tint={GEM_TINT} size={size} /> {n.toLocaleString()}
     </span>
   );
 }
 
-/** 보석 탭: 골드 → 보석 환전 + 보석으로만 살 수 있는 상품. */
+/** A diamond amount with the pixel diamond icon. */
+export function DiamondAmount({ n, size = 14, className = '' }: { n: number; size?: number; className?: string }) {
+  return (
+    <span className={`dia-t num ${className}`} title="다이아몬드">
+      <PixelIcon icon="diamond" tint={DIAMOND_TINT} size={size} /> {n.toLocaleString()}
+    </span>
+  );
+}
+
+/** 에메랄드 탭: 골드 → 에메랄드 환전, 에메랄드 → 다이아몬드 교환, 에메랄드로만 살 수 있는 상품. */
 export function GemShop() {
   const s = useGame();
   const max = maxGemExchange(s);
@@ -52,19 +64,33 @@ export function GemShop() {
   const have = isSlot ? slots : countItem(s, def.id);
   const soldOut = isSlot && slotLeft <= 0;
   const wantN = Math.max(1, Math.floor(want) || 1);
+  const diaMax = maxDiamondExchange(s);
+  const [diaWant, setDiaWant] = useState(1);
+  const diaN = Math.max(1, Math.floor(diaWant) || 1);
+  const diamonds = s.player.diamonds || 0;
 
   const exchange = async () => {
     const ok = await confirmDialog({
-      title: '보석 환전',
-      text: `${(wantN * GEM_RATE).toLocaleString()} G를 보석 ${wantN.toLocaleString()}개로 바꿉니다.\n보석은 다시 골드로 바꿀 수 없어요. 진행할까요?`,
+      title: '에메랄드 환전',
+      text: `${(wantN * GEM_RATE).toLocaleString()} G를 에메랄드 ${wantN.toLocaleString()}개로 바꿉니다.\n에메랄드는 다시 골드로 바꿀 수 없어요. 진행할까요?`,
       ok: '환전',
     });
     if (ok) act((d, c) => exchangeGems(d, c, wantN));
   };
 
+  const makeDiamonds = async () => {
+    const ok = await confirmDialog({
+      title: '다이아몬드 교환',
+      text: `에메랄드 ${(diaN * DIAMOND_RATE).toLocaleString()}개로 다이아몬드 ${diaN.toLocaleString()}개를 만듭니다.\n다이아몬드는 다시 에메랄드로 바꿀 수 없어요. 진행할까요?`,
+      ok: '교환',
+    });
+    if (ok && act((d, c) => exchangeDiamonds(d, c, diaN)).ok) setDiaWant(1);
+  };
+
   return (
     <div className="gem-shop">
-      <Win className="gem-exchange" title="GEM EXCHANGE" sub="보석 환전" color="purple">
+      <div className="gem-top">
+      <Win className="gem-exchange" title="EMERALD EXCHANGE" sub="에메랄드 환전" color="purple">
         <div className="row wrap" style={{ gap: 14 }}>
           <div className="gem-rate">
             <span className="gold-t num">
@@ -78,7 +104,7 @@ export function GemShop() {
           </div>
         </div>
         <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-          <input className="input num" type="number" min={1} max={Math.max(1, max)} value={want} onChange={(e) => setWant(Math.max(1, Math.floor(+e.target.value) || 1))} style={{ width: 120 }} aria-label="바꿀 보석 개수" />
+          <input className="input num" type="number" min={1} max={Math.max(1, max)} value={want} onChange={(e) => setWant(Math.max(1, Math.floor(+e.target.value) || 1))} style={{ width: 120 }} aria-label="바꿀 에메랄드 개수" />
           {[1, 10, 100].map((k) => (
             <Btn key={k} size="sm" variant="ghost" onClick={() => setWant(k)}>
               {k}개
@@ -89,16 +115,48 @@ export function GemShop() {
           </Btn>
           <span className="small muted grow">= {(wantN * GEM_RATE).toLocaleString()} G</span>
           <Btn variant="purple" disabled={wantN > max} onClick={exchange} sfx={null}>
-            <PixelIcon icon="gem" tint="#e5dbff" size={14} /> 환전하기
+            <PixelIcon icon="emerald" tint="#d3f9d8" size={14} /> 환전하기
           </Btn>
         </div>
         <div className="tiny dim" style={{ marginTop: 4 }}>
-          골드는 보석으로 바꿀 수 있지만, 보석은 골드로 되돌릴 수 없어요. 아래 보석 상품은 골드로는 살 수 없고 소환·드롭으로도 나오지 않아요.
+          골드는 에메랄드로 바꿀 수 있지만, 에메랄드는 골드로 되돌릴 수 없어요. 아래 에메랄드 상품은 골드로는 살 수 없고 소환·드롭으로도 나오지 않아요.
         </div>
       </Win>
 
+      <Win className="diamond-exchange" title="DIAMOND" sub="다이아몬드 교환">
+        <div className="row wrap" style={{ gap: 14 }}>
+          <div className="gem-rate dia">
+            <GemAmount n={DIAMOND_RATE} size={16} />
+            <span className="arrow">→</span>
+            <DiamondAmount n={1} size={18} />
+          </div>
+          <div className="small muted grow">
+            보유 <GemAmount n={s.player.gems} /> · <DiamondAmount n={diamonds} /> · 지금 최대 <b>{diaMax.toLocaleString()}</b>개 교환 가능
+          </div>
+        </div>
+        <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+          <input className="input num" type="number" min={1} max={Math.max(1, diaMax)} value={diaWant} onChange={(e) => setDiaWant(Math.max(1, Math.floor(+e.target.value) || 1))} style={{ width: 120 }} aria-label="만들 다이아몬드 개수" />
+          {[1, 10, 100].map((k) => (
+            <Btn key={k} size="sm" variant="ghost" onClick={() => setDiaWant(k)}>
+              {k}개
+            </Btn>
+          ))}
+          <Btn size="sm" variant="ghost" disabled={diaMax < 1} onClick={() => setDiaWant(diaMax)}>
+            최대 ({diaMax.toLocaleString()})
+          </Btn>
+          <span className="small muted grow">= 에메랄드 {(diaN * DIAMOND_RATE).toLocaleString()}개</span>
+          <Btn variant="purple" disabled={diaN > diaMax} onClick={makeDiamonds} sfx={null}>
+            <PixelIcon icon="diamond" tint={DIAMOND_TINT} size={14} /> 교환하기
+          </Btn>
+        </div>
+        <div className="tiny dia-soon">
+          에메랄드 {DIAMOND_RATE}개로 다이아몬드 1개를 만들어요. 다이아몬드는 에메랄드로 되돌릴 수 없어요. <b>다이아몬드 사용처는 다음 업데이트에서 추가돼요.</b>
+        </div>
+      </Win>
+      </div>
+
       <div className="shop-body">
-        <Win className="shop-list" title="GEM SHOP" sub="보석 전용 상품">
+        <Win className="shop-list" title="EMERALD SHOP" sub="에메랄드 전용 상품">
           {GEM_SECTIONS.map((sec) => (
             <Fragment key={sec.id}>
               <div className="gem-sec">
@@ -178,9 +236,9 @@ export function GemShop() {
               <GemAmount n={cost} size={16} className={s.player.gems >= cost ? '' : 'red-t'} />
             </div>
             <Btn variant="purple" size="lg" block disabled={soldOut || s.player.gems < cost} onClick={() => act((d, c) => buyWithGems(d, c, def.id, n))}>
-              <PixelIcon icon="gem" tint="#e5dbff" size={16} /> {soldOut ? '모두 열었어요' : isSlot ? '보석으로 칸 열기' : '보석으로 구매'}
+              <PixelIcon icon="emerald" tint="#d3f9d8" size={16} /> {soldOut ? '모두 열었어요' : isSlot ? '에메랄드로 칸 열기' : '에메랄드로 구매'}
             </Btn>
-            {!soldOut && s.player.gems < cost && <div className="tiny red-t">보석이 {(cost - s.player.gems).toLocaleString()}개 부족해요 — 위에서 골드를 보석으로 바꿀 수 있어요.</div>}
+            {!soldOut && s.player.gems < cost && <div className="tiny red-t">에메랄드가 {(cost - s.player.gems).toLocaleString()}개 부족해요 — 위에서 골드를 에메랄드로 바꿀 수 있어요.</div>}
             {have > 0 && (
               <Btn variant="ghost" size="sm" onClick={() => go(gemSection(def) === 'pet' ? 'pets' : 'inventory')}>
                 {gemSection(def) === 'pet' ? '펫 화면으로 →' : '가방으로 →'}

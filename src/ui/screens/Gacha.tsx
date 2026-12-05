@@ -105,7 +105,7 @@ function EquipBanner() {
     const pct = bulkPremiumPct(autoMax);
     const ok = await confirmDialog({
       title: '자동 소환',
-      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${keepEff === 'common' ? '나온 아이템은 모두 가방에 담아요.' : `보관 등급: ${RARITY_INFO[keepEff].ko} 이상 — 그보다 낮은 장비는 바로 판매해 골드로 받아요.`}\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto.toLocaleString()} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${keepEff === 'common' ? '나온 아이템은 모두 가방에 담아요.' : `보관 등급: ${RARITY_INFO[keepEff].ko} 이상 — 그보다 낮은 장비는 바로 판매해 골드로 받아요.`}\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
       ok: '자동 소환 시작',
     });
     if (!ok) return;
@@ -284,10 +284,10 @@ function EquipBanner() {
             </Btn>
           )}
           <Btn variant="purple" size="lg" disabled={busy || s.player.gold < GACHA.single} onClick={() => pull(1)}>
-            1회 소환 · {GACHA.single} G
+            1회 소환 · {GACHA.single.toLocaleString()} G
           </Btn>
           <Btn variant="gold" size="lg" disabled={busy || s.player.gold < GACHA.multi} onClick={() => pull(10)}>
-            10회 소환 · {GACHA.multi} G <span className="kbd">희귀 1개 이상 확정</span>
+            10회 소환 · {GACHA.multi.toLocaleString()} G <span className="kbd">희귀 1개 이상 확정</span>
           </Btn>
         </div>
         <div className="auto-panel">
@@ -331,7 +331,7 @@ function EquipBanner() {
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
+            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single.toLocaleString()} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
             <br />
             보관 등급보다 낮은 장비는 가방에 넣지 않고 바로 판매해 골드로 받아요 (소모품·외형은 그대로). {GACHA.autoBagLimit.toLocaleString()}회를 넘게 뽑으면 가방이 넘치지 않도록 보관 등급에 하한이 생겨요
             {keepMin !== 'common' ? (
@@ -382,7 +382,7 @@ function EquipBanner() {
               <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위).
               <br />· 10회 소환은 희귀 이상 1개 이상 확정.
               <br />· 같은 외형(칭호·망토·오라)이 중복되면 등급 가치의 50%를 골드로 돌려받습니다.
-              <br />· 자동 소환은 1회 {GACHA.auto} G부터 최대 {GACHA.autoMaxCap.toLocaleString()}회까지, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder(GACHA.autoMaxCap)}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).
+              <br />· 자동 소환은 1회 {GACHA.auto.toLocaleString()} G부터 최대 {GACHA.autoMaxCap.toLocaleString()}회까지, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder(GACHA.autoMaxCap)}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).
               <br />· 캐릭터는 <b>캐릭터 소환</b>, 펫은 <b>펫 소환</b> 탭에서 따로 소환해요.
               <br />· 소환은 언제나 보상을 줍니다. 꽝은 없습니다.
             </div>

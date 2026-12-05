@@ -3,6 +3,7 @@ import type { Rarity, StatBlock } from '../game/types';
 import { isAscended, RARITIES, TOP_RARITY } from '../game/types';
 import { RARITY_INFO } from './items';
 import { AWAKEN_POWER } from './gems';
+import { CHAR_SUMMON_RAISE, goldPrice } from './economy';
 
 // ─────────────────────────────────────────────────────────────
 // PETS — six elemental spirits + two Secret-grade fusions + GOD.
@@ -227,8 +228,8 @@ export const GOD_FUSION = {
 
 /** Pet summon (펫 소환): grades up to Legendary — Mythic and Secret only through merging. */
 export const PET_GACHA = {
-  single: 400,
-  multi: 3600,
+  single: goldPrice(400),
+  multi: goldPrice(3600),
   rates: [
     ['common', 55],
     ['uncommon', 28],
@@ -245,8 +246,9 @@ export const PET_GACHA = {
 
 /** Character summon (캐릭터 소환): every pull gives shards of a character you don't own yet. */
 export const CHAR_GACHA = {
-  single: 600,
-  multi: 5400,
+  // raised ×CHAR_SUMMON_RAISE, then ×1000 like every gold price
+  single: goldPrice(600 * CHAR_SUMMON_RAISE),
+  multi: goldPrice(5400 * CHAR_SUMMON_RAISE),
   /** Shards needed to unlock a character. */
   shardsToUnlock: 50,
   /** Shards per pull: [amount, weight] — about 4.7 on average (≈ 10 pulls per character). */

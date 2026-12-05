@@ -34,6 +34,7 @@ import { runeSockets, starOf } from './runes';
 import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
 import { attendanceGold, attendanceStatus, claimAttendance } from './attendance';
 import { goldScale, levelUpGold } from './core';
+import { GOLD_INCOME_MULT, goldIncome, goldPrice } from '../data/economy';
 import { questGold, QUEST_GOLD_MULT } from './quests';
 import { monsterBase } from './battle';
 import { sellPrice, SELL_RATE } from './inventory';
@@ -125,8 +126,9 @@ describe('study records', () => {
     expect('stamina' in p).toBe(false);
     const { s } = run(s0, (d, c) => recordStudy(d, c, '수학', 3600));
     expect(s.player.totalExp).toBe(60);
-    // Lv 1: 60 min × 31.5 G = 1890 G, × (1 + LUK 5 × 0.3%) = 1918.35 → 1918
-    expect(s.player.gold - s0.player.gold).toBe(1918);
+    // Lv 1: 60 min × 31.5 G = 1890 G, × (1 + LUK 5 × 0.3%) = 1918.35 → 1918, then gold income ×100
+    expect(s.player.gold - s0.player.gold).toBe(191800);
+    expect(s.player.gold - s0.player.gold).toBe(p.gold); // the preview is what gets paid
     expect(s.study[0].stamina).toBeUndefined();
   });
 
@@ -283,9 +285,9 @@ describe('battle', () => {
 
 describe('economy', () => {
   it('shop purchase spends gold and adds the item', () => {
-    let s = createNewGame('t');
+    let s = produce(createNewGame('t'), (d) => void (d.player.gold = goldPrice(100)));
     ({ s } = run(s, (d, c) => buyItem(d, c, 'p_small', 2)));
-    expect(s.player.gold).toBe(70);
+    expect(s.player.gold).toBe(goldPrice(100) - 2 * goldPrice(15)); // 15 G → 15,000 G each
     expect(s.inventory.find((e) => e.itemId === 'p_small')!.qty).toBe(5);
   });
 
@@ -297,11 +299,11 @@ describe('economy', () => {
   it('gacha always returns rewards and spends gold', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 5000;
+      d.player.gold = 5_000_000;
     });
     const { s: s1, out } = run(s, (d, c) => gachaPull(d, c, 10));
     expect(out.length).toBe(10);
-    expect(s1.player.gold).toBe(5000 - GACHA.multi + out.reduce((a, r) => a + (r.converted || 0), 0));
+    expect(s1.player.gold).toBe(5_000_000 - GACHA.multi + out.reduce((a, r) => a + (r.converted || 0), 0));
     expect(out.some((r) => ['rare', 'epic', 'legendary', 'mythic'].includes(r.rarity))).toBe(true);
     expect(s1.gacha.history.length).toBe(10);
   });
@@ -309,7 +311,7 @@ describe('economy', () => {
   it('equipment changes stats; upgrades cost gold', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 1000;
+      d.player.gold = 1_000_000;
     });
     ({ s } = run(s, (d, c) => buyItem(d, c, 'w_iron')));
     const atk0 = deriveStats(s).atk;
@@ -389,7 +391,7 @@ describe('synthesis', () => {
   it('combines 3 same-rarity pieces into 1 of the next rarity and charges gold', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 1000;
+      d.player.gold = 1_000_000;
       d.inventory.push({ uid: 'a', itemId: 'h_leather', qty: 1, plus: 0, obtainedAt: 0 });
       d.inventory.push({ uid: 'b', itemId: 'h_iron', qty: 1, plus: 2, obtainedAt: 0 });
       d.inventory.push({ uid: 'c', itemId: 'h_leather', qty: 1, plus: 0, obtainedAt: 0 });
@@ -400,7 +402,7 @@ describe('synthesis', () => {
     expect(getItem(out.itemId).rarity).toBe('uncommon');
     expect(getItem(out.itemId).slot).toBe('helmet'); // same-slot materials → same slot
     expect(s1.inventory.length).toBe(n - 2);
-    expect(s1.player.gold).toBe(1000 - SYNTH_COST.common);
+    expect(s1.player.gold).toBe(1_000_000 - SYNTH_COST.common);
     expect(s1.stats.synthesized).toBe(1);
   });
 
@@ -426,7 +428,7 @@ describe('batch synthesis', () => {
   it('merges every trio of a rarity, skipping locked, upgraded and unique pieces', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 100000;
+      d.player.gold = 100_000_000;
       for (let i = 0; i < 7; i++) push(d, 'h' + i, 'h_leather');
       push(d, 'up', 'h_leather', 2);
       push(d, 'lk', 'h_leather', 0, true);
@@ -442,7 +444,7 @@ describe('batch synthesis', () => {
     expect(out.final.length).toBe(2);
     expect(out.results.every((r) => getItem(r.itemId).rarity === 'uncommon' && getItem(r.itemId).slot === 'helmet')).toBe(true);
     expect(s1.inventory.length).toBe(n - 4);
-    expect(s1.player.gold).toBe(100000 - 2 * SYNTH_COST.common);
+    expect(s1.player.gold).toBe(100_000_000 - 2 * SYNTH_COST.common);
     expect(s1.stats.synthesized).toBe(2);
     // the upgraded, locked and one leftover piece are still there
     expect(['up', 'lk'].every((u) => s1.inventory.some((e) => e.uid === u))).toBe(true);
@@ -456,7 +458,7 @@ describe('batch synthesis', () => {
     let s = createNewGame('t');
     const uniq = ITEMS.find((i) => i.category === 'equipment' && i.unique && i.rarity !== 'mythic');
     s = produce(s, (d) => {
-      d.player.gold = 100000;
+      d.player.gold = 100_000_000;
       for (let i = 0; i < 3; i++) push(d, 'h' + i, 'h_leather');
       for (let i = 0; i < 2; i++) push(d, 'b' + i, 'a_tunic');
       push(d, 'x', 'h_leather');
@@ -538,7 +540,7 @@ describe('grades above Mythic (S … Universal Secret)', () => {
     let s = createNewGame('t');
     for (const next of ASCENDED_RARITIES) {
       s = produce(s, (d) => {
-        d.player.gold = 1e9;
+        d.player.gold = 1e12;
         for (const u of ['a', 'b', 'c']) d.inventory.push({ uid: u + next, itemId: id, qty: 1, plus: 0, obtainedAt: 0 });
       });
       const chk = checkSynthesis(s, ['a', 'b', 'c'].map((u) => u + next));
@@ -571,7 +573,7 @@ describe('auto gacha', () => {
   it('stops at the target rarity, costs the premium price, and gives every result', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 100000;
+      d.player.gold = 100_000_000;
     });
     const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'epic', maxPulls: 100 }));
     const last = out.results[out.results.length - 1];
@@ -700,7 +702,7 @@ describe('round 4: attack types, characters, Q/W/E/R skills', () => {
 
   it('the character banner gives shards; 50 shards unlock a character, then copies for evolution', () => {
     let s = createNewGame('t');
-    s = produce(s, (d) => void (d.player.gold = 10_000_000));
+    s = produce(s, (d) => void (d.player.gold = 1e13));
     // one pull: shards of a locked character, nothing unlocked yet
     let r = run(s, (d, c) => charGachaPull(d, c, 1));
     s = r.s;
@@ -925,7 +927,7 @@ describe('round 5: weapon kinds & many more weapons', () => {
   it('three same-kind weapons synthesize into a weapon of that kind', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = 5000;
+      d.player.gold = 5_000_000;
       for (const u of ['a', 'b', 'c']) d.inventory.push({ uid: u, itemId: 'w_bokken', qty: 1, plus: 0, obtainedAt: 0 });
     });
     expect(checkSynthesis(s, ['a', 'b', 'c']).kind).toBe('katana');
@@ -938,7 +940,7 @@ describe('round 5: weapon kinds & many more weapons', () => {
   });
 
   it('codex: obtained items are recorded; old saves start from what they hold', () => {
-    const s = createNewGame('t');
+    const s = produce(createNewGame('t'), (d) => void (d.player.gold = 1_000_000));
     expect(s.discovered).toEqual(expect.arrayContaining(['w_wood', 'a_tunic', 'p_small']));
     const { s: s1 } = run(s, (d, c) => buyItem(d, c, 'w_knife'));
     expect(s1.discovered).toContain('w_knife');
@@ -1180,7 +1182,7 @@ describe('pets', () => {
   });
 
   it('pet summon: grades up to Legendary only, Epic pity, 10-pull guarantee', () => {
-    let s = withPets([], 10_000_000);
+    let s = withPets([], 1e11);
     const grades = new Set<string>();
     let sinceEpic = 0;
     let maxGap = 0;
@@ -1339,13 +1341,13 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
     const gold0 = s.player.gold;
     const r = run(s, (d, c) => claimIdle(d, c), makeCtx(seeded(2), t0 + 3 * 3600 * 1000));
     expect(r.s.player.gold - gold0).toBe(r.out.gold);
-    expect(r.out.gold).toBeGreaterThan(7000); // Lv 20, 3 h: (20 + 20) G/min × 180 min
+    expect(r.out.gold).toBeGreaterThan(700_000); // Lv 20, 3 h: (20 + 20) G/min × 100 × 180 min
     expect(r.s.idle.startedAt).toBe(t0 + 3 * 3600 * 1000); // still hunting
     const stop = run(r.s, (d, c) => claimIdle(d, c, true), makeCtx(seeded(3), t0 + 4 * 3600 * 1000));
     expect(stop.s.idle.startedAt).toBeNull();
     expect(() => run(stop.s, (d, c) => claimIdle(d, c), makeCtx(seeded(3), t0 + 5 * 3600 * 1000))).toThrow('자동사냥 중이 아니');
-    // 12 hours at Lv 20 = 28,800 G
-    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(28800);
+    // 12 hours at Lv 20 = 28,800 G × 100
+    expect(Math.round(idleRates(s).goldPerMin * 12 * 60)).toBe(2_880_000);
   });
 });
 
@@ -1412,17 +1414,18 @@ describe('gold income round', () => {
     expect(monsterBase(50).gold).toBeGreaterThan(6 * (4 + 1.8 * 50));
     expect(levelUpGold(50)).toBe(22500);
     expect(SELL_RATE).toBe(0.6);
-    expect(sellPrice({ uid: 'x', itemId: 'w_wood', qty: 1, plus: 0, obtainedAt: 0 })).toBe(Math.floor(itemValue(getItem('w_wood'), 0) * 0.6));
+    expect(sellPrice({ uid: 'x', itemId: 'w_wood', qty: 1, plus: 0, obtainedAt: 0 })).toBe(goldIncome(Math.floor(itemValue(getItem('w_wood'), 0) * 0.6)));
     const lv1 = createNewGame('t');
     const lv40 = produce(lv1, (d) => void (d.player.totalExp = expForLevel(40)));
     expect(goldScale(lv40)).toBe(3);
     const q = QUESTS.find((x) => x.id === 'd_study30')!;
-    expect(questGold(lv1, q.reward)).toBe(Math.floor(q.reward.gold! * QUEST_GOLD_MULT * goldScale(lv1)));
-    expect(questGold(lv40, q.reward)).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
+    expect(questGold(lv1, q.reward)).toBe(goldIncome(Math.floor(q.reward.gold! * QUEST_GOLD_MULT * goldScale(lv1))));
+    expect(questGold(lv40, q.reward)).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3 * GOLD_INCOME_MULT);
     const g0 = lv40.player.gold;
     const done = produce(lv40, (d) => void (d.study = [{ id: 'r', subject: '수학', seconds: 1800, day: d.day.number, at: 0, exp: 0, gold: 0, bonusPct: 0 }]));
     const r = run(done, (d, c) => claimQuest(d, c, 'd_study30'));
-    expect(r.s.player.gold - g0).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3);
+    expect(r.s.player.gold - g0).toBe(q.reward.gold! * QUEST_GOLD_MULT * 3 * GOLD_INCOME_MULT);
+    expect(r.s.player.gold - g0).toBe(questGold(lv40, q.reward)); // shown = paid
   });
 
   it('Treasure Goblins show up in hunting grounds and drop ×25 gold', () => {
@@ -1489,7 +1492,7 @@ describe('golden mine, hotkeys round', () => {
   it('the deepest open depth is by far the best gold per run (but not absurdly), and deeper always pays more', () => {
     for (const lv of [5, 20, 60, 150, 400, 999]) {
       const s = lvState(lv);
-      const forestPerRun = monsterBase(Math.max(1, lv - 2)).gold;
+      const forestPerRun = goldIncome(monsterBase(Math.max(1, lv - 2)).gold); // a forest fight's gold, ×100 when paid
       const deepest = deepestMineDepth(lv);
       expect(mineGoldEstimate(s, deepest).gold).toBeGreaterThan(forestPerRun * 8);
       // the depth multiplier climbs gently, so deep runs don't explode (was ~8,000× a forest fight at Lv 999)

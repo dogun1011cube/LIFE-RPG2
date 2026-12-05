@@ -157,9 +157,13 @@ function Hud() {
           <PixelIcon icon="coin" tint="#ffcf4a" size={18} />
           <Ticker value={s.player.gold} />
         </div>
-        <button className="hud-pill gem" title="보석 (상점 → GEMS에서 골드로 환전)" onClick={() => go('shop')}>
-          <PixelIcon icon="gem" tint="#4dd8ff" size={16} />
+        <button className="hud-pill gem" title="에메랄드 (상점 → EMERALD에서 골드로 환전)" onClick={() => go('shop')}>
+          <PixelIcon icon="emerald" tint="#34d27b" size={16} />
           <span className="num">{s.player.gems.toLocaleString()}</span>
+        </button>
+        <button className="hud-pill diamond" title="다이아몬드 (상점 → EMERALD에서 에메랄드 100개로 교환 · 사용처는 곧 추가)" onClick={() => go('shop')}>
+          <PixelIcon icon="diamond" tint="#c5f6fa" size={16} />
+          <span className="num">{(s.player.diamonds || 0).toLocaleString()}</span>
         </button>
         {timerRunning && (
           <button className="hud-pill timer" onClick={() => go('study')} title="공부 타이머 진행 중">

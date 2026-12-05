@@ -30,6 +30,8 @@ import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
 import { setUI, useHotkey, useUI } from '../uiStore';
+import { goldIncome } from '../../data/economy';
+import { goldScale } from '../../game/core';
 
 const SCALE = 2;
 const TYPE_LABEL: Record<string, [string, string]> = {
@@ -298,7 +300,7 @@ export function Tower() {
               <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {info.firstClear.exp}
             </span>
             <span>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {info.firstClear.gold} G
+              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {goldIncome(info.firstClear.gold).toLocaleString()} G
             </span>
             {info.firstClear.items.map(([id, q]) => (
               <span key={id} className="row" style={{ gap: 4 }}>
@@ -371,7 +373,7 @@ export function Tower() {
                         if (r.ok) setEventResult(r.value);
                       }}
                     >
-                      {o.label} <span className="tiny muted">— {o.hint}{o.id === 'bet' ? ` (${eventBetAmount(sel)} G)` : o.id === 'offer' ? ` (${shrineOffer(sel)} G)` : ''}</span>
+                      {o.label} <span className="tiny muted">— {o.hint}{o.id === 'bet' ? ` (${eventBetAmount(sel).toLocaleString()} G)` : o.id === 'offer' ? ` (${shrineOffer(sel).toLocaleString()} G)` : ''}</span>
                     </Btn>
                   ))
                 )}
@@ -389,7 +391,7 @@ export function Tower() {
                       <span className="tiny dim"> {item.desc}</span>
                     </span>
                     <Btn size="sm" variant="gold" disabled={(!access.ok && !cleared) || s.player.gold < price} onClick={() => act((d, c) => buyItem(d, c, item.id, 1, { price }))}>
-                      {price} G
+                      {price.toLocaleString()} G
                     </Btn>
                   </div>
                 ))}
@@ -419,7 +421,7 @@ export function Tower() {
               <div className="small" style={{ textAlign: 'center' }}>
                 <b className="gold-t">{slot.text}</b>
                 <div className="tiny">
-                  {slot.gold ? `+${slot.gold} G ` : ''}
+                  {slot.gold ? `+${slot.gold.toLocaleString()} G ` : ''}
                   {slot.items.map((id) => getItem(id).name).join(', ')}
                 </div>
               </div>
@@ -428,7 +430,7 @@ export function Tower() {
               {slotAv.ok ? `SPIN! (무료 ${slotAv.free}회)` : slotAv.reason}
             </Btn>
             <div className="tiny dim" style={{ marginTop: 4 }}>
-              7·7·7 = 777 G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
+              7·7·7 = {goldIncome(777 * 10 * goldScale(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
             </div>
           </Win>
         )}

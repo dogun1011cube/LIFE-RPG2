@@ -1,7 +1,17 @@
 import type { ItemDef, Rarity, StatBlock } from '../game/types';
+import { goldPrice } from './economy';
 
-/** Gold for one gem. Gems can only be bought with gold — never sold back. */
-export const GEM_RATE = 6_000_000;
+// Gems are shown to the player as 에메랄드 (emeralds); the save keeps the old
+// field name (`player.gems`) so existing saves load unchanged.
+
+/** Gold for one emerald. Emeralds can only be bought with gold — never sold back. */
+export const GEM_RATE = goldPrice(6_000_000);
+
+/** Emeralds for one diamond (다이아몬드). One way: diamonds never turn back into emeralds. */
+export const DIAMOND_RATE = 100;
+
+/** Most diamonds one exchange can make. */
+export const DIAMOND_EXCHANGE_MAX = 1_000_000;
 
 /** Most gems one exchange can buy (keeps the number input sane). */
 export const GEM_EXCHANGE_MAX = 1_000_000;

@@ -14,6 +14,7 @@ import type { BattleEvent, BattlePlayer, BattleState } from './battle';
 import { deriveStats } from './progression';
 import { setActiveCharacter } from './inventory';
 import { CHAR_GACHA } from '../data/pets';
+import { GOLD_INCOME_MULT } from '../data/economy';
 import { EPIC_COLORS } from '../render/heroFx';
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
@@ -31,7 +32,7 @@ function rich(shards = 0, stage = 0): GameState {
     d.ownedCharacters = [...ALL];
     d.charShards = Object.fromEntries(ALL.map((id) => [id, shards]));
     d.charStage = Object.fromEntries(ALL.map((id) => [id, stage]));
-    d.player.gold = 5_000_000_000;
+    d.player.gold = 5_000_000_000_000;
   });
 }
 
@@ -51,8 +52,8 @@ describe('character evolution', () => {
       expect(CHAR_STAGES[i].statMult).toBeGreaterThan(CHAR_STAGES[i - 1].statMult);
       expect(CHAR_STAGES[i].skillMult).toBeGreaterThan(CHAR_STAGES[i - 1].skillMult);
     }
-    // reaching Legendary costs 500,000,000 G in all (1 : 5 : 20 : 80)
-    expect(CHAR_STAGES.reduce((sum, x) => sum + (x.cost?.gold ?? 0), 0)).toBe(500_000_000);
+    // reaching Legendary costs 500,000,000,000 G in all (1 : 5 : 20 : 80; gold prices ×1000)
+    expect(CHAR_STAGES.reduce((sum, x) => sum + (x.cost?.gold ?? 0), 0)).toBe(500_000_000_000);
     for (const c of CHARACTERS) {
       expect(c.evoNames?.length).toBe(4);
       expect(c.evoUlt?.key).toBe('R');
@@ -182,7 +183,7 @@ describe('chaos witch fusion', () => {
     const u = run(s, (d, c) => unlockCharacter(d, c, id));
     expect(u.s.ownedCharacters).toContain(id);
     expect(u.s.charShards[id]).toBe(0);
-    expect(u.s.player.gold).toBe(gold0 + 12 * CHAR_GACHA.leftoverGold);
+    expect(u.s.player.gold).toBe(gold0 + 12 * CHAR_GACHA.leftoverGold * GOLD_INCOME_MULT);
     // all five owned → the banner is complete
     const all = produce(u.s, (d) => void (d.ownedCharacters = [WITCH.id, ...FORM_IDS]));
     expect(charSummonPool(all).done).toContain('변신');

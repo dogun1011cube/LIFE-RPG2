@@ -12,6 +12,7 @@ import type { FightProbe } from './autoBattle';
 import { probeFight } from './autoBattle';
 import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
 import type { GameState } from './types';
+import { goldIncome } from '../data/economy';
 
 function ensureHp(s: GameState) {
   if (s.player.hp <= 0) s.player.hp = 1;
@@ -115,7 +116,7 @@ export function mineGoldEstimate(s: GameState, depth: number) {
     if (dp.finale && i === dp.waves - 1) gold += spawnMonster(dp.finale, lv, { elite: true }).gold;
     else gold += monsterBase(lv).gold * avg;
   }
-  return { level: lv, gold: Math.round(gold * dp.goldMult) };
+  return { level: lv, gold: goldIncome(Math.round(gold * dp.goldMult)) };
 }
 
 /**
@@ -206,7 +207,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
       res.lines.push(`⛏ ${dp.name} 채굴 완료! 골드 ×${dp.goldMult}${b.defeated.some((m) => m.defId === 'goblin_gold') ? ' · 황금 고블린 발견!' : ''}`);
       s.stats.mineRuns = (s.stats.mineRuns ?? 0) + 1;
     }
-    if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold} G를 되찾았다!`);
+    if (b.stolenGold > 0) res.lines.push(`도둑맞은 ${b.stolenGold.toLocaleString()} G를 되찾았다!`);
     for (const m of b.defeated) {
       const def = getMonster(m.defId);
       const rec = (s.monsters[m.defId] ||= { seen: 1, defeated: 0 });
@@ -238,7 +239,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     if (b.stolenGold > 0) {
       const lost = Math.min(s.player.gold, b.stolenGold);
       s.player.gold -= lost;
-      res.lines.push(`고블린이 ${lost} G를 가지고 도망쳤다…`);
+      res.lines.push(`고블린이 ${lost.toLocaleString()} G를 가지고 도망쳤다…`);
     }
     res.lines.push('마을로 돌아와 정신을 차렸다. (HP 25%로 회복)');
     sfx(ctx, 'defeat');
@@ -248,7 +249,7 @@ export function finishBattle(s: GameState, ctx: Ctx, b: BattleState): BattleResu
     if (b.stolenGold > 0) {
       const lost = Math.min(s.player.gold, b.stolenGold);
       s.player.gold -= lost;
-      res.lines.push(`도둑맞은 ${lost} G는 되찾지 못했다.`);
+      res.lines.push(`도둑맞은 ${lost.toLocaleString()} G는 되찾지 못했다.`);
     }
   }
   return res;
