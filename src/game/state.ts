@@ -108,7 +108,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     },
     dayHistory: [],
     streak: { current: 0, longest: 0 },
-    tower: { highestCleared: 0, currentFloor: 1, flags: {}, runs: 0 },
+    tower: { highestCleared: 0, currentFloor: 1, flags: {}, runs: 0, autoExp: 0 },
     quests: { dailyClaimed: [], achievementsClaimed: [], notified: [] },
     monsters: {},
     gacha: { pulls: 0, pity: 0, charPity: 0, charPulls: 0, petPulls: 0, petPity: 0, history: [] },
@@ -212,6 +212,7 @@ export function normalizeState(raw: unknown): GameState {
   if (isObj(raw) && isObj(raw.stats) && raw.stats.mineDeepest === undefined && num(s.stats.mineRuns) > 0)
     s.stats.mineDeepest = deepestMineDepth(levelFromExp(num(s.player.totalExp)));
   s.stats.mineDeepest = Math.max(0, Math.floor(num(s.stats.mineDeepest)));
+  s.tower.autoExp = Math.max(0, Math.floor(num(s.tower.autoExp)));
   // the sleep step is gone: an old save left "sleeping" just continues its day
   if (s.day.status !== 'active') {
     s.day.status = 'active';

@@ -311,6 +311,8 @@ export interface TowerState {
   /** Special-floor flags: e.g. { f7_slots: 3 } */
   flags: Record<string, number>;
   runs: number;
+  /** EXP an auto-climb earned and hasn't paid yet (paid all at once when the climb ends → one level-up). */
+  autoExp: number;
 }
 
 export interface MonsterRecord {

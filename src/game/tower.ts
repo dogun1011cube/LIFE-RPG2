@@ -233,7 +233,15 @@ export function firstClearExp(s: GameState, f: number) {
 }
 
 /** `expBudget`: EXP the floor may still give (what its monsters gave already comes off the cap). */
-export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[] }, expBudget?: number): string[] {
+/** Holds auto-climb EXP until the climb ends (see payAutoClimbExp). */
+export function holdAutoExp(s: GameState, amount: number) {
+  const n = Math.max(0, Math.floor(amount));
+  s.tower.autoExp = (s.tower.autoExp || 0) + n;
+  return n;
+}
+
+/** `auto.holdExp`: keep the EXP for the end of the auto-climb instead of paying it now. */
+export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[]; holdExp?: boolean }, expBudget?: number): string[] {
   const lines: string[] = [];
   if (f !== s.tower.highestCleared + 1) {
     // repeat clear: no first-clear reward
@@ -249,7 +257,8 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: num
   s.tower.runs += 1;
   if (!auto) s.day.floorsCleared += 1;
   const budget = expBudget ?? towerExpCap(s) * mult;
-  const exp = gainExp(s, Math.min(info.firstClear.exp * mult, Math.max(0, budget)), 'other');
+  const expAmount = Math.min(info.firstClear.exp * mult, Math.max(0, budget));
+  const exp = auto?.holdExp ? holdAutoExp(s, expAmount) : gainExp(s, expAmount, 'other');
   const gold = gainGold(s, info.firstClear.gold * mult * cu);
   lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold.toLocaleString()} G`);
   for (const [id, q] of info.firstClear.items) {

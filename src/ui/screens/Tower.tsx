@@ -5,7 +5,7 @@ import { getMonster } from '../../data/monsters';
 import type { QuizQ, SlotSymbol } from '../../data/world';
 import { claimTreasureFloor, continueTower, passFloor, startTowerBattle } from '../../game/encounters';
 import type { AutoClimbChunk } from '../../game/autoClimb';
-import { AUTO_CLIMB, autoClimb, autoClimbNext } from '../../game/autoClimb';
+import { AUTO_CLIMB, autoClimb, autoClimbNext, payAutoClimbExp } from '../../game/autoClimb';
 import { buyItem } from '../../game/shop';
 import type { SlotResult } from '../../game/tower';
 import {
@@ -27,7 +27,8 @@ import {
   towerExpCap,
 } from '../../game/tower';
 import { FLOOR_H, floorY, renderTower, TOP_H, TOWER_W, TOWER_WINDOW, towerHeight } from '../../render/TowerArt';
-import { act, useGame } from '../../store/store';
+import { act, getState, useGame } from '../../store/store';
+import { levelFromExp } from '../../game/progression';
 import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
@@ -55,6 +56,9 @@ interface AutoRun {
   items: string[];
   running: boolean;
   stop?: AutoClimbChunk['stop'];
+  /** Level before the climb, and after its EXP was paid (all at once at the end). */
+  levelFrom: number;
+  levelTo?: number;
 }
 
 const SLOT_GLYPH: Record<SlotSymbol, [string, string]> = {
@@ -112,6 +116,11 @@ export function Tower() {
       setUI({ towerFocus: null });
     }
   }, [ui.towerFocus]);
+
+  // EXP held by an auto-climb that never finished (page closed mid-climb) is paid when the tower opens
+  useEffect(() => {
+    if (!auto && s.tower.autoExp > 0) act((d) => payAutoClimbExp(d));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a floor picked outside the drawn stretch brings the view to it
   useEffect(() => {
@@ -199,17 +208,24 @@ export function Tower() {
   const autoNext = autoClimbNext(s);
   const runAuto = async () => {
     autoStop.current = false;
-    const run: AutoRun = { from: highest + 1, floors: 0, exp: 0, gold: 0, items: [], running: true };
+    // EXP left over from a climb that was cut short (page closed mid-climb) is paid first
+    if (s.tower.autoExp > 0) act((d) => payAutoClimbExp(d));
+    const run: AutoRun = { from: highest + 1, floors: 0, exp: 0, gold: 0, items: [], running: true, levelFrom: levelFromExp(getState().player.totalExp) };
     setAuto({ ...run });
-    while (run.floors < AUTO_CLIMB.maxFloors) {
-      await new Promise((r) => setTimeout(r, 40));
+    // no floor limit: up as far as the auto player surely wins (or until 멈추기)
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 20));
       if (autoStop.current) {
         run.stop = { floor: run.from + run.floors, reason: `${run.from + run.floors}F 앞에서 등반을 멈췄어요.` };
         break;
       }
-      const r = act((d, c) => autoClimb(d, c, Math.min(AUTO_CLIMB.chunk, AUTO_CLIMB.maxFloors - run.floors)));
+      const r = act((d, c) => autoClimb(d, c, AUTO_CLIMB.chunk));
       if (!r.ok) {
         run.stop = { floor: run.from + run.floors, reason: r.error };
+        break;
+      }
+      if (r.value.floors === 0 && !r.value.stop) {
+        run.stop = { floor: run.from + run.floors, reason: `${run.from + run.floors}F 앞에서 등반을 멈췄어요.` };
         break;
       }
       run.floors += r.value.floors;
@@ -223,7 +239,9 @@ export function Tower() {
         break;
       }
     }
-    if (!run.stop) run.stop = { floor: run.from + run.floors, reason: `한 번에 최대 ${AUTO_CLIMB.maxFloors}층까지 올라가요. 다시 누르면 이어서 올라가요.` };
+    // all the EXP of the climb at once → a single level-up
+    act((d) => payAutoClimbExp(d));
+    run.levelTo = levelFromExp(getState().player.totalExp);
     run.running = false;
     setAuto({ ...run });
     playSfx(run.floors > 0 ? 'quest' : 'error');
@@ -257,7 +275,7 @@ export function Tower() {
             ⏫ 자동 등반 <span className="tiny">· 보상 1/10</span>
           </Btn>
           <div className="tiny dim">
-            {autoNext.kind === 'stop' ? autoNext.reason : `모의 전투 ${AUTO_CLIMB.trials}번을 전부 이기는 층까지 한 번에 올라가요.`}
+            {autoNext.kind === 'stop' ? autoNext.reason : `모의 전투 ${AUTO_CLIMB.trials}번을 전부 이기는 층까지 층수 제한 없이 한 번에 올라가요. EXP는 다 모아서 끝날 때 한 번에 들어가요.`}
           </div>
         </div>
         <div className="tower-scroll" ref={scrollRef}>
@@ -610,7 +628,18 @@ function AutoClimbModal({ run, onStop, onClose }: { run: AutoRun; onStop: () => 
         <div className="row wrap" style={{ gap: 12, justifyContent: 'center' }}>
           <span>
             <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP +{run.exp.toLocaleString()}
+            {run.running ? <span className="tiny muted"> (끝나면 한 번에 들어가요)</span> : null}
           </span>
+          {!run.running && run.levelTo !== undefined && (
+            <span>
+              Lv {run.levelFrom}
+              {run.levelTo > run.levelFrom ? (
+                <>
+                  {' '}→ <b className="gold-t">Lv {run.levelTo}</b>
+                </>
+              ) : null}
+            </span>
+          )}
           <span>
             <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> +{run.gold.toLocaleString()} G
           </span>
