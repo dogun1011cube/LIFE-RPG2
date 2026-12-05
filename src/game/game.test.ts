@@ -62,6 +62,9 @@ function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(s
   return { s: next, out, ctx };
 }
 
+/** A player past the beginner catch-up bonus (deep in the golden mine), for tests of base gold rates. */
+const vet = (s: GameState) => produce(s, (d) => void (d.stats.mineDeepest = 99));
+
 describe('subjects', () => {
   const legacyList = ['화학1', '화학2', '물리1', '물리2', '수학', '기하', 'KJSO'].map((name) => ({ name, en: name, stat: 'int' as const, color: '#fff' }));
 
@@ -120,7 +123,7 @@ describe('study records', () => {
   });
 
   it('calculates rewards: 1 min = 1 EXP, (30 + 1.5×Lv) G', () => {
-    const s0 = createNewGame('t');
+    const s0 = vet(createNewGame('t'));
     const p = previewStudyReward(s0, 60 * 60);
     expect(p.exp).toBe(60);
     expect('stamina' in p).toBe(false);
@@ -1329,7 +1332,7 @@ describe('day change cooldown (18h) and training ground auto-hunt', () => {
 
   it('auto-hunt builds up gold over real time, capped at 12 hours, and keeps hunting after a claim', () => {
     const t0 = 5_000_000;
-    let s = produce(createNewGame('t', t0), (d) => void (d.player.totalExp = expForLevel(20)));
+    let s = produce(vet(createNewGame('t', t0)), (d) => void (d.player.totalExp = expForLevel(20)));
     ({ s } = run(s, (d, c) => startIdle(d, c), makeCtx(seeded(1), t0)));
     expect(() => run(s, (d, c) => startIdle(d, c), makeCtx(seeded(1), t0))).toThrow('이미');
     const two = idleStatus(s, t0 + 2 * 3600 * 1000);
@@ -1376,7 +1379,7 @@ describe('gold income round', () => {
   const atDay = (s: GameState, n: number) => produce(s, (d) => void (d.day.number = n));
 
   it('attendance: one claim per RPG day, 7-day cycle with growing gold and chests, resets after a missed day', () => {
-    let s = createNewGame('t');
+    let s = vet(createNewGame('t'));
     expect(attendanceStatus(s)).toMatchObject({ canClaim: true, next: 1 });
     const g0 = s.player.gold;
     let r = run(s, (d, c) => claimAttendance(d, c));
@@ -1415,7 +1418,7 @@ describe('gold income round', () => {
     expect(levelUpGold(50)).toBe(22500);
     expect(SELL_RATE).toBe(0.6);
     expect(sellPrice({ uid: 'x', itemId: 'w_wood', qty: 1, plus: 0, obtainedAt: 0 })).toBe(goldIncome(Math.floor(itemValue(getItem('w_wood'), 0) * 0.6)));
-    const lv1 = createNewGame('t');
+    const lv1 = vet(createNewGame('t'));
     const lv40 = produce(lv1, (d) => void (d.player.totalExp = expForLevel(40)));
     expect(goldScale(lv40)).toBe(3);
     const q = QUESTS.find((x) => x.id === 'd_study30')!;
@@ -1491,7 +1494,7 @@ describe('golden mine, hotkeys round', () => {
 
   it('the deepest open depth is by far the best gold per run (but not absurdly), and deeper always pays more', () => {
     for (const lv of [5, 20, 60, 150, 400, 999]) {
-      const s = lvState(lv);
+      const s = vet(lvState(lv));
       const forestPerRun = goldIncome(monsterBase(Math.max(1, lv - 2)).gold); // a forest fight's gold, ×100 when paid
       const deepest = deepestMineDepth(lv);
       expect(mineGoldEstimate(s, deepest).gold).toBeGreaterThan(forestPerRun * 8);

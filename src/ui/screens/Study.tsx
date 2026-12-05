@@ -27,6 +27,7 @@ import type { StatKey } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { Bar, Btn, PixelIcon, useNow, Win } from '../components';
 import { confirmDialog } from '../uiStore';
+import { catchUpGoldMult } from '../../game/catchup';
 import { goldIncome } from '../../data/economy';
 
 function Stepper(props: { label: string; value: number; onChange: (v: number) => void; max: number; step?: number }) {
@@ -211,7 +212,7 @@ export function Study() {
             <PixelIcon icon="book" tint="#2a1a00" size={20} /> RECORD STUDY {seconds >= 60 ? `· ${resolved} ${fmtDuration(seconds, showSec)}` : ''}
           </Btn>
           <div className="tiny dim" style={{ marginTop: 6 }}>
-            1분 = 1 EXP · {goldIncome(Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp)))).toLocaleString()} G (레벨이 오를수록 증가) · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
+            1분 = 1 EXP · {Math.floor(goldIncome(Math.round(studyGoldPerMinute(levelFromExp(s.player.totalExp)))) * catchUpGoldMult(s)).toLocaleString()} G (레벨이 오를수록 증가{catchUpGoldMult(s) > 1 ? `, 초보 성장 보너스 ×${catchUpGoldMult(s)} 포함` : ''}) · 같은 과목 2시간마다 능력치 +1. 기록은 오늘 합계에 <b>더해집니다</b>.
           </div>
         </Win>
 

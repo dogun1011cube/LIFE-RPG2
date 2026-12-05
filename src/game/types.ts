@@ -287,6 +287,8 @@ export interface LifetimeStats {
   synthesized: number;
   autoGachaRuns: number;
   mineRuns: number;
+  /** Deepest golden mine depth ever cleared (decides the beginner catch-up bonus with the tower). */
+  mineDeepest: number;
   petMerges: number;
   /** Divine fusions (GOD pets made). */
   godFusions: number;
@@ -309,6 +311,8 @@ export interface TowerState {
   /** Special-floor flags: e.g. { f7_slots: 3 } */
   flags: Record<string, number>;
   runs: number;
+  /** EXP an auto-climb earned and hasn't paid yet (paid all at once when the climb ends → one level-up). */
+  autoExp: number;
 }
 
 export interface MonsterRecord {

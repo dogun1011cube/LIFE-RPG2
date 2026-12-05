@@ -7,6 +7,7 @@ import { levelFromExp, bossCount } from './progression';
 import { todayRecords, todaySeconds, todaySubjects, totalSeconds } from './study';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
+import { catchUpGoldMult } from './catchup';
 
 export function metricValue(s: GameState, m: QuestMetric): number {
   switch (m) {
@@ -73,7 +74,7 @@ export const QUEST_GOLD_MULT = 5;
 
 /** Gold a quest really pays (already ×100 like every gold income). */
 export function questGold(s: GameState, r: QuestReward) {
-  return r.gold ? goldIncome(Math.floor(r.gold * QUEST_GOLD_MULT * goldScale(s))) : 0;
+  return r.gold ? Math.floor(goldIncome(Math.floor(r.gold * QUEST_GOLD_MULT * goldScale(s))) * catchUpGoldMult(s)) : 0;
 }
 
 export function rewardText(r: QuestReward, s?: GameState) {

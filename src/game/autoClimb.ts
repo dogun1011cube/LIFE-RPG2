@@ -1,7 +1,9 @@
 /**
  * Tower auto-climb (자동 등반): clears, one after another, every floor the auto player wins in each of
  * AUTO_CLIMB.trials simulated fights, and stops at the first floor that would need real skill (or a seal).
- * Floors climbed this way pay only AUTO_CLIMB.rewardMult (1/10) of the usual rewards.
+ * Floors climbed this way pay only AUTO_CLIMB.rewardMult (1/10) of the usual rewards. There's no floor
+ * limit — it goes as far as it can. The EXP is held while climbing (the level, and so the simulations,
+ * stay where they started) and paid all at once when the climb ends, for a single level-up.
  */
 import { getMonster } from '../data/monsters';
 import { winRate } from './autoBattle';
@@ -11,7 +13,7 @@ import { towerSetup } from './encounters';
 import { rollDrop } from './loot';
 import { deriveStats } from './progression';
 import { hashStr } from './rng';
-import { clearFloor, floorAccess, floorInfo } from './tower';
+import { clearFloor, floorAccess, floorInfo, holdAutoExp, towerExpCap } from './tower';
 import type { GameState } from './types';
 
 export const AUTO_CLIMB = {
@@ -19,8 +21,6 @@ export const AUTO_CLIMB = {
   rewardMult: 0.1,
   /** Simulated fights per floor — every one has to be a win. */
   trials: 30,
-  /** Floors per press of the button (the tower never ends). */
-  maxFloors: 1000,
   /** Floors per store update, so the screen can show progress. */
   chunk: 40,
 };
@@ -60,6 +60,9 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
   const mult = AUTO_CLIMB.rewardMult;
   const res: AutoFloorResult = { floor: f, exp: 0, gold: 0, items: [], lines: [] };
   const info = floorInfo(f);
+  // the floor's EXP cap (a quarter of a level), at the auto-climb's 1/10
+  const budget = towerExpCap(s) * mult;
+  let expGiven = 0;
   if (info.waves.length) {
     const setup = towerSetup(s, f);
     const d = deriveStats(s);
@@ -83,14 +86,22 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
         }
       }
     }
-    res.exp += gainExp(s, exp * mult, 'battle');
-    res.gold += gainGold(s, gold * mult, true);
+    expGiven = holdAutoExp(s, Math.min(exp * mult, budget));
+    res.exp += expGiven;
+    res.gold += gainGold(s, gold * mult, true, false, true);
   }
-  const before = { exp: s.player.totalExp, gold: s.player.gold };
-  res.lines = clearFloor(s, ctx, f, { mult, items: res.items });
-  res.exp += s.player.totalExp - before.exp;
+  const before = { exp: s.tower.autoExp, gold: s.player.gold };
+  res.lines = clearFloor(s, ctx, f, { mult, items: res.items, holdExp: true }, budget - expGiven);
+  res.exp += s.tower.autoExp - before.exp;
   res.gold += s.player.gold - before.gold;
   return res;
+}
+
+/** Pays the EXP the auto-climb held, all at once (one level-up for the whole climb). */
+export function payAutoClimbExp(s: GameState) {
+  const n = s.tower.autoExp || 0;
+  s.tower.autoExp = 0;
+  return n > 0 ? gainExp(s, n, 'battle') : 0;
 }
 
 export interface AutoClimbChunk {
@@ -105,7 +116,8 @@ export interface AutoClimbChunk {
 }
 
 /**
- * Climbs up to `maxFloors` floors: sure-win battle floors (every simulated fight won) and the
+ * Climbs up to `maxFloors` floors (one screen update's worth — the screen keeps calling until it stops,
+ * then pays the held EXP with payAutoClimbExp): sure-win battle floors (every simulated fight won) and the
  * treasure / event / merchant floors between them, all at 1/10 rewards. Stops at a sealed floor or
  * at the first battle the auto player could lose.
  */

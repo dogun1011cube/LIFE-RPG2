@@ -5,7 +5,7 @@ import { getMonster } from '../../data/monsters';
 import type { QuizQ, SlotSymbol } from '../../data/world';
 import { claimTreasureFloor, continueTower, passFloor, startTowerBattle } from '../../game/encounters';
 import type { AutoClimbChunk } from '../../game/autoClimb';
-import { AUTO_CLIMB, autoClimb, autoClimbNext } from '../../game/autoClimb';
+import { AUTO_CLIMB, autoClimb, autoClimbNext, payAutoClimbExp } from '../../game/autoClimb';
 import { buyItem } from '../../game/shop';
 import type { SlotResult } from '../../game/tower';
 import {
@@ -14,6 +14,7 @@ import {
   FLOOR13_LORE,
   FLOOR4_LORE,
   FLOOR7_LORE,
+  firstClearExp,
   floorAccess,
   floorInfo,
   merchantStock,
@@ -23,14 +24,17 @@ import {
   slotAvailable,
   spinSlots,
   towerNextStep,
+  towerExpCap,
 } from '../../game/tower';
-import { FLOOR_H, floorY, renderTower, TOWER_W, towerHeight } from '../../render/TowerArt';
-import { act, useGame } from '../../store/store';
+import { FLOOR_H, floorY, renderTower, TOP_H, TOWER_W, TOWER_WINDOW, towerHeight } from '../../render/TowerArt';
+import { act, getState, useGame } from '../../store/store';
+import { levelFromExp } from '../../game/progression';
 import { stageReqText } from '../../data/ranks';
 import { CharacterPicker } from '../CharacterPanel';
 import { Bar, Btn, ItemIcon, Modal, MonsterSkillInfo, MonsterSprite, PixelIcon, RarityText, Win } from '../components';
 import { setUI, useHotkey, useUI } from '../uiStore';
 import { goldIncome } from '../../data/economy';
+import { catchUpGoldMult } from '../../game/catchup';
 import { goldScale } from '../../game/core';
 
 const SCALE = 2;
@@ -52,6 +56,9 @@ interface AutoRun {
   items: string[];
   running: boolean;
   stop?: AutoClimbChunk['stop'];
+  /** Level before the climb, and after its EXP was paid (all at once at the end). */
+  levelFrom: number;
+  levelTo?: number;
 }
 
 const SLOT_GLYPH: Record<SlotSymbol, [string, string]> = {
@@ -67,8 +74,14 @@ export function Tower() {
   const ui = useUI();
   const highest = s.tower.highestCleared;
   const next = highest + 1;
+  // top floor drawn (a few past the next one, hidden in clouds); the view draws TOWER_WINDOW floors at a time
   const shown = Math.max(20, Math.ceil((highest + 8) / 5) * 5);
   const [sel, setSel] = useState<number>(ui.towerFocus ?? next);
+  const [viewHi, setViewHi] = useState<number | null>(null); // null: follow the top
+  const hi = viewHi === null ? shown : Math.min(shown, Math.max(Math.min(TOWER_WINDOW, shown), viewHi));
+  const lo = Math.max(1, hi - TOWER_WINDOW + 1);
+  const summit = hi === shown;
+  const pageScroll = useRef<'top' | 'bottom' | null>(null);
   const [lore, setLore] = useState<4 | 7 | 13 | null>(null);
   const [quiz, setQuiz] = useState<{ qs: QuizQ[]; idx: number; correct: number; picked: number | null } | null>(null);
   const [eventResult, setEventResult] = useState<string | null>(null);
@@ -79,9 +92,16 @@ export function Tower() {
   const autoStop = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const art = useMemo(() => renderTower(shown, highest), [shown, highest]);
+  const art = useMemo(() => renderTower(lo, hi, highest, summit), [lo, hi, highest, summit]);
   const artUrl = useMemo(() => art.toDataURL(), [art]);
-  const H = towerHeight(shown);
+  const H = towerHeight(hi - lo + 1);
+  const viewFloor = (f: number) => setViewHi(f > shown - TOWER_WINDOW ? null : f + Math.floor(TOWER_WINDOW / 2));
+  const page = (dir: 'up' | 'down') => {
+    playSfx('select');
+    pageScroll.current = dir === 'up' ? 'bottom' : 'top';
+    if (dir === 'down') setViewHi(lo - 1);
+    else setViewHi(hi + TOWER_WINDOW >= shown ? null : hi + TOWER_WINDOW);
+  };
 
   // after clearing the selected floor, move the selection up to the new "next" floor
   const prevHighest = useRef(highest);
@@ -97,12 +117,27 @@ export function Tower() {
     }
   }, [ui.towerFocus]);
 
+  // EXP held by an auto-climb that never finished (page closed mid-climb) is paid when the tower opens
+  useEffect(() => {
+    if (!auto && s.tower.autoExp > 0) act((d) => payAutoClimbExp(d));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a floor picked outside the drawn stretch brings the view to it
+  useEffect(() => {
+    if (sel < lo || sel > hi) viewFloor(sel);
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const y = floorY(Math.min(sel, shown), shown) * SCALE;
+    if (pageScroll.current) {
+      el.scrollTo({ top: pageScroll.current === 'top' ? 0 : el.scrollHeight });
+      pageScroll.current = null;
+      return;
+    }
+    const y = floorY(Math.min(hi, Math.max(lo, sel)), hi) * SCALE;
     el.scrollTo({ top: Math.max(0, y - el.clientHeight / 2 + 30), behavior: 'smooth' });
-  }, [sel, shown]);
+  }, [sel, lo, hi]);
 
   const info = floorInfo(sel);
   const access = floorAccess(s, sel);
@@ -173,17 +208,24 @@ export function Tower() {
   const autoNext = autoClimbNext(s);
   const runAuto = async () => {
     autoStop.current = false;
-    const run: AutoRun = { from: highest + 1, floors: 0, exp: 0, gold: 0, items: [], running: true };
+    // EXP left over from a climb that was cut short (page closed mid-climb) is paid first
+    if (s.tower.autoExp > 0) act((d) => payAutoClimbExp(d));
+    const run: AutoRun = { from: highest + 1, floors: 0, exp: 0, gold: 0, items: [], running: true, levelFrom: levelFromExp(getState().player.totalExp) };
     setAuto({ ...run });
-    while (run.floors < AUTO_CLIMB.maxFloors) {
-      await new Promise((r) => setTimeout(r, 40));
+    // no floor limit: up as far as the auto player surely wins (or until 멈추기)
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 20));
       if (autoStop.current) {
         run.stop = { floor: run.from + run.floors, reason: `${run.from + run.floors}F 앞에서 등반을 멈췄어요.` };
         break;
       }
-      const r = act((d, c) => autoClimb(d, c, Math.min(AUTO_CLIMB.chunk, AUTO_CLIMB.maxFloors - run.floors)));
+      const r = act((d, c) => autoClimb(d, c, AUTO_CLIMB.chunk));
       if (!r.ok) {
         run.stop = { floor: run.from + run.floors, reason: r.error };
+        break;
+      }
+      if (r.value.floors === 0 && !r.value.stop) {
+        run.stop = { floor: run.from + run.floors, reason: `${run.from + run.floors}F 앞에서 등반을 멈췄어요.` };
         break;
       }
       run.floors += r.value.floors;
@@ -197,7 +239,9 @@ export function Tower() {
         break;
       }
     }
-    if (!run.stop) run.stop = { floor: run.from + run.floors, reason: `한 번에 최대 ${AUTO_CLIMB.maxFloors}층까지 올라가요. 다시 누르면 이어서 올라가요.` };
+    // all the EXP of the climb at once → a single level-up
+    act((d) => payAutoClimbExp(d));
+    run.levelTo = levelFromExp(getState().player.totalExp);
     run.running = false;
     setAuto({ ...run });
     playSfx(run.floors > 0 ? 'quest' : 'error');
@@ -231,14 +275,14 @@ export function Tower() {
             ⏫ 자동 등반 <span className="tiny">· 보상 1/10</span>
           </Btn>
           <div className="tiny dim">
-            {autoNext.kind === 'stop' ? autoNext.reason : `모의 전투 ${AUTO_CLIMB.trials}번을 전부 이기는 층까지 한 번에 올라가요.`}
+            {autoNext.kind === 'stop' ? autoNext.reason : `모의 전투 ${AUTO_CLIMB.trials}번을 전부 이기는 층까지 층수 제한 없이 한 번에 올라가요. EXP는 다 모아서 끝날 때 한 번에 들어가요.`}
           </div>
         </div>
         <div className="tower-scroll" ref={scrollRef}>
           <div className="tower-art" style={{ width: TOWER_W * SCALE, height: H * SCALE, backgroundImage: `url(${artUrl})` }}>
-            {Array.from({ length: shown }, (_, i) => i + 1).map((f) => {
+            {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((f) => {
               const fi = floorInfo(f);
-              const y = floorY(f, shown) * SCALE;
+              const y = floorY(f, hi) * SCALE;
               const isNext = f === next;
               const locked = f > next;
               return (
@@ -262,9 +306,20 @@ export function Tower() {
                 </button>
               );
             })}
-            <div className="tower-top-label" style={{ top: 30 }}>
-              ??? <span className="tiny">구름 너머</span>
-            </div>
+            {summit ? (
+              <div className="tower-top-label" style={{ top: 30 }}>
+                ??? <span className="tiny">구름 너머</span>
+              </div>
+            ) : (
+              <button className="tower-page" style={{ top: 22 }} onClick={() => page('up')}>
+                ▲ 위층 보기 <span className="tiny">({hi + 1}층~)</span>
+              </button>
+            )}
+            {lo > 1 && (
+              <button className="tower-page" style={{ top: (TOP_H + (hi - lo + 1) * FLOOR_H) * SCALE + 16 }} onClick={() => page('down')}>
+                ▼ 아래층 보기 <span className="tiny">(~{lo - 1}층)</span>
+              </button>
+            )}
           </div>
         </div>
       </Win>
@@ -295,12 +350,13 @@ export function Tower() {
 
           <div className="sep" />
           <div className="small muted">첫 돌파 보상 {cleared && <span className="green-t">(획득 완료)</span>}</div>
+          <div className="tiny dim">한 층에서 얻는 EXP(몬스터 + 첫 돌파)는 다음 레벨까지 필요한 EXP의 1/4({towerExpCap(s).toLocaleString()})까지예요.</div>
           <div className="row wrap" style={{ gap: 10 }}>
             <span>
-              <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {info.firstClear.exp}
+              <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP {firstClearExp(s, sel).toLocaleString()}
             </span>
             <span>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {goldIncome(info.firstClear.gold).toLocaleString()} G
+              <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> {Math.floor(goldIncome(info.firstClear.gold) * catchUpGoldMult(s)).toLocaleString()} G
             </span>
             {info.firstClear.items.map(([id, q]) => (
               <span key={id} className="row" style={{ gap: 4 }}>
@@ -430,7 +486,7 @@ export function Tower() {
               {slotAv.ok ? `SPIN! (무료 ${slotAv.free}회)` : slotAv.reason}
             </Btn>
             <div className="tiny dim" style={{ marginTop: 4 }}>
-              7·7·7 = {goldIncome(777 * 10 * goldScale(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
+              7·7·7 = {Math.floor(goldIncome(777 * 10 * goldScale(s)) * catchUpGoldMult(s)).toLocaleString()} G + 은 보물상자 · 같은 그림 3개 = 보너스 · 7이 나올수록 행운
             </div>
           </Win>
         )}
@@ -572,7 +628,18 @@ function AutoClimbModal({ run, onStop, onClose }: { run: AutoRun; onStop: () => 
         <div className="row wrap" style={{ gap: 12, justifyContent: 'center' }}>
           <span>
             <PixelIcon icon="star" tint="#b57bff" size={14} /> EXP +{run.exp.toLocaleString()}
+            {run.running ? <span className="tiny muted"> (끝나면 한 번에 들어가요)</span> : null}
           </span>
+          {!run.running && run.levelTo !== undefined && (
+            <span>
+              Lv {run.levelFrom}
+              {run.levelTo > run.levelFrom ? (
+                <>
+                  {' '}→ <b className="gold-t">Lv {run.levelTo}</b>
+                </>
+              ) : null}
+            </span>
+          )}
           <span>
             <PixelIcon icon="coin" tint="#ffcf4a" size={14} /> +{run.gold.toLocaleString()} G
           </span>

@@ -10,9 +10,11 @@ import type { GameState } from './types';
 import { AUTO_CLIMB, autoClearFloor, autoClimbNext, autoFloorWinRate } from './autoClimb';
 import { clearFloor, floorInfo } from './tower';
 import { startMineBattle, towerSetup } from './encounters';
-import { spawnMonster } from './battle';
+import { playerDef, spawnMonster } from './battle';
 import { MINE, getMineDepth, mineMonsterLevel } from '../data/world';
-import { probeFight } from './autoBattle';
+import { catchUpGoldMult } from './catchup';
+import { battleFor, probeFight } from './autoBattle';
+import { adminMaxOut } from './admin';
 
 function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(seeded(42), 1_700_000_000_000)) {
   let out!: T;
@@ -65,11 +67,13 @@ describe('tower auto-climb', () => {
     const monsterGold = setup.waves.reduce((a, m) => a + m.gold, 0);
     const { s: s1, out } = run(s, (d, c) => autoClearFloor(d, c, 1));
     expect(s1.tower.highestCleared).toBe(1);
-    expect(out.gold).toBeLessThanOrEqual(Math.ceil((f1.firstClear.gold + monsterGold * 1.5) * AUTO_CLIMB.rewardMult * GOLD_INCOME_MULT) + 2);
+    // (a new player also gets the beginner catch-up bonus on earned gold)
+    const cu = catchUpGoldMult(s);
+    expect(out.gold).toBeLessThanOrEqual(Math.ceil((f1.firstClear.gold + monsterGold * 1.5) * AUTO_CLIMB.rewardMult * cu * GOLD_INCOME_MULT) + 2);
     expect(out.gold).toBeGreaterThan(0);
     // the first-clear part alone is exactly a tenth
     const { s: s2 } = run(s, (d, c) => clearFloor(d, c, 1, { mult: 0.1 }));
-    expect(s2.player.gold - s.player.gold).toBe(Math.floor(f1.firstClear.gold * 0.1 * GOLD_INCOME_MULT)); // gold income ×100
+    expect(s2.player.gold - s.player.gold).toBe(Math.floor(f1.firstClear.gold * 0.1 * cu * GOLD_INCOME_MULT)); // gold income ×100
     expect(s2.player.totalExp - s.player.totalExp).toBe(Math.floor(f1.firstClear.exp * 0.1));
   });
 
@@ -96,7 +100,7 @@ describe('tower auto-climb', () => {
 });
 
 describe('golden mine back-and-forth', () => {
-  it('mine monsters soak several turns of the character\'s real damage', () => {
+  it('mine monsters soak at most about turnsToKill turns, and never less than their normal HP', () => {
     const s = playerAt(40);
     const { out } = run(s, (d, c) => startMineBattle(d, c, 1));
     const dp = getMineDepth(1);
@@ -105,10 +109,35 @@ describe('golden mine back-and-forth', () => {
     for (const m of out.waves) {
       const normal = spawnMonster(m.defId, lv, { elite: m.elite && m.name.startsWith('정예') });
       expect(m.maxHp).toBeGreaterThanOrEqual(normal.maxHp);
-      const pr = probeFight(s, normal, { turns: out.waves.length * MINE.turnsToKill, mpRegen: MINE.mpRegen });
-      // about turnsToKill turns, unless the monsters already hurt this character a lot
+      const pr = probeFight(s, { ...normal, atk: m.atk }, { turns: out.waves.length * MINE.turnsToKill, mpRegen: MINE.mpRegen });
       expect(m.maxHp / pr.dealtPerTurn).toBeLessThanOrEqual(MINE.turnsToKill + 0.5);
-      expect(m.maxHp / pr.dealtPerTurn).toBeGreaterThan(2);
+    }
+  });
+
+  it('mine monsters hit hard: a plain hit takes about a third of max HP (after DEF and damage reduction)', () => {
+    for (const lvl of [40, 120]) {
+      const s = playerAt(lvl);
+      const { out } = run(s, (d, c) => startMineBattle(d, c, 2));
+      const p = battleFor(s, out).player;
+      for (const m of out.waves) {
+        const normal = spawnMonster(m.defId, m.level, { elite: m.elite && m.name.startsWith('정예') });
+        expect(m.atk).toBeGreaterThanOrEqual(normal.atk); // never weaker than normal
+        const def = playerDef(p) * (m.magic ? 0.6 : 1);
+        const hit = ((m.atk * m.atk) / (m.atk + def)) * (1 - Math.min(60, p.dmgReduce ?? 0) / 100);
+        expect(hit / p.maxHp).toBeGreaterThanOrEqual(MINE.hitShare - 0.01);
+        expect(hit / p.maxHp).toBeLessThan(1); // three hits, not one
+      }
+    }
+  });
+
+  it('a character that keeps up (lifesteal, pets…) still gets long back-and-forth fights against the hard hitters', () => {
+    const s = produce(createNewGame('a'), (d) => void adminMaxOut(d as GameState, makeCtx(seeded(1), 1_700_000_000_000)));
+    const { out } = run(s, (d, c) => startMineBattle(d, c, 4));
+    for (const m of out.waves) {
+      const normal = spawnMonster(m.defId, m.level, { elite: m.elite && m.name.startsWith('정예') });
+      expect(m.atk).toBeGreaterThan(normal.atk * 10);
+      const pr = probeFight(s, { ...normal, atk: m.atk }, { turns: out.waves.length * MINE.turnsToKill, mpRegen: MINE.mpRegen });
+      expect(m.maxHp / pr.dealtPerTurn).toBeGreaterThan(MINE.turnsToKill - 1.5);
     }
   });
 });

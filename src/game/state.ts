@@ -6,7 +6,8 @@ import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gem
 import { godFusionGathered } from '../data/pets';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { TOP_RARITY } from './types';
-import { unlockStage } from './progression';
+import { levelFromExp, unlockStage } from './progression';
+import { deepestMineDepth } from '../data/world';
 import { goldIncome } from '../data/economy';
 
 export const SAVE_VERSION = 3;
@@ -34,6 +35,7 @@ export function defaultStats(): LifetimeStats {
     synthesized: 0,
     autoGachaRuns: 0,
     mineRuns: 0,
+    mineDeepest: 0,
     petMerges: 0,
     godFusions: 0,
     gemsBought: 0,
@@ -106,7 +108,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
     },
     dayHistory: [],
     streak: { current: 0, longest: 0 },
-    tower: { highestCleared: 0, currentFloor: 1, flags: {}, runs: 0 },
+    tower: { highestCleared: 0, currentFloor: 1, flags: {}, runs: 0, autoExp: 0 },
     quests: { dailyClaimed: [], achievementsClaimed: [], notified: [] },
     monsters: {},
     gacha: { pulls: 0, pity: 0, charPity: 0, charPulls: 0, petPulls: 0, petPity: 0, history: [] },
@@ -205,6 +207,12 @@ export function normalizeState(raw: unknown): GameState {
   s.player.gems = Math.max(0, Math.floor(num(s.player.gems)));
   s.player.diamonds = Math.max(0, Math.floor(num(s.player.diamonds)));
   s.stats.diamondsMade = Math.max(0, Math.floor(num(s.stats.diamondsMade)));
+  // deepest mine depth cleared: saves from before it was recorded that have mine runs count the
+  // deepest depth open at their level (so a veteran never gets the beginner bonus by mistake)
+  if (isObj(raw) && isObj(raw.stats) && raw.stats.mineDeepest === undefined && num(s.stats.mineRuns) > 0)
+    s.stats.mineDeepest = deepestMineDepth(levelFromExp(num(s.player.totalExp)));
+  s.stats.mineDeepest = Math.max(0, Math.floor(num(s.stats.mineDeepest)));
+  s.tower.autoExp = Math.max(0, Math.floor(num(s.tower.autoExp)));
   // the sleep step is gone: an old save left "sleeping" just continues its day
   if (s.day.status !== 'active') {
     s.day.status = 'active';

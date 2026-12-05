@@ -3,6 +3,7 @@ import { addItem, GameError, gainGold, sfx, toast } from './core';
 import { levelFromExp } from './progression';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
+import { catchUpGoldMult } from './catchup';
 
 // ─────────────────────────────────────────────────────────────
 // Daily attendance (출석 보상): one claim per RPG day. Claiming on
@@ -32,10 +33,11 @@ export function attendanceStatus(s: GameState): AttendanceStatus {
   const a = s.attendance;
   const level = levelFromExp(s.player.totalExp);
   const claimedToday = a.lastDay === s.day.number;
-  if (claimedToday) return { canClaim: false, next: a.streak, done: a.streak, claimedToday, gold: attendanceGold(level, a.streak || 1) };
+  const cu = catchUpGoldMult(s);
+  if (claimedToday) return { canClaim: false, next: a.streak, done: a.streak, claimedToday, gold: Math.floor(attendanceGold(level, a.streak || 1) * cu) };
   const continues = a.lastDay > 0 && a.lastDay === s.day.number - 1 && a.streak < 7;
   const next = continues ? a.streak + 1 : 1;
-  return { canClaim: true, next, done: next - 1, claimedToday, gold: attendanceGold(level, next) };
+  return { canClaim: true, next, done: next - 1, claimedToday, gold: Math.floor(attendanceGold(level, next) * cu) };
 }
 
 export function claimAttendance(s: GameState, ctx: Ctx) {

@@ -5,6 +5,7 @@ import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
 import { GOLD_INCOME_MULT } from '../data/economy';
+import { catchUpGoldMult } from './catchup';
 
 /** Context passed to every state-changing action. */
 export interface Ctx {
@@ -59,9 +60,11 @@ export function levelUpGold(L: number) {
  * Every gold income goes through here: `amount` is the base, paid ×GOLD_INCOME_MULT (100) —
  * `raw` pays it as is (amounts already scaled, like sell prices, or a returned bet).
  */
-export function gainGold(s: GameState, amount: number, applyBonus = false, raw = false) {
+export function gainGold(s: GameState, amount: number, applyBonus = false, raw = false, catchUp = false) {
   let g = Math.max(0, amount);
   if (applyBonus) g = g * (1 + deriveStats(s).goldBonus / 100);
+  // beginner catch-up bonus on earned gold (raw amounts are previews that already include it)
+  if (catchUp && !raw) g = g * catchUpGoldMult(s);
   if (!raw) g = g * GOLD_INCOME_MULT;
   g = Math.floor(g);
   if (!g) return 0;
