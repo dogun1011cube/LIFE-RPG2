@@ -8,7 +8,7 @@ import { getItem } from '../data/items';
 import { CHARACTERS, getCharacter } from '../data/characters';
 import type { GameState } from './types';
 import { seeded } from './rng';
-import { MINE } from '../data/world';
+import { deepestMineDepth, getMineDepth, MINE, mineMonsterLevel } from '../data/world';
 
 const GEAR_BASE = {
   1: ['a_tunic'],
@@ -133,8 +133,11 @@ describe('golden mine simulation', () => {
   it('prints mine win rates; the shallow tunnel stays easy', () => {
     const table: Record<string, Record<string, string>> = {};
     const shallow: number[] = [];
-    for (const lv of [1, 3, 10, 25, 40, 70]) {
-      for (const dp of MINE.depths) {
+    for (const lv of [1, 3, 10, 25, 40, 70, 150, 250]) {
+      // every depth up to B4, then the two deepest open ones (the endless depths)
+      const deepest = deepestMineDepth(lv);
+      const depths = [...new Set([...MINE.depths.map((x) => x.depth), deepest - 1, deepest])].filter((n) => n >= 1 && n <= deepest).map(getMineDepth);
+      for (const dp of depths) {
         if (lv < dp.minLevel) continue;
         const label = `Lv${lv} B${dp.depth}`;
         table[label] = {};
@@ -145,7 +148,7 @@ describe('golden mine simulation', () => {
           const n = 80;
           for (let i = 0; i < n; i++) {
             const rng = seeded(5000 + i);
-            const mlv = Math.max(1, lv + dp.levelOffset);
+            const mlv = mineMonsterLevel(dp, lv);
             const waves = Array.from({ length: dp.waves }, (_, w) =>
               dp.finale && w === dp.waves - 1 ? spawnMonster(dp.finale, mlv, { elite: true }) : spawnMonster(MINE.pool[Math.floor(rng() * MINE.pool.length)], mlv),
             );

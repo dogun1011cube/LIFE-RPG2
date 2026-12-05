@@ -12,7 +12,7 @@ import { ATK_TYPES, CHARACTERS, affinityMult } from '../data/characters';
 import type { BattleState } from './battle';
 import { startTowerBattle, finishBattle, startFieldBattle, continueTower } from './encounters';
 import { floorInfo, floorAccess, spinSlots, towerNextStep } from './tower';
-import { gachaPull, buyItem, autoGacha } from './shop';
+import { gachaPull, buyItem, autoGacha, autoUnitPrice } from './shop';
 import { GACHA } from '../data/world';
 import { equip, upgradeItem, useItem, synthesize, checkSynthesis, nextRarity, batchSynthesize, batchSynthPreview, SYNTH_COST, sellItem, sellAll, sellAllPreview, toggleLock, setActiveCharacter } from './inventory';
 import { MONSTERS } from '../data/monsters';
@@ -39,7 +39,7 @@ import { monsterBase } from './battle';
 import { sellPrice, SELL_RATE } from './inventory';
 import { itemValue } from '../data/items';
 import { GOLD_GOBLIN_CHANCE, mineDepthStatus, mineGoldEstimate, startMineBattle } from './encounters';
-import { getMineDepth, MINE } from '../data/world';
+import { deepestMineDepth, getMineDepth, MINE, MINE_STEP, mineMinLevel, mineMonsterLevel } from '../data/world';
 import { totalRewards } from './battle';
 import { QUESTS } from '../data/quests';
 import { metricValue, claimQuest } from './quests';
@@ -576,7 +576,8 @@ describe('auto gacha', () => {
     const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'epic', maxPulls: 100 }));
     const last = out.results[out.results.length - 1];
     if (out.stopReason === 'target') expect(['epic', 'legendary', 'mythic']).toContain(last.rarity);
-    expect(out.spent).toBe(out.results.length * GACHA.auto);
+    expect(out.spent).toBe(out.results.length * autoUnitPrice(100));
+    expect(out.unit).toBe(autoUnitPrice(100));
     expect(GACHA.auto).toBeGreaterThan(GACHA.single);
     expect(s1.gacha.pulls).toBe(out.results.length);
     expect(s1.gacha.history.length).toBe(Math.min(200, out.results.length));
@@ -585,7 +586,7 @@ describe('auto gacha', () => {
   it('stops when gold runs out', () => {
     let s = createNewGame('t');
     s = produce(s, (d) => {
-      d.player.gold = GACHA.auto * 3 + 10;
+      d.player.gold = autoUnitPrice(100) * 3 + 10;
     });
     const { out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'mythic', maxPulls: 100 }));
     expect(out.results.length).toBeGreaterThanOrEqual(3);
@@ -1478,19 +1479,62 @@ describe('golden mine, hotkeys round', () => {
     expect(totalRewards(b).exp).toBe(Math.round(sumExp * MINE.expMult));
   });
 
-  it('the mine is by far the best gold per run', () => {
-    for (const lv of [5, 20, 60]) {
+  it('the deepest open depth is by far the best gold per run, and deeper always pays more', () => {
+    for (const lv of [5, 20, 60, 150, 400]) {
       const s = lvState(lv);
       const forestPerRun = monsterBase(Math.max(1, lv - 2)).gold;
-      for (const dp of MINE.depths) {
-        if (!mineDepthStatus(s, dp.depth).ok) continue;
-        expect(mineGoldEstimate(s, dp.depth).gold).toBeGreaterThan(forestPerRun * 8);
-      }
+      const deepest = deepestMineDepth(lv);
+      expect(mineGoldEstimate(s, deepest).gold).toBeGreaterThan(forestPerRun * 8);
+      for (let k = 2; k <= deepest; k++) expect(mineGoldEstimate(s, k).gold, `Lv${lv} B${k}`).toBeGreaterThan(mineGoldEstimate(s, k - 1).gold);
     }
-    // deeper pays more per run
-    const s = lvState(60);
-    const per = MINE.depths.map((dp) => mineGoldEstimate(s, dp.depth).gold);
-    for (let i = 1; i < per.length; i++) expect(per[i]).toBeGreaterThan(per[i - 1]);
+  });
+
+  it('a new depth opens every MINE_STEP levels after B4, forever', () => {
+    expect([1, 2, 3, 4].map(mineMinLevel)).toEqual(MINE.depths.map((d) => d.minLevel));
+    expect(mineMinLevel(5)).toBe(MINE.depths[3].minLevel + MINE_STEP);
+    expect(mineMinLevel(30)).toBe(MINE.depths[3].minLevel + 26 * MINE_STEP);
+    expect([1, 9, 10, 24, 25, 39, 40, 49, 50, 59, 60, 999].map(deepestMineDepth)).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 99]);
+    for (let n = 1; n <= 120; n++) expect(getMineDepth(n).minLevel).toBe(mineMinLevel(n));
+    // B5+ are generated: rewards climb, same difficulty shape as B4 (4 waves ending with the Golden Dragon)
+    let prev = getMineDepth(4);
+    for (let n = 5; n <= 200; n++) {
+      const dp = getMineDepth(n);
+      expect(dp.depth).toBe(n);
+      expect(dp.goldMult).toBeGreaterThan(prev.goldMult);
+      expect(dp.waves).toBe(4);
+      expect(dp.finale).toBe('gold_dragon');
+      expect(dp.goblinChance!).toBeGreaterThanOrEqual(prev.goblinChance ?? MINE.goblinChance);
+      expect(dp.goblinChance!).toBeLessThanOrEqual(0.25);
+      expect(dp.name.length).toBeGreaterThan(0);
+      prev = dp;
+    }
+    expect(new Set(Array.from({ length: 10 }, (_, i) => getMineDepth(5 + i).name)).size).toBe(10);
+    expect(getMineDepth(15).name).toContain('2구역');
+  });
+
+  it('each depth follows the player inside its level band and stays put above it', () => {
+    const b6 = getMineDepth(6); // Lv 60 ~ 69
+    expect(mineMonsterLevel(b6, 60)).toBe(63);
+    expect(mineMonsterLevel(b6, 65)).toBe(68);
+    expect(mineMonsterLevel(b6, 300)).toBe(72); // capped at the band's top (69) + 3
+    // the deepest open depth always matches the player (like B4 before)
+    for (const lv of [40, 77, 250, 999]) expect(mineMonsterLevel(getMineDepth(deepestMineDepth(lv)), lv)).toBe(lv + 3);
+    expect(mineMonsterLevel(getMineDepth(1), 1)).toBe(1);
+  });
+
+  it('generated depths start like any mine run and stay locked until their level', () => {
+    const s = lvState(75);
+    expect(deepestMineDepth(75)).toBe(7);
+    expect(mineDepthStatus(s, 7).ok).toBe(true);
+    expect(mineDepthStatus(s, 8).ok).toBe(false);
+    expect(mineDepthStatus(s, 8).reason).toContain('Lv 80');
+    expect(() => run(s, (d, c) => startMineBattle(d, c, 8))).toThrow();
+    const { out } = run(s, (d, c) => startMineBattle(d, c, 7));
+    expect(out.title).toContain('B7');
+    expect(out.waves.length).toBe(4);
+    expect(out.waves[3].defId).toBe('gold_dragon');
+    for (const m of out.waves) expect(m.level).toBe(78);
+    expect(out.modifiers).toMatchObject({ mineDepth: 7, goldMult: getMineDepth(7).goldMult });
   });
 
   it('mine monsters all have a signature skill and an ultimate', () => {
@@ -1507,7 +1551,8 @@ describe('golden mine, hotkeys round', () => {
     const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'ss', maxPulls: 50000 }), makeCtx(seeded(77), 1_700_000_000_000));
     expect(out.results.length).toBeLessThanOrEqual(10000);
     if (out.stopReason === 'max') expect(out.results.length).toBe(10000);
-    expect(out.spent).toBe(out.results.length * GACHA.auto);
+    expect(out.unit).toBe(autoUnitPrice(10000));
+    expect(out.spent).toBe(out.results.length * out.unit);
     expect(s1.gacha.history.length).toBeLessThanOrEqual(200);
   });
 });

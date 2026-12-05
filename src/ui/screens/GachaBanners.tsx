@@ -5,7 +5,8 @@ import { RARITY_INFO } from '../../data/items';
 import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
 import type { CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
-import { charGachaPull, charShards, lockedCharacters, petBulkMaxCost, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import { charGachaPull, charShards, lockedCharacters, petBulkMaxCost, petBulkUnitPrice, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
+import { BULK_PREMIUM, bulkPremiumPct } from '../../data/world';
 import { CharFace } from '../CharacterPanel';
 import { act, useGame } from '../../store/store';
 import { Btn, PixelIcon, Win } from '../components';
@@ -29,6 +30,9 @@ interface Card {
   /** 0 = plain, 1 = good, 2 = great (sfx / glow). */
   level: number;
 }
+
+/** "~50회 +0% · ~100회 +10% · …" — the bulk summon premium ladder, for texts. */
+export const premiumLadder = () => BULK_PREMIUM.map(([n, p]) => `~${n.toLocaleString()}회 +${p}%`).join(' · ');
 
 /** Most cells a bulk / auto summon result grid shows (the best ones when there are more). */
 export const GRID_MAX = 1000;
@@ -313,7 +317,8 @@ export function CharBanner() {
 
 // ── Pet banner ───────────────────────────────────────────────
 type PetPull = 1 | 10 | { bulk: number };
-const petPullCost = (t: PetPull) => (t === 1 ? PET_GACHA.single : PET_GACHA.multi);
+const petPullCost = (t: PetPull) => (t === 1 ? PET_GACHA.single : t === 10 ? PET_GACHA.multi : petBulkUnitPrice(t.bulk));
+
 const petPullLabel = (t: PetPull) => (typeof t === 'number' ? `${t}회` : `연속 ${t.bulk.toLocaleString()}회`);
 const petLevel = (rarity: PetRarity) => (rarity === 'legendary' ? 2 : rarity === 'epic' || rarity === 'rare' ? 1 : 0);
 const BULK_STOP: Record<PetBulkResult['stopReason'], string> = {
@@ -364,7 +369,7 @@ export function PetBanner() {
   const startBulk = async () => {
     const ok = await confirmDialog({
       title: '연속 소환',
-      text: `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(${PET_GACHA.multi.toLocaleString()} G, 희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 최대 ${petBulkMaxCost(bulkN).toLocaleString()} G\n골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`,
+      text: `펫을 ${bulkN.toLocaleString()}회 연속으로 소환합니다.\n10회 소환(희귀 1마리 이상 확정)을 ${(bulkN / 10).toLocaleString()}번 반복 · 10회당 ${petBulkUnitPrice(bulkN).toLocaleString()} G${bulkPremiumPct(bulkN) ? ` (기본 ${PET_GACHA.multi.toLocaleString()} G + 대량 소환 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''} · 최대 ${petBulkMaxCost(bulkN).toLocaleString()} G\n골드가 떨어지면 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 횟수로 이어서 소환해요.`,
       ok: '연속 소환 시작',
     });
     if (!ok) return;
@@ -393,7 +398,7 @@ export function PetBanner() {
                       소환 <b>{bulk.results.length.toLocaleString()}</b>회
                     </span>
                     <span>
-                      사용 <b className="gold-t">{bulk.spent.toLocaleString()} G</b>
+                      사용 <b className="gold-t">{bulk.spent.toLocaleString()} G</b> <span className="tiny muted">(10회당 {bulk.unit.toLocaleString()} G)</span>
                     </span>
                     {PET_RARITIES.map((rr) => {
                       const n = bulkCounts.get(rr) || 0;
@@ -443,26 +448,26 @@ export function PetBanner() {
         </div>
         <div className="auto-panel">
           <div className="win-title" style={{ marginBottom: 6 }}>
-            BULK SUMMON <span className="sub">연속 소환 · 10회 소환 가격 그대로</span>
+            BULK SUMMON <span className="sub">연속 소환 · 10회당 {petBulkUnitPrice(bulkN).toLocaleString()} G{bulkPremiumPct(bulkN) ? ` (대량 프리미엄 +${bulkPremiumPct(bulkN)}%)` : ''}</span>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <label className="small row" style={{ gap: 6 }}>
               횟수
-              <select className="input" style={{ width: 110 }} value={bulkN} onChange={(e) => setBulkN(Number(e.target.value))}>
+              <select className="input" style={{ width: 170 }} value={bulkN} onChange={(e) => setBulkN(Number(e.target.value))}>
                 {PET_GACHA.bulkPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회
+                    {n.toLocaleString()}회 · 10회당 {petBulkUnitPrice(n).toLocaleString()} G
                   </option>
                 ))}
               </select>
             </label>
             <span className="grow" />
-            <Btn variant="red" disabled={r.busy || s.player.gold < PET_GACHA.multi} onClick={startBulk} sfx="confirm">
+            <Btn variant="red" disabled={r.busy || s.player.gold < petBulkUnitPrice(bulkN)} onClick={startBulk} sfx="confirm">
               연속 소환 시작
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {petBulkMaxCost(bulkN).toLocaleString()} G · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드가 떨어지면 자동으로 멈춰요.
+            최대 {petBulkMaxCost(bulkN).toLocaleString()} G · 한 번에 최대 {PET_GACHA.bulkMax.toLocaleString()}회 · 10회마다 희귀 1마리 이상 확정, 천장도 그대로예요. 골드가 떨어지면 자동으로 멈춰요. 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder()}
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>

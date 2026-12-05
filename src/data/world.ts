@@ -26,11 +26,17 @@ export const LOCATIONS: LocationDef[] = [
 ];
 
 // ── Golden Mine (황금 광산) ─────────────────────────────────
+// B1~B4 are hand-made; after that a new depth opens every MINE_STEP levels,
+// forever, each one tuned to the level it opens at and paying more than the last.
+// Each depth covers a level band (its unlock level up to the next depth's): inside
+// the band its monsters follow the player's level, above it they stay at the
+// band's top — so the deepest open depth always matches you, and older depths
+// get easier (and pay less) as you outgrow them.
 export interface MineDepth {
   depth: number;
   name: string;
   desc: string;
-  /** Monster level = player level + this. */
+  /** Monster level = player level (capped at the top of this depth's band) + this. */
   levelOffset: number;
   waves: number;
   /** Gold multiplier on everything the run drops. */
@@ -38,7 +44,34 @@ export interface MineDepth {
   minLevel: number;
   /** The last wave is this monster (elite). */
   finale?: string;
+  /** Chance per wave that a Treasure Goblin shows up instead (MINE.goblinChance if unset). */
+  goblinChance?: number;
 }
+
+/** Levels between two depths after the hand-made ones. */
+export const MINE_STEP = 10;
+/** Deepest depth the game will ever generate (far beyond any real level). */
+export const MINE_MAX_DEPTH = 100_000;
+
+const MINE_THEMES: { name: string; desc: string }[] = [
+  { name: '수정 동굴', desc: '금맥 사이로 수정이 빛나는 동굴.' },
+  { name: '용암 갱도', desc: '녹아내린 금이 용암처럼 흐르는 뜨거운 갱도.' },
+  { name: '심연의 광맥', desc: '빛이 닿지 않는 깊은 곳에서 금빛만 번쩍인다.' },
+  { name: '고대 금고', desc: '잊혀진 왕국이 숨겨 둔 금고. 금화가 산처럼 쌓여 있다.' },
+  { name: '용의 둥지', desc: '황금 용들이 금을 모아 둥지를 튼 곳.' },
+  { name: '별빛 광맥', desc: '별이 떨어져 생긴 광맥. 금이 별처럼 반짝인다.' },
+  { name: '마그마 심층', desc: '땅의 심장 가까이, 금이 끓어오르는 심층.' },
+  { name: '황금 왕국 유적', desc: '전설의 황금 왕국이 잠든 유적.' },
+  { name: '혼돈의 광맥', desc: '금맥이 뒤엉킨 혼돈의 갱도. 몬스터가 들끓는다.' },
+  { name: '태초의 금광', desc: '세상이 처음 만들어질 때 생긴 금광.' },
+];
+
+const HAND_MADE_DEPTHS: MineDepth[] = [
+  { depth: 1, name: '얕은 갱도', desc: '입구 근처의 갱도. 몬스터가 나보다 조금 약하다.', levelOffset: -2, waves: 3, goldMult: 1, minLevel: 1 },
+  { depth: 2, name: '깊은 갱도', desc: '어둠 속에서 금빛이 번쩍인다. 나와 같은 레벨의 몬스터.', levelOffset: 0, waves: 3, goldMult: 2.5, minLevel: 10 },
+  { depth: 3, name: '황금 광맥', desc: '벽 전체가 금으로 된 광맥. 몬스터가 더 강하고 4연전.', levelOffset: 2, waves: 4, goldMult: 4.5, minLevel: 25 },
+  { depth: 4, name: '용의 금고', desc: '마지막에 금화 더미 위에 잠든 황금 용이 깨어난다.', levelOffset: 3, waves: 4, goldMult: 7.5, minLevel: 40, finale: 'gold_dragon' },
+];
 
 export const MINE = {
   pool: ['slime_gold', 'goblin_miner', 'gem_imp', 'golem_gold'],
@@ -46,16 +79,56 @@ export const MINE = {
   goblinChance: 0.1,
   /** Mine runs are about gold: EXP is cut. */
   expMult: 0.5,
-  depths: [
-    { depth: 1, name: '얕은 갱도', desc: '입구 근처의 갱도. 몬스터가 나보다 조금 약하다.', levelOffset: -2, waves: 3, goldMult: 1, minLevel: 1 },
-    { depth: 2, name: '깊은 갱도', desc: '어둠 속에서 금빛이 번쩍인다. 나와 같은 레벨의 몬스터.', levelOffset: 0, waves: 3, goldMult: 2.5, minLevel: 10 },
-    { depth: 3, name: '황금 광맥', desc: '벽 전체가 금으로 된 광맥. 몬스터가 더 강하고 4연전.', levelOffset: 2, waves: 4, goldMult: 4.5, minLevel: 25 },
-    { depth: 4, name: '용의 금고', desc: '광산 최심부. 마지막에 금화 더미 위에 잠든 황금 용이 깨어난다.', levelOffset: 3, waves: 4, goldMult: 7.5, minLevel: 40, finale: 'gold_dragon' },
-  ] as MineDepth[],
+  /** The hand-made depths (B1~B4); deeper ones come from getMineDepth. */
+  depths: HAND_MADE_DEPTHS,
 };
 
+/** Level a depth opens at: B1~B4 as listed, then every MINE_STEP levels. */
+export function mineMinLevel(depth: number): number {
+  const last = HAND_MADE_DEPTHS[HAND_MADE_DEPTHS.length - 1];
+  if (depth <= last.depth) return HAND_MADE_DEPTHS[Math.max(0, depth - 1)].minLevel;
+  return last.minLevel + (depth - last.depth) * MINE_STEP;
+}
+
+/** Deepest depth open at this player level. */
+export function deepestMineDepth(level: number): number {
+  const last = HAND_MADE_DEPTHS[HAND_MADE_DEPTHS.length - 1];
+  if (level < last.minLevel) return [...HAND_MADE_DEPTHS].reverse().find((d) => level >= d.minLevel)?.depth ?? 1;
+  return Math.min(MINE_MAX_DEPTH, last.depth + Math.floor((level - last.minLevel) / MINE_STEP));
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Any depth (1 … MINE_MAX_DEPTH): hand-made for B1~B4, generated after that. */
 export function getMineDepth(depth: number): MineDepth {
-  return MINE.depths.find((d) => d.depth === depth) ?? MINE.depths[0];
+  const n = Math.max(1, Math.min(MINE_MAX_DEPTH, Math.floor(depth) || 1));
+  const last = HAND_MADE_DEPTHS[HAND_MADE_DEPTHS.length - 1];
+  if (n <= last.depth) return HAND_MADE_DEPTHS[n - 1];
+  const k = n - last.depth; // 1, 2, 3, … below B4
+  const theme = MINE_THEMES[(k - 1) % MINE_THEMES.length];
+  const lap = Math.floor((k - 1) / MINE_THEMES.length);
+  const minLevel = mineMinLevel(n);
+  return {
+    depth: n,
+    name: lap ? `${theme.name} ${lap + 1}구역` : theme.name,
+    desc: `${theme.desc} Lv ${minLevel}부터 열리는 광산. 마지막에 황금 용이 깨어난다.`,
+    // same difficulty as B4 at your level (4 waves ending with the Golden Dragon, +3 levels);
+    // what keeps growing is the reward
+    levelOffset: 3,
+    waves: 4,
+    // keeps climbing from B4's ×7.5: +2 per depth
+    goldMult: round1(last.goldMult + 2 * k),
+    minLevel,
+    finale: 'gold_dragon',
+    // the Treasure Goblin gets a little more common the deeper you go (up to 25%)
+    goblinChance: Math.min(0.25, round1((MINE.goblinChance + 0.005 * k) * 1000) / 1000),
+  };
+}
+
+/** Monster level of a depth for a player of `playerLevel` (capped at the top of the depth's band). */
+export function mineMonsterLevel(dp: MineDepth, playerLevel: number): number {
+  const top = mineMinLevel(dp.depth + 1) - 1;
+  return Math.max(1, Math.min(playerLevel, top) + dp.levelOffset);
 }
 
 export function getLocation(id: string) {
@@ -82,6 +155,32 @@ export const GACHA = {
     ['ss', 0.01],
   ] as [Rarity, number][],
 };
+
+/**
+ * Bulk premium (대량 소환 프리미엄): the more pulls one auto / bulk run is set to,
+ * the higher the price of every pull in it. [up to this many pulls, +% on the base price]
+ */
+export const BULK_PREMIUM: [number, number][] = [
+  [50, 0],
+  [100, 10],
+  [300, 20],
+  [500, 30],
+  [1000, 40],
+  [3000, 60],
+  [5000, 80],
+  [10000, 100],
+];
+
+/** Premium (%) for a run of `count` pulls. */
+export function bulkPremiumPct(count: number): number {
+  for (const [upTo, pct] of BULK_PREMIUM) if (count <= upTo) return pct;
+  return BULK_PREMIUM[BULK_PREMIUM.length - 1][1];
+}
+
+/** A base price with the bulk premium for `count` pulls (rounded to 10 G). */
+export function withBulkPremium(base: number, count: number): number {
+  return Math.round((base * (1 + bulkPremiumPct(count) / 100)) / 10) * 10;
+}
 
 // ── Treasure chests ─────────────────────────────────────────
 export const CHESTS: Record<ChestTier, { gold: [number, number]; items: number; weights: [Rarity, number][]; guarantee?: Rarity[] }> = {

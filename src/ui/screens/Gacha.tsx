@@ -1,14 +1,14 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
 import { getItem, RARITY_INFO } from '../../data/items';
-import { GACHA } from '../../data/world';
+import { bulkPremiumPct, GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
-import { autoGacha, autoGachaMaxCost, gachaPull } from '../../game/shop';
+import { autoGacha, autoGachaMaxCost, autoUnitPrice, gachaPull } from '../../game/shop';
 import type { Rarity } from '../../game/types';
 import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
 import { AscendedLayers, Btn, ItemIcon, PixelIcon, RarityText, Win } from '../components';
-import { CharBanner, gridPick, gridRevealStep, PetBanner } from './GachaBanners';
+import { CharBanner, gridPick, gridRevealStep, PetBanner, premiumLadder } from './GachaBanners';
 import { bestTier, CardStars, StarFall } from '../StarFall';
 import { confirmDialog, useHotkey } from '../uiStore';
 
@@ -72,9 +72,11 @@ function EquipBanner() {
 
   const startAuto = async () => {
     const maxCost = autoGachaMaxCost(autoMax);
+    const unit = autoUnitPrice(autoMax);
+    const pct = bulkPremiumPct(autoMax);
     const ok = await confirmDialog({
       title: '자동 소환',
-      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${GACHA.auto} G (일반 소환 ${GACHA.single} G보다 비쌈) · 최대 ${maxCost.toLocaleString()} G\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto} G${pct ? ` + 대량 소환 프리미엄 +${pct}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
       ok: '자동 소환 시작',
     });
     if (!ok) return;
@@ -101,7 +103,7 @@ function EquipBanner() {
 
   const done = phase === 'reveal' && flipped >= cells.length;
   const busy = phase === 'charge' || (phase === 'reveal' && !done);
-  const lastCost = !last ? GACHA.single : last.kind === 'auto' ? GACHA.auto : last.n === 10 ? GACHA.multi : GACHA.single;
+  const lastCost = !last ? GACHA.single : last.kind === 'auto' ? autoUnitPrice(last.max) : last.n === 10 ? GACHA.multi : GACHA.single;
   const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max.toLocaleString()}회${last.target === 'none' ? '' : ` · ${RARITY_INFO[last.target].ko} 이상`}` : `${last.n}회`;
   const repeat = () => {
     if (!last || last.kind === 'pull') pull(last?.kind === 'pull' ? last.n : 1);
@@ -155,7 +157,7 @@ function EquipBanner() {
                     소환 <b>{results.length.toLocaleString()}</b>회
                   </span>
                   <span>
-                    사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b>
+                    사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b> <span className="tiny muted">(1회 {auto.unit.toLocaleString()} G)</span>
                   </span>
                   {RARITIES.map((r) => {
                     const n = rarityCounts.get(r) || 0;
@@ -231,7 +233,7 @@ function EquipBanner() {
         </div>
         <div className="auto-panel">
           <div className="win-title" style={{ marginBottom: 6 }}>
-            AUTO SUMMON <span className="sub">자동 소환 · 1회 {GACHA.auto} G (프리미엄)</span>
+            AUTO SUMMON <span className="sub">자동 소환 · 1회 {autoUnitPrice(autoMax).toLocaleString()} G{bulkPremiumPct(autoMax) ? ` (대량 프리미엄 +${bulkPremiumPct(autoMax)}%)` : ' (프리미엄)'}</span>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <label className="small row" style={{ gap: 6 }}>
@@ -246,21 +248,21 @@ function EquipBanner() {
             </label>
             <label className="small row" style={{ gap: 6 }}>
               최대
-              <select className="input" style={{ width: 110 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
+              <select className="input" style={{ width: 150 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
                 {GACHA.autoMaxPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회
+                    {n.toLocaleString()}회 · 1회 {autoUnitPrice(n)} G
                   </option>
                 ))}
               </select>
             </label>
             <span className="grow" />
-            <Btn variant="red" disabled={busy || s.player.gold < GACHA.auto} onClick={startAuto} sfx="confirm">
+            <Btn variant="red" disabled={busy || s.player.gold < autoUnitPrice(autoMax)} onClick={startAuto} sfx="confirm">
               자동 소환 시작
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환보다 1회당 {GACHA.auto - GACHA.single} G 비쌉니다.
+            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요: {premiumLadder()}
           </div>
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
@@ -303,7 +305,7 @@ function EquipBanner() {
               <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위).
               <br />· 10회 소환은 희귀 이상 1개 이상 확정.
               <br />· 같은 외형(칭호·망토·오라)이 중복되면 등급 가치의 50%를 골드로 돌려받습니다.
-              <br />· 자동 소환은 1회 {GACHA.auto} G이며 확률·천장은 동일합니다 (10회 확정 보장은 없음).
+              <br />· 자동 소환은 1회 {GACHA.auto} G부터, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder()}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).
               <br />· 캐릭터는 <b>캐릭터 소환</b>, 펫은 <b>펫 소환</b> 탭에서 따로 소환해요.
               <br />· 소환은 언제나 보상을 줍니다. 꽝은 없습니다.
             </div>
