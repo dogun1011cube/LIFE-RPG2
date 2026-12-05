@@ -79,6 +79,16 @@ export const MINE = {
   goblinChance: 0.1,
   /** Mine runs are about gold: EXP is cut. */
   expMult: 0.5,
+  /** Mine monsters are sized to the character you bring so a fight is a back-and-forth (티키타카):
+   *  each takes about this many turns of your real damage (skills, ultimates, pets included)… */
+  turnsToKill: 6,
+  /** …the finale (황금 용) this many. */
+  finaleTurns: 10,
+  /** Long fights: the mine's golden air restores this % of max MP every round, so skills keep flowing. */
+  mpRegen: 6,
+  /** Fights are only stretched as far as you can take it: a whole run may cost at most about this share
+   *  of your HP (net of healing), so a character the monsters already hurt a lot gets shorter fights. */
+  hpBudget: 0.5,
   /** The hand-made depths (B1~B4); deeper ones come from getMineDepth. */
   depths: HAND_MADE_DEPTHS,
 };

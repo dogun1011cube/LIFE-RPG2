@@ -129,7 +129,7 @@ export interface BattleSetup {
   canEscape: boolean;
   bg: BgId;
   firstClear?: boolean;
-  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number };
+  modifiers: { curse4?: boolean; doom13?: boolean; seals?: number; mineDepth?: number; goldMult?: number; expMult?: number; /** % of max MP regained every round (golden mine) */ mpRegen?: number };
 }
 
 export interface Buff {
@@ -225,12 +225,12 @@ export const BASIC_FX: Record<AtkType, HitFx> = { phys: 'slash', magic: 'orb', f
 
 export type BattleEvent =
   | { k: 'text'; text: string; tone?: 'info' | 'good' | 'bad' | 'warn' }
-  | { k: 'pAttack'; dmg: number; crit: boolean; miss: boolean; fx: HitFx; mHp: number; hitIndex: number; aff?: Aff; type?: AtkType }
+  | { k: 'pAttack'; dmg: number; crit: boolean; miss: boolean; fx: HitFx; mHp: number; hitIndex: number; aff?: Aff; type?: AtkType; /** share-of-HP erase (hpCut / snap) */ cut?: boolean }
   | { k: 'mDot'; kind: 'burn' | 'poison'; dmg: number; mHp: number }
   | { k: 'pHeal'; hp: number; mp: number; pHp: number; pMp: number }
   | { k: 'pBuff'; text: string }
   /** A skill is cast (before its hits) — drives the cast / ultimate cut-in animation. */
-  | { k: 'pSkill'; id: string; name: string; key: SkillKey; fx: CSkillFx; ult: boolean; hits?: number }
+  | { k: 'pSkill'; id: string; name: string; key: SkillKey; fx: CSkillFx; ult: boolean; hits?: number; line?: string }
   | { k: 'pDefend'; pMp: number }
   | { k: 'pMp'; pMp: number }
   | { k: 'mCharge'; text: string; charge?: boolean }
@@ -514,7 +514,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
   p.cooldowns[skill.id] = skill.cd;
   ev.push({ k: 'pMp', pMp: p.mp });
   const hits = (skill.hits || 1) + (skill.council ? (p.variants ?? 0) * skill.council : 0);
-  ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R', hits });
+  ev.push({ k: 'pSkill', id: skill.id, name: skill.name, key: skill.key, fx: skill.fx, ult: skill.key === 'R', hits, line: skill.line });
   ev.push({ k: 'text', text: `[${skill.key}] ${skill.name}!`, tone: 'info' });
   let total = 0;
   const sm = p.skillMult ?? 1;
@@ -586,7 +586,7 @@ function useSkill(b: BattleState, ev: BattleEvent[], rng: Rng, skill: CSkill) {
     b.stats.maxHit = Math.max(b.stats.maxHit, dmg);
     const pct = `현재 HP ${Math.round(cut * (m.boss ? 35 : 100))}%${m.boss ? ' · 보스 저항' : ''}`;
     ev.push({ k: 'text', text: skill.snap ? `딱. 스톤 ${stonesHeld}개의 힘으로 존재가 먼지가 되어 흩어진다! (${pct})` : `존재가 지워진다! (${pct})`, tone: 'good' });
-    ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: hits, aff: null, type: p.atkType });
+    ev.push({ k: 'pAttack', dmg, crit: false, miss: false, fx: skill.fx, mHp: m.hp, hitIndex: hits, aff: null, type: p.atkType, cut: true });
   }
   if (skill.snap) {
     if (stonesHeld === 0) ev.push({ k: 'text', text: '스톤이 하나도 없다… 그냥 손가락을 튕겼을 뿐이다.', tone: 'info' });
@@ -1059,6 +1059,7 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
     m.defDown.turns -= 1;
     if (m.defDown.turns <= 0) m.defDown = null;
   }
+  if (b.setup.modifiers.mpRegen && p.hp > 0) restoreMp(b, ev, b.setup.modifiers.mpRegen);
   traitsEndRound(b, ev);
   b.turn += 1;
   return { state: b, events: ev };

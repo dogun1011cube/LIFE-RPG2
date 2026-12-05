@@ -6,7 +6,7 @@ import { ATK_INFO, affinityOf, getCharacter, SKILL_KEYS } from '../../data/chara
 import type { BattleEvent, BattleSetup, BattleState, PlayerAction } from '../../game/battle';
 import { activeSkills, canTransform, createBattle, resolveTurn, skillState } from '../../game/battle';
 import { charBattleOpts } from '../../game/evolution';
-import { lookOf } from '../../render/heroFx';
+import { isChaos, lookOf } from '../../render/heroFx';
 import { CharFace } from '../CharacterPanel';
 import { INFINITY_STONES, TRAIT, TRANSFORM } from '../../data/characters';
 import { traitOf } from '../../render/traitFx';
@@ -61,6 +61,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     }
   });
   const [encounter, setEncounter] = useState(true);
+  // a chaos skill's letterboxed scene is playing: the HUD plates step aside
+  const [cine, setCine] = useState(false);
 
   const pushLog = useCallback((text: string, tone?: string) => {
     setLog((l) => [...l.slice(-5), { id: logId++, text, tone }]);
@@ -70,6 +72,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   useEffect(() => {
     const scene = new BattleScene(canvasRef.current!);
     sceneRef.current = scene;
+    scene.onSkillDone = () => setCine(false);
     const st = getState();
     scene.reduceMotion = st.settings.reduceMotion;
     scene.speed = speed;
@@ -157,6 +160,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         return;
       case 'pSkill':
         playSfx(ev.ult ? 'ultimate' : 'skill');
+        if (ev.line) pushLog(`「${ev.line}」`, 'info');
+        if (isChaos(ev.fx)) setCine(true);
         await scene.play(ev);
         return;
       case 'pTransform':
@@ -304,6 +309,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     const { state, events } = resolveTurn(battleRef.current, action, Math.random);
     battleRef.current = state;
     for (const ev of events) await playEvent(ev);
+    await sceneRef.current?.settle();
+    setCine(false);
     sceneRef.current?.syncTrait(traitOf(state));
     setBattle(state);
     setPHp(state.player.hp);
@@ -405,12 +412,17 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
           <PixelIcon icon="swords" tint="#ff6b6b" size={18} /> {setup.title}
         </div>
         <span className="chip">TURN {battle.turn}</span>
+        {setup.modifiers.mpRegen ? (
+          <span className="chip" title="광산의 금빛 기운: 매 턴 MP가 차올라요.">
+            MP +{setup.modifiers.mpRegen}%/턴
+          </span>
+        ) : null}
         <button className="chip bv-speed" onClick={() => setSpeed(speed === 1 ? 2 : 1)} title="전투 속도">
           속도 ×{speed}
         </button>
       </div>
 
-      <div className="bv-stage">
+      <div className={`bv-stage ${cine ? 'cine' : ''}`}>
         <canvas ref={canvasRef} className="pixel bv-canvas" />
         {encounter && <div className="encounter-flash" />}
         <div className={`nameplate mon ${isBoss ? 'boss' : ''}`}>

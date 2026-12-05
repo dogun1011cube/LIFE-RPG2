@@ -406,7 +406,7 @@ describe('Marvel form traits', () => {
     expect(hurt.state.player.hp).toBe(e.state.player.maxHp - (a && a.k === 'mAttack' ? a.dmg : 0));
   });
 
-  it('아이언맨: 자비스 록온 marks the monster to take +25% damage', () => {
+  it('아이언맨: 하우스 파티 프로토콜 (JARVIS) marks the monster to take +25% damage', () => {
     const b = inForm('armor', {}, STUN);
     const w = use(b, 'W');
     expect(w.state.monster.mark).toEqual({ pct: 25, turns: 2 });

@@ -1058,6 +1058,16 @@
   top: 10px;
   right: 10px;
 }
+/* chaos skill scenes: the HUD plates fade out so the letterbox and subtitle read cleanly */
+.bv-stage .nameplate,
+.bv-stage .counters {
+  transition: opacity 0.35s ease;
+}
+.bv-stage.cine .nameplate,
+.bv-stage.cine .counters {
+  opacity: 0;
+  pointer-events: none;
+}
 .nameplate.mon.boss {
   box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--red);
 }
@@ -1268,6 +1278,54 @@
   padding: 6px;
   background: #070a1e;
   box-shadow: inset 0 0 0 2px var(--line);
+}
+/* tower auto-climb */
+.auto-climb-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.auto-climb {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  text-align: center;
+  min-width: min(360px, 80vw);
+}
+.auto-climb .ac-floors {
+  font-size: 22px;
+}
+.auto-climb .ac-progress {
+  height: 6px;
+  background: #070a1e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.auto-climb .ac-progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, #b57bff, #ffd43b, transparent);
+  animation: acSlide 0.9s linear infinite;
+}
+@keyframes acSlide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.auto-climb .ac-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: center;
+  max-height: 160px;
+  overflow-y: auto;
 }
 .tower-scroll {
   margin-top: 10px;

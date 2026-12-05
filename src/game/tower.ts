@@ -211,8 +211,12 @@ export function towerNextStep(s: GameState, from: number): TowerNext {
   return { kind: 'visit', floor: from + 1 };
 }
 
-/** Grants first-clear rewards & advances progress. Returns reward summary lines. */
-export function clearFloor(s: GameState, ctx: Ctx, f: number): string[] {
+/**
+ * Grants first-clear rewards & advances progress. Returns reward summary lines.
+ * `auto` (the auto-climb): rewards × `mult` (items roll for their share), no toast / sound, and the floor
+ * doesn't count for today's quests.
+ */
+export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: number; items?: string[] }): string[] {
   const lines: string[] = [];
   if (f !== s.tower.highestCleared + 1) {
     // repeat clear: no first-clear reward
@@ -220,19 +224,25 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number): string[] {
     return lines;
   }
   const info = floorInfo(f);
+  const mult = auto?.mult ?? 1;
   s.tower.highestCleared = f;
   s.tower.currentFloor = f + 1;
   s.tower.runs += 1;
-  s.day.floorsCleared += 1;
-  const exp = gainExp(s, info.firstClear.exp, 'other');
-  const gold = gainGold(s, info.firstClear.gold);
-  lines.push(`첫 돌파 보상: EXP +${exp} · +${gold} G`);
+  if (!auto) s.day.floorsCleared += 1;
+  const exp = gainExp(s, info.firstClear.exp * mult, 'other');
+  const gold = gainGold(s, info.firstClear.gold * mult);
+  lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold} G`);
   for (const [id, q] of info.firstClear.items) {
-    const r = addItem(s, id, q, ctx, false);
+    const n = Math.floor(q * mult) + (ctx.rng() < q * mult - Math.floor(q * mult) ? 1 : 0);
+    if (n <= 0) continue;
+    const r = addItem(s, id, n, ctx, false);
     lines.push(`획득: ${r.label}`);
+    for (let i = 0; i < n; i++) auto?.items?.push(id);
   }
-  toast(ctx, 'tower', 'TOWER FLOOR CLEARED', `${info.name} 돌파!`);
-  sfx(ctx, 'stairs');
+  if (!auto) {
+    toast(ctx, 'tower', 'TOWER FLOOR CLEARED', `${info.name} 돌파!`);
+    sfx(ctx, 'stairs');
+  }
   return lines;
 }
 

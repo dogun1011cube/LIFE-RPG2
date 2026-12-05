@@ -76,7 +76,8 @@ export const EPIC_COLORS: Record<string, [string, string]> = {
 export const EPIC_ULT = new Set(['sw_evo', 'mg_evo', 'pf_evo', 'px_evo', 'cl_evo', 'cw_genesis', 'vd_collapse', 'ar_cannon', 'dm_edict', 'tt_balance', 'tm_conquest']);
 export const isEpicFx = (fx: string) => fx in EPIC_COLORS;
 /** Witch / form skills (their cast always shows a chaos sigil). */
-const isChaos = (fx: string) => /^(cw|vd|ar|dm|tt|tm)_/.test(fx);
+/** Chaos-witch family skills (the witch and her five forms) play as ~5 s letterboxed scenes. */
+export const isChaos = (fx: string) => /^(cw|vd|ar|dm|tt|tm)_/.test(fx);
 
 const ELEM: AtkType[] = ['phys', 'magic', 'fire', 'poison', 'holy'];
 const ELEM_COL = ELEM.map((t) => (t === 'phys' ? '#ffffff' : ATK_INFO[t].color));
@@ -755,10 +756,83 @@ const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 // ══════════════════════════════════════════════════════════════
 
 /** The cast of every new skill. BattleScene has set `s.skill` already. */
-export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean) {
+/** The build-up of a chaos skill (~2 s): power gathers around the hero in the form's own way. */
+async function chaosCharge(s: BattleScene, fx: string, c1: string, c2: string) {
+  const h = s.heroCenter();
+  const feet = s.hero.y - 1;
+  const D = 2800;
+  s.dimTo(0.6);
+  s.hero.castUntil = s.now() + (D + 400) / s.speed;
+  s.hero.castColor = c1;
+  s.addFx({ kind: 'tint', dur: D, x: 0, y: 0, color: c1, w: 0.1, layer: 'back' });
+  s.addFx({ kind: 'circle', dur: D + 300, x: h.x, y: feet, r: 30, squash: 0.32, color: c1, color2: c2, layer: 'back' });
+  s.addFx({ kind: 'circle', dur: D + 300, x: h.x, y: h.y, r: 22, squash: 1, color: c2, color2: c1, layer: 'back' });
+  s.addFx({ kind: 'rays', dur: D, x: h.x, y: h.y, r: 96, color: c1, seed: Math.random() });
+  // each form gathers its power differently
+  const form = fx.slice(0, 2);
+  if (form === 'tt') s.addFx({ kind: 'gems', dur: D, x: h.x, y: h.y, r: 26, seed: s.trait.stones });
+  else if (form === 'tm') s.addFx({ kind: 'clock', dur: D, x: h.x, y: h.y - 4, r: 32, a: 3, color: c1, color2: c2 });
+  else if (form === 'ar' || form === 'dm') s.addFx({ kind: 'hex', dur: D, x: h.x, y: h.y, r: 28, color: c1, color2: c2 });
+  else s.addFx({ kind: 'glow', dur: D, x: h.x, y: h.y, r: 44, color: c1 });
+  const waves = 5;
+  for (let i = 0; i < waves; i++) {
+    s.converge(h.x, h.y, [c1, c2, '#ffffff'], 24 + i * 8, 58 + i * 8, 460);
+    s.fx.push({ kind: 'shock', t0: s.now(), dur: 520, x: h.x, y: h.y, r: 74 - i * 8, r2: 6, w: 2, color: i % 2 ? c2 : c1, color2: '#ffffff' });
+    if (form === 'vd' || form === 'cw')
+      for (let j = 0; j < (s.reduceMotion ? 3 : 10); j++) {
+        const a = Math.random() * Math.PI * 2;
+        s.particles.push({ x: h.x + Math.cos(a) * 50, y: h.y + Math.sin(a) * 30, vx: -Math.cos(a) * 70, vy: -Math.sin(a) * 42, life: 0.7, max: 0.7, color: j % 2 ? c1 : c2, size: 2, grav: 0, glow: true, shape: 'spark' });
+      }
+    s.shake(420, 0.5 + i * 0.45);
+    await s.wait(D / waves - 30);
+  }
+  s.screenFlash(hexA(c2, 0.42), 200);
+  for (let i = 0; i < 2; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 80, dur: 560, x: h.x, y: h.y, r: 4, r2: 72 + i * 26, w: 3 - i, color: i ? c2 : c1, color2: '#ffffff' });
+  s.burst(h.x, h.y, [c1, c2, '#ffffff'], 32, 150, 0, 2, 0.6, true, 'spark', 2);
+  await s.wait(140);
+}
+
+/** The afterglow when a chaos skill ends (~1 s): embers drift up, light fades from the target. */
+export async function epicOutro(s: BattleScene, sk: SkillCtx) {
+  if (!isChaos(sk.fx) || !EPIC_COLORS[sk.fx]) return;
+  const [c1, c2] = EPIC_COLORS[sk.fx];
+  const c = s.monsterCenter();
+  const h = s.heroCenter();
+  s.dimTo(0.32);
+  s.addFx({ kind: 'glow', dur: 1000, x: c.x, y: c.y, r: 50, color: c1 });
+  s.addFx({ kind: 'tint', dur: 900, x: 0, y: 0, color: c1, w: 0.07 });
+  s.fx.push({ kind: 'shock', t0: s.now(), dur: 950, x: c.x, y: c.y, r: 10, r2: 90, w: 1, color: c2, color2: '#ffffff' });
+  s.fx.push({ kind: 'shock', t0: s.now(), dur: 900, x: h.x, y: s.hero.y - 1, r: 8, r2: 46, w: 1, squash: 0.32, color: c1, color2: '#ffffff' });
+  for (let i = 0; i < (s.reduceMotion ? 8 : 34); i++) {
+    const fromHero = i % 3 === 0;
+    const x = fromHero ? h.x + rnd(-16, 16) : c.x + rnd(-c.w / 2, c.w / 2);
+    const y = fromHero ? s.hero.y - rnd(0, 10) : c.y + rnd(-c.h / 3, c.h / 2);
+    s.particles.push({ x, y, vx: rnd(-10, 10), vy: -rnd(16, 46), life: rnd(0.7, 1.1), max: 1.1, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -6, glow: true, shape: i % 4 ? 'sq' : 'plus' });
+  }
+  await s.wait(sk.ult ? 1000 : 1050);
+  // every chaos skill plays for at least ~4.3 s (≈5 s with the monster's answer): linger on the aftermath
+  const t0 = s.caption?.t0;
+  if (t0 !== undefined) {
+    const left = CHAOS_MIN_MS / s.speed - (s.now() - t0);
+    if (left > 60) {
+      s.addFx({ kind: 'glow', dur: left * s.speed + 300, x: c.x, y: c.y, r: 40, color: c2 });
+      for (let i = 0; i < (s.reduceMotion ? 4 : 16); i++)
+        s.particles.push({ x: c.x + rnd(-c.w / 2, c.w / 2), y: c.y + rnd(-c.h / 3, c.h / 2), vx: rnd(-6, 6), vy: -rnd(10, 30), life: rnd(0.8, 1.4), max: 1.4, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -4, glow: true });
+      await s.wait(left * s.speed);
+    }
+  }
+}
+
+/** Shortest a chaos skill's scene lasts (before the monster answers), in ms at speed ×1. */
+export const CHAOS_MIN_MS = 4300;
+
+export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string) {
   const [c1, c2] = EPIC_COLORS[fx];
   const h = s.heroCenter();
   const feet = s.hero.y - 1;
+  const chaos = isChaos(fx);
+  // chaos skills play as a ~5 s scene: letterbox with the name and the character's line
+  if (chaos) s.caption = { t0: s.now(), name, key, line, color: c1, color2: c2, ult, lineAt: (ult ? 1450 : 200) / s.speed };
   s.hero.castUntil = s.now() + (ult ? 1900 : 800) / s.speed;
   s.hero.castColor = c1;
   if (ult) {
@@ -779,9 +853,10 @@ export async function epicCast(s: BattleScene, fx: string, name: string, key: st
     await s.wait(150);
     return;
   }
+  if (chaos) await chaosCharge(s, fx, c1, c2);
   s.dimTo(0.42);
-  s.text(name, h.x + 8, h.y - 46, c1, 11, `[${key}]`, 1000);
-  if (isChaos(fx)) {
+  if (!chaos) s.text(name, h.x + 8, h.y - 46, c1, 11, `[${key}]`, 1000);
+  if (chaos) {
     s.addFx({ kind: 'circle', dur: 900, x: h.x, y: feet, r: 26, squash: 0.32, color: c1, color2: c2, layer: 'back' });
     s.addFx({ kind: 'glow', dur: 700, x: h.x, y: h.y, r: 40, color: c1 });
   }

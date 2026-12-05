@@ -8,6 +8,8 @@ import { addItem, GameError, gainExp, gainGold, recordMonsterSeen, sfx, toast } 
 import { rollDrop, rollItemOfRarity } from './loot';
 import { deriveStats, unlockStage } from './progression';
 import { pick, randInt } from './rng';
+import type { FightProbe } from './autoBattle';
+import { probeFight } from './autoBattle';
 import { clearFloor, floorAccess, floorInfo, isCleared, towerNextStep } from './tower';
 import type { GameState } from './types';
 
@@ -23,20 +25,16 @@ export function locationUnlocked(s: GameState, id: string): boolean {
   return true;
 }
 
-export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seals?: number } = {}): BattleSetup {
-  const acc = floorAccess(s, f);
-  if (!acc.ok) throw new GameError(acc.reason);
+/** The battle of tower floor `f` (no side effects; startTowerBattle and the auto-climb build on it). */
+export function towerSetup(s: GameState, f: number, opts: { seals?: number } = {}): BattleSetup {
   const info = floorInfo(f);
   if (!info.waves.length) throw new GameError('이 층에는 전투가 없습니다.');
-  ensureHp(s);
   const weaken = f === 13 ? Math.min(3, opts.seals || 0) * 0.12 : 0;
   const waves = info.waves.map((id, i) => {
     // floor 4: the first two spirits are one level lower than the Reaper
     const lv = info.level + (info.type === 'boss' && f >= 20 ? 1 : 0) - (f === 4 && i < info.waves.length - 1 ? 1 : 0);
     return spawnMonster(id, lv, { elite: info.elite, weaken });
   });
-  waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
-  sfx(ctx, 'door');
   return {
     kind: 'tower',
     locationId: 'tower',
@@ -48,6 +46,16 @@ export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seal
     firstClear: !isCleared(s, f),
     modifiers: { curse4: f === 4, doom13: f === 13, seals: opts.seals },
   };
+}
+
+export function startTowerBattle(s: GameState, ctx: Ctx, f: number, opts: { seals?: number } = {}): BattleSetup {
+  const acc = floorAccess(s, f);
+  if (!acc.ok) throw new GameError(acc.reason);
+  const setup = towerSetup(s, f, opts);
+  ensureHp(s);
+  setup.waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
+  sfx(ctx, 'door');
+  return setup;
 }
 
 /** Chance that a hunting-ground battle is a Treasure Goblin (×25 gold). */
@@ -110,6 +118,29 @@ export function mineGoldEstimate(s: GameState, depth: number) {
   return { level: lv, gold: Math.round(gold * dp.goldMult) };
 }
 
+/**
+ * Golden mine monsters soak hits so attacks go back and forth instead of one-shots: their HP is set so
+ * the character you bring needs about MINE.turnsToKill turns of its real damage per monster
+ * (MINE.finaleTurns for the finale). Fights are only stretched as far as the character can take the
+ * monsters' hits (MINE.hpBudget of HP over the whole run), and never below the monster's normal HP.
+ */
+export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterInstance[] {
+  const probes = new Map<string, FightProbe>();
+  // measure over a whole run's worth of turns, so MP running low later on is part of the estimate
+  const runTurns = Math.round(waves.length * MINE.turnsToKill);
+  for (const m of waves) {
+    const key = m.defId + (m.elite ? '*' : '');
+    if (!probes.has(key)) probes.set(key, probeFight(s, m, { turns: runTurns, mpRegen: MINE.mpRegen }));
+    const pr = probes.get(key)!;
+    const want = m.elite ? MINE.finaleTurns : MINE.turnsToKill;
+    const canTake = pr.lossPerTurn > 0 ? MINE.hpBudget / (pr.lossPerTurn * waves.length) : want;
+    const hp = Math.round(Math.max(m.maxHp, pr.dealtPerTurn * Math.min(want, canTake)));
+    m.maxHp = hp;
+    m.hp = hp;
+  }
+  return waves;
+}
+
 /** Multi-wave gold run in the Golden Mine. HP/MP carry over between waves. */
 export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSetup {
   const dp = getMineDepth(depth);
@@ -127,6 +158,7 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
     const id = ctx.rng() < goblin ? 'goblin_gold' : pick(ctx.rng, MINE.pool);
     waves.push(spawnMonster(id, lv));
   }
+  toughenForMine(s, waves);
   waves.forEach((m) => recordMonsterSeen(s, m.defId, m.level, ctx.now));
   sfx(ctx, 'door');
   return {
@@ -136,7 +168,7 @@ export function startMineBattle(s: GameState, ctx: Ctx, depth: number): BattleSe
     waves,
     canEscape: true,
     bg: 'mine',
-    modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult },
+    modifiers: { mineDepth: dp.depth, goldMult: dp.goldMult, expMult: MINE.expMult, mpRegen: MINE.mpRegen },
   };
 }
 
