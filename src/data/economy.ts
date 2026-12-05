@@ -17,24 +17,23 @@ export const goldIncome = (base: number) => Math.floor(base * GOLD_INCOME_MULT);
 export const CHAR_SUMMON_RAISE = 5;
 
 /**
- * Beginner catch-up bonus (초보 성장 보너스) on earned gold, decided by tower and golden mine
- * progress: each ladder is [reached at least, multiplier]. The bonus is the SMALLER of the two,
- * so whichever of the two a player has pushed further decides — veterans get ×1 either way.
+ * Beginner catch-up bonus (초보 성장 보너스) on earned gold. Progress is counted in "levels": a tower
+ * floor is its monster level, a golden mine depth is the level it opens at (B1 = 0, B2 = 10, B3 = 25,
+ * B4 = 40, B5 = 50, … B30 = 300). The bonus follows whichever of the two is further along, sliding
+ * smoothly (log-linear) between these points — it eases off about as fast as income grows with
+ * progress, so climbing or digging deeper never leaves you earning less. Ends at 300.
  */
-export const CATCHUP_TOWER: [floor: number, mult: number][] = [
-  [0, 5],
-  [10, 4],
-  [25, 3],
-  [40, 2],
-  [60, 1.5],
-  [80, 1],
-];
-/** Deepest golden mine depth cleared (B1, B2, …). */
-export const CATCHUP_MINE: [depth: number, mult: number][] = [
-  [0, 5],
-  [2, 4],
-  [3, 3],
-  [4, 2],
-  [10, 1.5],
-  [20, 1],
+export const CATCHUP_CURVE: [progress: number, mult: number][] = [
+  [0, 500],
+  [10, 250],
+  [25, 115],
+  [40, 33],
+  [50, 27],
+  [60, 23],
+  [70, 19],
+  [100, 11],
+  [150, 5],
+  [200, 2.7],
+  [250, 1.6],
+  [300, 1],
 ];

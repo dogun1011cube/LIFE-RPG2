@@ -1,3 +1,4 @@
+import { catchUpGoldMult } from './catchup';
 import { FLOOR_BOSSES, towerPool } from '../data/monsters';
 import { rankAtLeast, stageReqText } from '../data/ranks';
 import { buyPrice, ITEMS } from '../data/items';
@@ -226,12 +227,14 @@ export function clearFloor(s: GameState, ctx: Ctx, f: number, auto?: { mult: num
   }
   const info = floorInfo(f);
   const mult = auto?.mult ?? 1;
+  // the beginner bonus as it was before this clear (what the floor preview showed)
+  const cu = catchUpGoldMult(s);
   s.tower.highestCleared = f;
   s.tower.currentFloor = f + 1;
   s.tower.runs += 1;
   if (!auto) s.day.floorsCleared += 1;
   const exp = gainExp(s, info.firstClear.exp * mult, 'other');
-  const gold = gainGold(s, info.firstClear.gold * mult, false, false, true);
+  const gold = gainGold(s, info.firstClear.gold * mult * cu);
   lines.push(`${auto ? '자동 돌파' : '첫 돌파'} 보상: EXP +${exp} · +${gold.toLocaleString()} G`);
   for (const [id, q] of info.firstClear.items) {
     const n = Math.floor(q * mult) + (ctx.rng() < q * mult - Math.floor(q * mult) ? 1 : 0);

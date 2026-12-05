@@ -143,7 +143,8 @@ function postProcess(before: GameState, d: GameState, ctx: Ctx) {
         rewards.push(`Lv ${L} 달성 보상: 청동 보물상자`);
       }
     }
-    const g = gainGold(d, gold);
+    // level-up gold is earned gold: it gets the beginner catch-up bonus
+    const g = gainGold(d, gold, false, false, true);
     rewards.unshift(`레벨업 보상: +${g.toLocaleString()} G`, 'HP·MP 완전 회복');
     fullHeal(d);
     ctx.events.push({ type: 'levelUp', from: lvB, to: lvA, gains, rewards });
