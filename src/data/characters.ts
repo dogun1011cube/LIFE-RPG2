@@ -254,12 +254,12 @@ const WITCH_MODS = { hp: 2.9, def: 2.7, atk: 2.9, matk: 2.9, crit: 12 };
 
 export const WITCH: CharacterDef = {
   id: 'witch',
-  name: 'Wanda',
-  title: 'The Scarlet Witch',
+  name: 'Scarlet Witch',
+  title: 'Scarlet Witch',
   type: 'magic',
   rarity: 'mythic',
   color: '#ff3d7f',
-  desc: 'Legendary에 이른 다섯 영웅이 하나로 합쳐져 태어난 마녀. 현실을 비트는 혼돈 마법을 쓰고, 해금한 형태로 전투 중에 변신한다.',
+  desc: 'Legendary에 이른 다섯 영웅이 하나로 합쳐져 태어난 마녀. 현실을 비트는 혼돈 마법을 쓰고, 출전한 뒤 전투 중에 해금한 형태로 자유롭게 변신한다.',
   tier: 'witch',
   sprite: 'hero_witch',
   mods: WITCH_MODS,
@@ -374,14 +374,23 @@ export const WITCH_FORMS: CharacterDef[] = [
  * "Thanos, the Mad Titan"; the others keep the Korean "칭호 이름" order.
  */
 export function fullName(ch: CharacterDef): string {
+  if (ch.title === ch.name) return ch.name; // Scarlet Witch
   if (ch.tier === 'witch' || ch.tier === 'form') return `${ch.name}, ${ch.title.replace(/^The /, 'the ')}`;
   return `${ch.title} ${ch.name}`;
 }
 
 /** Shards to unlock one transformation form. */
 export const FORM_SHARDS = 500;
-/** Witch transformation in battle: cooldown (rounds) and the short attack buff it gives. */
-export const TRANSFORM = { cd: 3, atkPct: 25, turns: 2 };
+/**
+ * Witch transformation in battle: no cooldown (switch freely, it never uses the turn) and a short
+ * attack buff — refreshed, never stacked, so switching back and forth gives no extra power.
+ */
+export const TRANSFORM = { cd: 0, atkPct: 25, turns: 2 };
+
+/** Whether a character is one of the witch's forms (only reachable by transforming in battle). */
+export function isFormOnly(ch: CharacterDef) {
+  return ch.tier === 'form';
+}
 
 /** Numbers behind the forms' Marvel traits (특성). */
 export const TRAIT = {

@@ -28,7 +28,7 @@ import { dropRarityWeights, rollItemOfRarity } from './loot';
 import { addPet, charGachaPull, charShards, checkPetMerge, fusePets, lockedCharacters, mergeAllPets, mergeAllTrios, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
 import { CHAR_GACHA, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
 import { ADMIN_MAX_GEMS, ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
-import { AWAKEN_MAX, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, STAR_MAX, awakenLevel, runeId } from '../data/gems';
+import { AWAKEN_MAX, GEM_RATE, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, STAR_MAX, awakenLevel, runeId } from '../data/gems';
 import { deployedPets } from './pets';
 import { runeSockets, starOf } from './runes';
 import { claimIdle, idleRates, idleStatus, startIdle } from './idle';
@@ -1561,12 +1561,19 @@ describe('golden mine, hotkeys round', () => {
     expect(GACHA.autoMaxPulls).toContain(1000);
     expect(GACHA.autoMaxPulls).toContain(10000);
     expect(GACHA.autoMaxPulls).toContain(1_000_000);
-    const s = produce(createNewGame('t'), (d) => void (d.player.gold = 1e9));
+    // 10,000+ runs are paid in emeralds only
+    const s = produce(createNewGame('t'), (d) => {
+      d.player.gold = 1e9;
+      d.player.gems = 1e6;
+    });
     const { s: s1, out } = run(s, (d, c) => autoGacha(d, c, { stopAt: 'ss', maxPulls: 50000 }), makeCtx(seeded(77), 1_700_000_000_000));
     expect(out.pulled).toBeLessThanOrEqual(50000);
     if (out.stopReason === 'max') expect(out.pulled).toBe(50000);
     expect(out.unit).toBe(autoUnitPrice(50000));
-    expect(out.spent).toBe(out.pulled * out.unit);
+    expect(out.currency).toBe('emerald');
+    expect(out.spent).toBe(0);
+    expect(out.spentGems).toBe(Math.max(1, Math.ceil((out.pulled * out.unit) / GEM_RATE)));
+    expect(s1.player.gems).toBe(1e6 - out.spentGems);
     expect(s1.gacha.history.length).toBeLessThanOrEqual(200);
   });
 });

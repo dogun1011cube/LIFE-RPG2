@@ -8,10 +8,21 @@ import { goldPrice } from './economy';
 export const GEM_RATE = goldPrice(6_000_000);
 
 /** Emeralds for one diamond (다이아몬드). One way: diamonds never turn back into emeralds. */
-export const DIAMOND_RATE = 100;
+export const DIAMOND_RATE = 160_000;
 
 /** Most diamonds one exchange can make. */
 export const DIAMOND_EXCHANGE_MAX = 1_000_000;
+
+/**
+ * Big summons are paid in emeralds only (never gold): equipment auto runs of 10,000+ pulls,
+ * the character 100-pull and pet bulk runs of 1,000+ pulls.
+ */
+export const EMERALD_SUMMON = { equipAuto: 10_000, char: 100, petBulk: 1_000 };
+
+/** Emeralds worth `gold` at the exchange rate (GEM_RATE), rounded up to whole emeralds. */
+export function emeraldsFor(gold: number) {
+  return gold > 0 ? Math.max(1, Math.ceil(gold / GEM_RATE)) : 0;
+}
 
 /** Most gems one exchange can buy (keeps the number input sane). */
 export const GEM_EXCHANGE_MAX = 1_000_000;

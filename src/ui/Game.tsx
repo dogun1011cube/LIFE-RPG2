@@ -25,6 +25,7 @@ import type { Screen } from './uiStore';
 import { UidChip } from './online/AccountUI';
 import { AutoHuntPill } from './AutoHunt';
 import { go, setUI, useUI } from './uiStore';
+import { DIAMOND_RATE } from '../data/gems';
 
 export const NAV: { id: Screen; en: string; ko: string; icon: string; tint: string }[] = [
   { id: 'home', en: 'HOME', ko: '홈', icon: 'home', tint: '#ffd43b' },
@@ -161,7 +162,7 @@ function Hud() {
           <PixelIcon icon="emerald" tint="#34d27b" size={16} />
           <span className="num">{s.player.gems.toLocaleString()}</span>
         </button>
-        <button className="hud-pill diamond" title="다이아몬드 (상점 → EMERALD에서 에메랄드 100개로 교환 · 사용처는 곧 추가)" onClick={() => go('shop')}>
+        <button className="hud-pill diamond" title={`다이아몬드 (상점 → EMERALD에서 에메랄드 ${DIAMOND_RATE.toLocaleString()}개로 교환 · 사용처는 곧 추가)`} onClick={() => go('shop')}>
           <PixelIcon icon="diamond" tint="#c5f6fa" size={16} />
           <span className="num">{(s.player.diamonds || 0).toLocaleString()}</span>
         </button>

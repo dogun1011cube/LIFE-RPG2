@@ -137,6 +137,8 @@ export interface Buff {
   kind: 'atk' | 'def';
   pct: number;
   turns: number;
+  /** Where it came from — the transform buff is refreshed instead of stacked. */
+  src?: 'transform';
 }
 
 export interface BattlePlayer {
@@ -410,7 +412,7 @@ export function activeSkills(charId: string, stage = 0): CSkill[] {
 /** Whether the witch can transform into `form` right now. */
 export function canTransform(b: BattleState, form: string) {
   const p = b.player;
-  return !b.over && (p.forms ?? []).includes(form) && form !== p.charId && (p.cooldowns.transform || 0) <= 0;
+  return !b.over && (p.forms ?? []).includes(form) && form !== p.charId && (TRANSFORM.cd <= 0 || (p.cooldowns.transform || 0) <= 0);
 }
 
 export function skillState(b: BattleState, sk: CSkill) {
@@ -919,13 +921,16 @@ export function resolveTurn(input: BattleState, action: PlayerAction, rng: Rng):
       // a free action: change form (skills, attack type, look) and keep the turn
       if (!(p.forms ?? []).includes(action.form)) return { state: input, events: [{ k: 'text', text: '아직 해금하지 않은 형태입니다.', tone: 'bad' }] };
       if (action.form === p.charId) return { state: input, events: [{ k: 'text', text: '이미 그 모습이다.', tone: 'bad' }] };
-      if ((p.cooldowns.transform || 0) > 0) return { state: input, events: [{ k: 'text', text: `변신은 아직 재사용 대기 중이다! (${p.cooldowns.transform}턴)`, tone: 'bad' }] };
+      if (TRANSFORM.cd > 0 && (p.cooldowns.transform || 0) > 0) return { state: input, events: [{ k: 'text', text: `변신은 아직 재사용 대기 중이다! (${p.cooldowns.transform}턴)`, tone: 'bad' }] };
       const from = p.charId;
       const to = getCharacter(action.form);
       p.charId = to.id;
       p.atkType = to.type;
-      p.cooldowns.transform = TRANSFORM.cd;
-      p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
+      if (TRANSFORM.cd > 0) p.cooldowns.transform = TRANSFORM.cd;
+      else delete p.cooldowns.transform;
+      // the transform buff is refreshed, never stacked (no cooldown → switching freely adds nothing)
+      p.buffs = p.buffs.filter((x) => x.src !== 'transform');
+      p.buffs.push({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns, src: 'transform' });
       ev.push({ k: 'pTransform', form: to.id, from });
       ev.push({ k: 'text', text: `변신! ${fullName(to)}의 모습이 되었다! (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴)`, tone: 'good' });
       if (to.id === 'doom' && (p.bots ?? 0) < 1) {

@@ -150,7 +150,7 @@ export function GemShop() {
           </Btn>
         </div>
         <div className="tiny dia-soon">
-          에메랄드 {DIAMOND_RATE}개로 다이아몬드 1개를 만들어요. 다이아몬드는 에메랄드로 되돌릴 수 없어요. <b>다이아몬드 사용처는 다음 업데이트에서 추가돼요.</b>
+          에메랄드 {DIAMOND_RATE.toLocaleString()}개로 다이아몬드 1개를 만들어요. 다이아몬드는 에메랄드로 되돌릴 수 없어요. <b>다이아몬드 사용처는 다음 업데이트에서 추가돼요.</b>
         </div>
       </Win>
       </div>

@@ -2,7 +2,8 @@ import { buyPrice, getItem, itemValue, ITEMS } from '../data/items';
 import { rankAtLeast, stageReqText } from '../data/ranks';
 import { GACHA, withBulkPremium } from '../data/world';
 import type { Ctx, GrantCache } from './core';
-import { addItem, GameError, gainGold, grantCache, plain, sfx, spendGold, toast } from './core';
+import { addItem, GameError, gainGold, grantCache, plain, sfx, spendGems, spendGold, toast } from './core';
+import { EMERALD_SUMMON, emeraldsFor } from '../data/gems';
 import { SELL_RATE } from './inventory';
 import { pickBalanced, rollItemOfRarity } from './loot';
 import { unlockStage } from './progression';
@@ -152,8 +153,13 @@ export interface AutoGachaResult {
   /** Gear below the keep grade sold on the spot, and the gold it brought. */
   sold: number;
   soldGold: number;
-  stopReason: 'target' | 'max' | 'gold' | 'user';
+  /** 'gold' / 'emerald' = stopped when that currency ran out. */
+  stopReason: 'target' | 'max' | 'gold' | 'emerald' | 'user';
+  /** Gold spent (gold runs) and emeralds spent (emerald runs of EMERALD_SUMMON.equipAuto+ pulls). */
   spent: number;
+  spentGems: number;
+  /** What the run is paid with: runs of EMERALD_SUMMON.equipAuto pulls or more take emeralds only. */
+  currency: 'gold' | 'emerald';
   bestIndex: number;
   /** Price of each pull in this run (auto price + bulk premium for its max count). */
   unit: number;
@@ -176,6 +182,16 @@ export function autoUnitPrice(maxPulls: number) {
 
 export function autoGachaMaxCost(maxPulls: number) {
   return autoUnitPrice(maxPulls) * autoPulls(maxPulls);
+}
+
+/** Auto runs this big are paid in emeralds only. */
+export function autoUsesEmeralds(maxPulls: number) {
+  return autoPulls(maxPulls) >= EMERALD_SUMMON.equipAuto;
+}
+
+/** Most emeralds an emerald auto run can cost (its gold value at the exchange rate, rounded up). */
+export function autoGachaMaxGems(maxPulls: number) {
+  return emeraldsFor(autoGachaMaxCost(maxPulls));
 }
 
 /** Share (0..1) of summons of grade `keep` or better. */
@@ -215,6 +231,8 @@ export function newAutoRun(opts: AutoGachaOptions): AutoGachaResult {
     soldGold: 0,
     stopReason: 'max',
     spent: 0,
+    spentGems: 0,
+    currency: autoUsesEmeralds(maxPulls) ? 'emerald' : 'gold',
     bestIndex: 0,
     unit: autoUnitPrice(maxPulls),
     maxPulls,
@@ -232,8 +250,12 @@ export function newAutoRun(opts: AutoGachaOptions): AutoGachaResult {
 export function autoGachaStep(s: GameState, ctx: Ctx, run: AutoGachaResult, limit = Infinity): AutoGachaResult {
   if (run.done) return run;
   const unit = run.unit;
+  const gemRun = run.currency === 'emerald';
   if (run.pulled === 0) {
-    if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${unit.toLocaleString()} G)`);
+    if (gemRun) {
+      if ((s.player.gems || 0) < emeraldsFor(unit))
+        throw new GameError(`에메랄드가 부족합니다. (자동 소환 ${EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상은 에메랄드 전용 · 최대 ${autoGachaMaxGems(run.maxPulls).toLocaleString()}개)`);
+    } else if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (자동 소환 1회 ${unit.toLocaleString()} G)`);
     s.stats.autoGachaRuns += 1;
   }
   const target = run.stopAt ? RARITIES.indexOf(run.stopAt) : Infinity;
@@ -245,13 +267,27 @@ export function autoGachaStep(s: GameState, ctx: Ctx, run: AutoGachaResult, limi
   const end = Math.min(run.maxPulls, run.pulled + limit);
   let bestIdx = run.results.length ? RARITIES.indexOf(run.results[run.bestIndex].rarity) : -1;
   while (run.pulled < end) {
-    if (s.player.gold < unit) {
-      run.stopReason = 'gold';
-      run.done = true;
-      break;
+    if (gemRun) {
+      // emeralds are whole: pay as the run's gold value crosses each emerald (the first one up front)
+      const due = emeraldsFor((run.pulled + 1) * unit) - run.spentGems;
+      if (due > 0) {
+        if ((s.player.gems || 0) < due) {
+          run.stopReason = 'emerald';
+          run.done = true;
+          break;
+        }
+        spendGems(s, due);
+        run.spentGems += due;
+      }
+    } else {
+      if (s.player.gold < unit) {
+        run.stopReason = 'gold';
+        run.done = true;
+        break;
+      }
+      spendGold(s, unit);
+      run.spent += unit;
     }
-    spendGold(s, unit);
-    run.spent += unit;
     run.pulled++;
     const r = rollOnce(s, ctx, false, recs, cache, keepIdx, target);
     const ri = RARITIES.indexOf(r.rarity);

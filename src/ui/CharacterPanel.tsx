@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ATK_INFO, CHARACTERS, FORM_SHARDS, fullName, getCharacter, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
+import { ATK_INFO, CHARACTERS, FORM_SHARDS, fullName, getCharacter, isFormOnly, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
 import type { CharacterDef } from '../data/characters';
 import { skillMp } from '../data/characters';
 import { CHAR_STAGES, COPY_SHARDS, EVOLVE_COPIES, STAGE_MAX, stageInfo, stageSkills, stageTitle } from '../data/evolution';
@@ -60,14 +60,15 @@ export function CharacterPicker({ compact }: { compact?: boolean }) {
         const have = charShards(s, ch.id);
         const stage = charStageOf(s, ch.id);
         const form = ch.tier === 'form';
+        const formOnly = owned && isFormOnly(ch); // forms: transform in battle, never set out as one
         return (
           <button
             key={ch.id}
-            className={`char-card ${on ? 'on' : ''} ${owned ? '' : 'locked'} ${ch.tier ?? 'base'}`}
+            className={`char-card ${on ? 'on' : ''} ${owned ? '' : 'locked'} ${formOnly ? 'form-only' : ''} ${ch.tier ?? 'base'}`}
             style={{ ['--tc' as string]: ch.color } as React.CSSProperties}
             title={
               owned
-                ? `${stageTitle(ch, stage)} ${ch.name} — ${ATK_INFO[ch.type].ko} 유형${form ? ' (이 모습으로 전투 시작)' : ''}`
+                ? `${fullName(ch)} — ${ATK_INFO[ch.type].ko} 유형${form ? ' (출전 불가 · Scarlet Witch로 출전한 뒤 전투 중에 변신)' : ''}`
                 : `캐릭터 소환에서 조각을 ${need}개 모으면 해금 (${have}/${need})`
             }
             onClick={() => {
@@ -76,6 +77,7 @@ export function CharacterPicker({ compact }: { compact?: boolean }) {
                 else go('gacha');
                 return;
               }
+              if (formOnly) return;
               if (!on) act((d, c) => setActiveCharacter(d, c, ch.id));
             }}
           >
@@ -89,6 +91,7 @@ export function CharacterPicker({ compact }: { compact?: boolean }) {
             {owned && (ch.tier ?? 'base') === 'base' && stage > 0 && <StageBadge stage={stage} small />}
             {owned && ch.tier === 'witch' && <span className="stage-badge sm chaos">CHAOS</span>}
             {on && <span className="char-on tiny">출전</span>}
+            {formOnly && <span className="char-on tiny form-tag">전투 중 변신</span>}
             {!owned && (have >= need ? <span className="char-on tiny gold-t">해금!</span> : <span className="char-on tiny dim">{have}/{need}</span>)}
           </button>
         );
@@ -114,7 +117,7 @@ export function CharacterDetail({ state }: { state: GameState }) {
         </span>
         <div className="grow">
           <div style={{ color: ch.color }}>
-            <b>{stageTitle(ch, stage)}</b> <span className="big">{ch.name}</span>
+            {stageTitle(ch, stage) !== ch.name && <b>{stageTitle(ch, stage)}</b>} <span className="big">{ch.name}</span>
           </div>
           <div className="small row" style={{ gap: 4, flexWrap: 'wrap' }}>
             <span className="tag" style={{ background: info.color, color: '#000' }}>
@@ -171,7 +174,7 @@ export function CharacterDetail({ state }: { state: GameState }) {
       </div>
       {!base && (
         <div className="tiny form-note">
-          <b>변신</b> (전투 중 <span className="kbd">T</span> 또는 변신 버튼): 해금한 형태로 바뀌어요. 턴을 쓰지 않고, 공격 +{TRANSFORM.atkPct}% ({TRANSFORM.turns}턴) · 재사용 {TRANSFORM.cd}턴.
+          <b>변신</b> (전투 중 <span className="kbd">T</span> 또는 변신 버튼): 출전은 Scarlet Witch로만 하고, 전투 중에 해금한 형태로 바꿔요. <b>쿨타임 없이</b> 언제든 다시 바꿀 수 있고 턴도 쓰지 않아요. 바꿀 때마다 공격 +{TRANSFORM.atkPct}% ({TRANSFORM.turns}턴, 겹치지 않음).
           <br />
           해금한 형태: {forms.length ? forms.map((f) => f.name).join(' · ') : '아직 없음 — 캐릭터 소환에서 조각을 모으세요'}
         </div>
@@ -320,7 +323,7 @@ export function EvolutionPanel() {
               </b>
               <div className="muted">{WITCH.desc}</div>
               <div style={{ marginTop: 3 }}>
-                전투 중 <span className="kbd">T</span>로 해금한 형태로 변신해요. 변신은 턴을 쓰지 않아요 (공격 +{TRANSFORM.atkPct}% {TRANSFORM.turns}턴 · 재사용 {TRANSFORM.cd}턴).
+                출전은 Scarlet Witch로만 해요. 전투에 들어가면 <span className="kbd">T</span> 또는 변신 버튼으로 해금한 형태와 Scarlet Witch 사이를 <b>쿨타임 없이</b> 자유롭게 바꿔요. 변신은 턴을 쓰지 않아요 (공격 +{TRANSFORM.atkPct}% {TRANSFORM.turns}턴, 겹치지 않음).
               </div>
             </div>
           </div>

@@ -124,13 +124,15 @@ describe('economy round: gold prices ×1000, gold income ×100', () => {
 });
 
 describe('emeralds (the old gems) → diamonds', () => {
-  it('100 emeralds make one diamond, one way', () => {
-    expect(DIAMOND_RATE).toBe(100);
-    const s = game(0, 250);
+  it('160,000 emeralds make one diamond, one way', () => {
+    expect(DIAMOND_RATE).toBe(160_000);
+    const s = game(0, 2.5 * DIAMOND_RATE);
     expect(maxDiamondExchange(s)).toBe(2);
+    expect(maxDiamondExchange(game(0, DIAMOND_RATE - 1))).toBe(0);
+    expect(() => run(game(0, DIAMOND_RATE - 1), (d, c) => exchangeDiamonds(d, c, 1))).toThrow('에메랄드가 부족');
     const { s: s1, out } = run(s, (d, c) => exchangeDiamonds(d, c, 2));
     expect(out).toBe(2);
-    expect(s1.player.gems).toBe(50);
+    expect(s1.player.gems).toBe(0.5 * DIAMOND_RATE);
     expect(s1.player.diamonds).toBe(2);
     expect(s1.stats.diamondsMade).toBe(2);
     expect(s1.player.gold).toBe(0); // gold is not touched

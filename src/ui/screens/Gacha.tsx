@@ -3,7 +3,9 @@ import { playSfx } from '../../audio/sfx';
 import { getItem, RARITY_INFO } from '../../data/items';
 import { bulkPremiumPct, GACHA } from '../../data/world';
 import type { AutoGachaResult, GachaResult } from '../../game/shop';
-import { AUTO_KEEP_GRADES, autoGachaMaxCost, autoGachaStep, autoKeep, autoUnitPrice, gachaPull, minAutoKeep, newAutoRun } from '../../game/shop';
+import { AUTO_KEEP_GRADES, autoGachaMaxCost, autoGachaMaxGems, autoGachaStep, autoKeep, autoUnitPrice, autoUsesEmeralds, gachaPull, minAutoKeep, newAutoRun } from '../../game/shop';
+import { EMERALD_SUMMON, emeraldsFor, GEM_RATE } from '../../data/gems';
+import { GemAmount } from './GemShop';
 import type { Rarity } from '../../game/types';
 import { isAscended, RARITIES } from '../../game/types';
 import { act, useGame } from '../../store/store';
@@ -20,6 +22,7 @@ const STOP_TEXT: Record<AutoGachaResult['stopReason'], string> = {
   target: '목표 등급 획득! 자동 소환을 멈췄습니다.',
   max: '설정한 최대 횟수에 도달했습니다.',
   gold: '골드가 부족해 자동 소환을 멈췄습니다.',
+  emerald: '에메랄드가 부족해 자동 소환을 멈췄습니다.',
   user: '자동 소환을 멈췄습니다.',
 };
 const keepLabel = (r: Rarity) => (r === 'common' ? '모두 보관' : `${RARITY_INFO[r].ko} 이상`);
@@ -51,7 +54,10 @@ function EquipBanner() {
   const keepMin = minAutoKeep(autoMax);
   const [last, setLast] = useState<LastPull | null>(null);
   // a long auto run goes in steps: progress between them, and a stop button
-  const [prog, setProg] = useState<{ pulled: number; max: number; spent: number } | null>(null);
+  const [prog, setProg] = useState<{ pulled: number; max: number; spent: number; gems: number; gemRun: boolean } | null>(null);
+  // auto runs of EMERALD_SUMMON.equipAuto pulls or more are paid in emeralds only
+  const canAuto = (max: number) => (autoUsesEmeralds(max) ? (s.player.gems || 0) >= emeraldsFor(autoUnitPrice(max)) : s.player.gold >= autoUnitPrice(max));
+  const autoGem = autoUsesEmeralds(autoMax);
   const stopRef = useRef(false);
   useEffect(() => () => void (stopRef.current = true), []);
 
@@ -88,7 +94,7 @@ function EquipBanner() {
         run.done = true;
         break;
       }
-      setProg({ pulled: run.pulled, max: run.maxPulls, spent: run.spent });
+      setProg({ pulled: run.pulled, max: run.maxPulls, spent: run.spent, gems: run.spentGems, gemRun: run.currency === 'emerald' });
       await new Promise((res) => setTimeout(res, 0));
     }
     setProg(null);
@@ -103,9 +109,13 @@ function EquipBanner() {
     const maxCost = autoGachaMaxCost(autoMax);
     const unit = autoUnitPrice(autoMax);
     const pct = bulkPremiumPct(autoMax);
+    const cur = autoGem ? '에메랄드' : '골드';
+    const priceLine = autoGem
+      ? `에메랄드 전용 (${EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상) · 최대 에메랄드 ${autoGachaMaxGems(autoMax).toLocaleString()}개\n(1회 ${unit.toLocaleString()} G 가치${pct ? `, 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''} — 에메랄드 1개 = ${GEM_RATE.toLocaleString()} G로 환산해 소환한 만큼만 내요)`
+      : `1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto.toLocaleString()} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G`;
     const ok = await confirmDialog({
-      title: '자동 소환',
-      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n1회 ${unit.toLocaleString()} G (자동 소환 ${GACHA.auto.toLocaleString()} G${pct ? ` + 대량 소환 프리미엄 +${pct.toLocaleString()}%` : ''}) · 최대 ${maxCost.toLocaleString()} G\n${keepEff === 'common' ? '나온 아이템은 모두 가방에 담아요.' : `보관 등급: ${RARITY_INFO[keepEff].ko} 이상 — 그보다 낮은 장비는 바로 판매해 골드로 받아요.`}\n${autoTarget === 'none' ? '골드가 떨어지면' : '목표 등급이 나오거나 골드가 떨어지면'} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
+      title: autoGem ? '자동 소환 (에메랄드)' : '자동 소환',
+      text: `${autoTarget === 'none' ? `멈추지 않고 ${autoMax.toLocaleString()}회 자동으로 소환합니다.` : `${RARITY_INFO[autoTarget].ko} 이상이 나올 때까지 최대 ${autoMax.toLocaleString()}회 자동으로 소환합니다.`}\n${priceLine}\n${keepEff === 'common' ? '나온 아이템은 모두 가방에 담아요.' : `보관 등급: ${RARITY_INFO[keepEff].ko} 이상 — 그보다 낮은 장비는 바로 판매해 골드로 받아요.`}\n${autoTarget === 'none' ? `${cur}가 떨어지면` : `목표 등급이 나오거나 ${cur}가 떨어지면`} 바로 멈춥니다.\n결과 화면에서 G를 누르면 같은 설정으로 이어서 소환해요.`,
       ok: '자동 소환 시작',
     });
     if (!ok) return;
@@ -133,6 +143,7 @@ function EquipBanner() {
   const done = phase === 'reveal' && flipped >= cells.length;
   const busy = !!prog || phase === 'charge' || (phase === 'reveal' && !done);
   const lastCost = !last ? GACHA.single : last.kind === 'auto' ? autoUnitPrice(last.max) : last.n === 10 ? GACHA.multi : GACHA.single;
+  const canRepeat = last?.kind === 'auto' ? canAuto(last.max) : s.player.gold >= lastCost;
   const lastLabel = !last ? '1회' : last.kind === 'auto' ? `자동 ${last.max.toLocaleString()}회${last.target === 'none' ? '' : ` · ${RARITY_INFO[last.target].ko} 이상`}` : `${last.n}회`;
   const repeat = () => {
     if (!last || last.kind === 'pull') pull(last?.kind === 'pull' ? last.n : 1);
@@ -146,7 +157,7 @@ function EquipBanner() {
       setFlipped(cells.length);
       return;
     }
-    if (s.player.gold < lastCost) return;
+    if (!canRepeat) return;
     playSfx('confirm');
     repeat();
   });
@@ -181,7 +192,7 @@ function EquipBanner() {
               <span style={{ width: (prog.pulled / prog.max) * 100 + '%' }} />
             </div>
             <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
-              <span className="tiny muted">사용 {prog.spent.toLocaleString()} G</span>
+              <span className="tiny muted">사용 {prog.gemRun ? `에메랄드 ${prog.gems.toLocaleString()}개` : `${prog.spent.toLocaleString()} G`}</span>
               <Btn variant="ghost" size="sm" onClick={() => (stopRef.current = true)}>
                 멈추기
               </Btn>
@@ -204,7 +215,15 @@ function EquipBanner() {
                     소환 <b>{auto.pulled.toLocaleString()}</b>회
                   </span>
                   <span>
-                    사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b> <span className="tiny muted">(1회 {auto.unit.toLocaleString()} G)</span>
+                    {auto.currency === 'emerald' ? (
+                      <>
+                        사용 <GemAmount n={auto.spentGems} /> <span className="tiny muted">(에메랄드 전용 · 1회 {auto.unit.toLocaleString()} G 가치)</span>
+                      </>
+                    ) : (
+                      <>
+                        사용 <b className="gold-t">{auto.spent.toLocaleString()} G</b> <span className="tiny muted">(1회 {auto.unit.toLocaleString()} G)</span>
+                      </>
+                    )}
                   </span>
                   {RARITIES.map((r) => {
                     const n = rarityCounts.get(r) || 0;
@@ -279,7 +298,7 @@ function EquipBanner() {
             </Btn>
           )}
           {done && last && (
-            <Btn variant="green" size="lg" disabled={s.player.gold < lastCost} onClick={repeat}>
+            <Btn variant="green" size="lg" disabled={!canRepeat} onClick={repeat}>
               이어서 소환 · {lastLabel} <span className="kbd">G</span>
             </Btn>
           )}
@@ -292,7 +311,16 @@ function EquipBanner() {
         </div>
         <div className="auto-panel">
           <div className="win-title" style={{ marginBottom: 6 }}>
-            AUTO SUMMON <span className="sub">자동 소환 · 1회 {autoUnitPrice(autoMax).toLocaleString()} G{bulkPremiumPct(autoMax) ? ` (대량 프리미엄 +${bulkPremiumPct(autoMax)}%)` : ' (프리미엄)'}</span>
+            AUTO SUMMON{' '}
+            <span className="sub">
+              {autoGem ? (
+                <>
+                  자동 소환 · <b className="gem-t">에메랄드 전용</b> · 최대 <GemAmount n={autoGachaMaxGems(autoMax)} size={12} />
+                </>
+              ) : (
+                <>자동 소환 · 1회 {autoUnitPrice(autoMax).toLocaleString()} G{bulkPremiumPct(autoMax) ? ` (대량 프리미엄 +${bulkPremiumPct(autoMax)}%)` : ' (프리미엄)'}</>
+              )}
+            </span>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             <label className="small row" style={{ gap: 6 }}>
@@ -310,7 +338,7 @@ function EquipBanner() {
               <select className="input" style={{ width: 150 }} value={autoMax} onChange={(e) => setAutoMax(Number(e.target.value))}>
                 {GACHA.autoMaxPulls.map((n) => (
                   <option key={n} value={n}>
-                    {n.toLocaleString()}회 · 1회 {autoUnitPrice(n).toLocaleString()} G
+                    {n.toLocaleString()}회 · {autoUsesEmeralds(n) ? `에메랄드 최대 ${autoGachaMaxGems(n).toLocaleString()}개` : `1회 ${autoUnitPrice(n).toLocaleString()} G`}
                   </option>
                 ))}
               </select>
@@ -326,12 +354,19 @@ function EquipBanner() {
               </select>
             </label>
             <span className="grow" />
-            <Btn variant="red" disabled={busy || s.player.gold < autoUnitPrice(autoMax)} onClick={startAuto} sfx="confirm">
-              자동 소환 시작
+            <Btn variant="red" disabled={busy || !canAuto(autoMax)} onClick={startAuto} sfx="confirm">
+              {autoGem ? '에메랄드로 자동 소환' : '자동 소환 시작'}
             </Btn>
           </div>
           <div className="tiny dim" style={{ marginTop: 4 }}>
-            최대 {autoGachaMaxCost(autoMax).toLocaleString()} G · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single.toLocaleString()} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
+            {autoGem ? (
+              <>
+                최대 에메랄드 {autoGachaMaxGems(autoMax).toLocaleString()}개 ({autoGachaMaxCost(autoMax).toLocaleString()} G 가치)
+              </>
+            ) : (
+              <>최대 {autoGachaMaxCost(autoMax).toLocaleString()} G</>
+            )}{' '}
+            · <b className="gem-t">{EMERALD_SUMMON.equipAuto.toLocaleString()}회 이상은 에메랄드로만 소환</b>(골드 가치를 에메랄드 1개 = {GEM_RATE.toLocaleString()} G로 환산, 소환한 만큼만 · 올림) · 한 번에 최대 {GACHA.autoMaxCap.toLocaleString()}회 · 목표 등급이 나오거나 골드(에메랄드)가 떨어지면 자동으로 멈춰요 (목표를 '끝까지'로 두면 횟수를 다 채울 때까지 소환). 편한 대신 일반 소환({GACHA.single.toLocaleString()} G)보다 비싸고, 한 번에 많이 뽑을수록 프리미엄이 더 붙어요 — <b className="red-t">{GACHA.autoBagLimit.toLocaleString()}회를 넘으면 프리미엄이 크게 뛰어요</b>: {premiumLadder(GACHA.autoMaxCap)}
             <br />
             보관 등급보다 낮은 장비는 가방에 넣지 않고 바로 판매해 골드로 받아요 (소모품·외형은 그대로). {GACHA.autoBagLimit.toLocaleString()}회를 넘게 뽑으면 가방이 넘치지 않도록 보관 등급에 하한이 생겨요
             {keepMin !== 'common' ? (
@@ -344,7 +379,7 @@ function EquipBanner() {
         </div>
         <div className="row between small" style={{ marginTop: 8 }}>
           <span>
-            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b>
+            보유 <b className="gold-t">{s.player.gold.toLocaleString()} G</b> · <GemAmount n={s.player.gems || 0} />
           </span>
           <span className="tiny dim">
             <span className="kbd">G</span> 이어서 소환

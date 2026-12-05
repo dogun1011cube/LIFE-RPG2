@@ -5,7 +5,7 @@ import { makeCtx } from './core';
 import type { Ctx } from './core';
 import { seeded } from './rng';
 import type { GameState } from './types';
-import { CHARACTERS, FORM_IDS, FORM_SHARDS, getCharacter, INFINITY_STONES, TRAIT, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
+import { CHARACTERS, FORM_IDS, FORM_SHARDS, fullName, getCharacter, INFINITY_STONES, TRAIT, TRANSFORM, WITCH, WITCH_FORMS } from '../data/characters';
 import { CHAR_STAGES, COPY_SHARDS, EVOLVE_COPIES, STAGE_MAX, stageBonus, stageSkills } from '../data/evolution';
 import { canEvolve, charBattleOpts, charCopies, charSummonPool, evolveCharacter, fuseWitch, witchFusionStatus } from './evolution';
 import { charGachaPull, unlockCharacter } from './pets';
@@ -207,7 +207,7 @@ describe('witch transformation in battle', () => {
     for (const c of CHARACTERS) expect(EPIC_COLORS[c.evoUlt!.fx]).toBeDefined();
   });
 
-  it('only unlocked forms are offered; transforming keeps the turn and goes on cooldown', () => {
+  it('only unlocked forms are offered; transforming keeps the turn and has no cooldown', () => {
     const s = witchSave(['armor']);
     const b = battle(s);
     expect(b.player.forms).toEqual(['witch', 'armor']);
@@ -220,15 +220,27 @@ describe('witch transformation in battle', () => {
     expect(r.state.monster.hp).toBe(b.monster.hp);
     expect(r.events.some((e) => e.k === 'pTransform' && e.form === 'armor')).toBe(true);
     expect(r.events.some((e) => e.k === 'mAttack')).toBe(false);
-    expect(r.state.player.cooldowns.transform).toBe(TRANSFORM.cd);
+    expect(TRANSFORM.cd).toBe(0);
+    expect(r.state.player.cooldowns.transform ?? 0).toBe(0);
     // the form's skills are usable right away
     const q = activeSkills('armor')[0];
     const r2 = resolveTurn(r.state, { type: 'skill', skillId: q.id }, seeded(2));
     expect(r2.events.some((e) => e.k === 'pSkill' && e.fx === 'ar_repulsor')).toBe(true);
-    // can't switch back until the cooldown has run out
-    expect(canTransform(r2.state, 'witch')).toBe(false);
-    const locked = resolveTurn(r.state, { type: 'transform', form: 'void' }, seeded(1));
-    expect(locked.state).toBe(r.state);
+    // no cooldown: switch back (or on) right away, as often as you like — still a free action
+    expect(canTransform(r2.state, 'witch')).toBe(true);
+    expect(canTransform(r.state, 'void')).toBe(false); // not unlocked
+    const back = resolveTurn(r.state, { type: 'transform', form: 'witch' }, seeded(1));
+    expect(back.state.player.charId).toBe('witch');
+    expect(back.state.turn).toBe(b.turn);
+    let again = back.state;
+    for (let i = 0; i < 6; i++) again = resolveTurn(again, { type: 'transform', form: i % 2 ? 'witch' : 'armor' }, seeded(1)).state;
+    expect(again.player.charId).toBe('witch');
+    // the +atk buff is refreshed, never stacked
+    const tbuffs = again.player.buffs.filter((x) => x.src === 'transform');
+    expect(tbuffs.length).toBe(1);
+    expect(tbuffs[0]).toMatchObject({ kind: 'atk', pct: TRANSFORM.atkPct, turns: TRANSFORM.turns });
+    const unlocked = resolveTurn(r.state, { type: 'transform', form: 'void' }, seeded(1));
+    expect(unlocked.state).toBe(r.state);
   });
 
   it('a non-witch character has no forms', () => {
@@ -237,13 +249,25 @@ describe('witch transformation in battle', () => {
     expect(resolveTurn(b, { type: 'transform', form: 'void' }, seeded(1)).state).toBe(b);
   });
 
-  it('the starting form can be chosen outside battle', () => {
-    const s = run(witchSave(['time']), (d, c) => setActiveCharacter(d, c, 'time')).s;
-    const b = battle(s);
-    expect(b.player.charId).toBe('time');
-    expect(b.player.forms).toContain('witch');
-    expect(b.player.variants).toBe(1); // Kang starts with his first variant
-    expect(battle(run(witchSave(['doom']), (d, c) => setActiveCharacter(d, c, 'doom')).s).player.bots).toBe(1);
+  it('only the Scarlet Witch sets out; the forms are picked by transforming in battle', () => {
+    expect(WITCH.name).toBe('Scarlet Witch');
+    expect(fullName(WITCH)).toBe('Scarlet Witch');
+    const s0 = witchSave(['time', 'doom']);
+    expect(s0.player.activeCharacter).toBe('witch');
+    expect(() => run(s0, (d, c) => setActiveCharacter(d, c, 'time'))).toThrow('변신 형태는 출전할 수 없어요');
+    expect(run(s0, (d, c) => setActiveCharacter(d, c, 'witch')).s.player.activeCharacter).toBe('witch');
+    const b = battle(s0);
+    expect(b.player.charId).toBe('witch');
+    expect(b.player.forms).toEqual(['witch', 'doom', 'time']);
+    // switching in battle brings each form's own start-up
+    const t = resolveTurn(b, { type: 'transform', form: 'time' }, seeded(1)).state;
+    expect(t.player.variants).toBe(1); // Kang arrives with his first variant
+    expect(resolveTurn(t, { type: 'transform', form: 'doom' }, seeded(1)).state.player.bots).toBe(1);
+    // an old save that set out as a form now sets out as the witch (forms stay owned)
+    const old = JSON.parse(JSON.stringify(produce(s0, (d) => void (d.player.activeCharacter = 'doom'))));
+    const n = normalizeState(old);
+    expect(n.player.activeCharacter).toBe('witch');
+    expect(n.ownedCharacters).toEqual(expect.arrayContaining(['witch', 'time', 'doom']));
   });
 
   it('stun skips the monster; bosses only for one turn', () => {
@@ -285,7 +309,7 @@ describe('witch transformation in battle', () => {
     const r = resolveTurn(used, { type: 'skill', skillId: e.id }, seeded(2));
     expect(r.state.player.cooldowns[w.id] ?? 0).toBe(0);
     expect(r.state.player.cooldowns[e.id]).toBe(e.cd - 1);
-    expect(r.state.player.cooldowns.transform).toBeGreaterThan(0); // transform is not reset
+    expect(canTransform(r.state, 'witch')).toBe(true); // transforming never waits
     expect(q).toBeDefined();
   });
 

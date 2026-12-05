@@ -9,6 +9,7 @@ import { isInvested } from './runes';
 import type { AccessoryKind, ArmorMaterial, ChestTier, EquipPosition, GameState, InventoryEntry, ItemDef, Rarity, WeaponKind } from './types';
 import { RARITIES, TOP_RARITY } from './types';
 import { goldIncome, goldPrice } from '../data/economy';
+import { getCharacter, isFormOnly } from '../data/characters';
 
 export const MAX_PLUS = 10;
 export const UPGRADE_RATES = [100, 95, 90, 80, 70, 60, 50, 40, 30, 20];
@@ -693,6 +694,7 @@ export function batchSynthesize(s: GameState, ctx: Ctx, rarity: Rarity, opts: Ba
 // ── Characters ───────────────────────────────────────────────
 export function setActiveCharacter(s: GameState, ctx: Ctx, id: string) {
   if (!s.ownedCharacters.includes(id)) throw new GameError('아직 얻지 못한 캐릭터입니다. 소환의 제단에서 만나 보세요.');
+  if (isFormOnly(getCharacter(id))) throw new GameError('변신 형태는 출전할 수 없어요. Scarlet Witch로 출전한 뒤 전투 중에 변신하세요.');
   s.player.activeCharacter = id;
   clampVitals(s);
   sfx(ctx, 'confirm');

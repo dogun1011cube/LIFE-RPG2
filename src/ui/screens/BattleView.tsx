@@ -530,7 +530,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             <>
               <div className="cmd-head tiny">
                 <span style={{ color: ch.color }}>
-                  <b>{ch.title}</b> {ch.name}
+                  {ch.title !== ch.name && <b>{ch.title} </b>}{ch.name}
                 </span>
                 <span className="muted">
                   {ATK_INFO[ch.type].ko} 유형
@@ -545,7 +545,6 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                 <div className="form-bar">
                   <span className="tiny form-bar-lbl">
                     변신 <span className="kbd">T</span>
-                    {(p.cooldowns.transform || 0) > 0 && <b className="red-t"> 쿨 {p.cooldowns.transform}</b>}
                   </span>
                   {p.forms!.map((f) => {
                     const fc = getCharacter(f);
@@ -556,7 +555,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                         className={`form-btn ${cur ? 'on' : ''}`}
                         style={{ ['--tc' as string]: fc.color } as React.CSSProperties}
                         disabled={busy || !canTransform(battle, f)}
-                        title={`${fullName(fc)} — ${ATK_INFO[fc.type].ko} 유형\n변신은 턴을 쓰지 않아요. (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴, 재사용 ${TRANSFORM.cd}턴)`}
+                        title={`${fullName(fc)} — ${ATK_INFO[fc.type].ko} 유형\n변신은 턴을 쓰지 않고 쿨타임도 없어요. (공격 +${TRANSFORM.atkPct}% ${TRANSFORM.turns}턴, 겹치지 않음)`}
                         onClick={() => {
                           playSfx('select');
                           void doAction({ type: 'transform', form: f });

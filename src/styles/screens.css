@@ -2603,6 +2603,26 @@
 .char-card.locked {
   opacity: 0.75;
 }
+.char-card.form-only {
+  cursor: default;
+  opacity: 0.82;
+}
+.char-card.form-only:hover {
+  transform: none;
+}
+/* a form's tag sits in the card (not over it) so it wraps on narrow cards */
+.char-on.form-tag {
+  position: static;
+  max-width: 100%;
+  margin-top: 1px;
+  padding: 1px 3px;
+  background: #5a1030;
+  color: #ffb3cf;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+}
 .char-face {
   display: grid;
   place-items: center;

@@ -2,7 +2,7 @@ import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
 import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
-import { GameError, gainGold, plain, removeEntry, sfx, spendGold, toast } from './core';
+import { GameError, gainGold, plain, removeEntry, sfx, spendGems, spendGold, toast } from './core';
 import { CHARACTERS, FORM_SHARDS, fullName, getCharacter, isFormId, WITCH } from '../data/characters';
 import { charSummonPool } from './evolution';
 import { pick, uid as makeUid, weighted } from './rng';
@@ -10,7 +10,7 @@ import { pushHistory } from './shop';
 import { withBulkPremium } from '../data/world';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
 import { RARITIES } from './types';
-import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, PET_SLOT_MAX } from '../data/gems';
+import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, EMERALD_SUMMON, emeraldsFor, PET_SLOT_MAX } from '../data/gems';
 
 // ─────────────────────────────────────────────────────────────
 // Pets: ownership, active pet, 3→1 merging, Secret fusions,
@@ -396,9 +396,12 @@ export function petGachaPull(s: GameState, ctx: Ctx, count: 1 | 10): PetPullResu
 // ── Bulk pet summon (연속 소환) ───────────────────────────────
 export interface PetBulkResult {
   results: PetPullResult[];
+  /** Gold spent (gold runs) and emeralds spent (runs of EMERALD_SUMMON.petBulk+ pulls). */
   spent: number;
-  /** 'max' = every pull asked for was made, 'gold' = stopped when gold ran out. */
-  stopReason: 'max' | 'gold';
+  spentGems: number;
+  currency: 'gold' | 'emerald';
+  /** 'max' = every pull asked for was made, 'gold' / 'emerald' = stopped when that ran out. */
+  stopReason: 'max' | 'gold' | 'emerald';
   /** Index (in results) of the best pet. */
   bestIndex: number;
   /** Price of each 10-pull in this run (10-pull price + bulk premium for its count). */
@@ -420,6 +423,16 @@ export function petBulkMaxCost(count: number) {
   return (petBulkCount(count) / 10) * petBulkUnitPrice(count);
 }
 
+/** Bulk runs this big are paid in emeralds only. */
+export function petBulkUsesEmeralds(count: number) {
+  return petBulkCount(count) >= EMERALD_SUMMON.petBulk;
+}
+
+/** Most emeralds an emerald bulk run can cost (its gold value at the exchange rate, rounded up). */
+export function petBulkMaxGems(count: number) {
+  return emeraldsFor(petBulkMaxCost(count));
+}
+
 /**
  * Many 10-pulls in a row (each with its Rare+ guarantee, priced with the bulk
  * premium for the run's size), up to `count` pulls or until gold runs out.
@@ -427,18 +440,36 @@ export function petBulkMaxCost(count: number) {
 export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResult {
   const total = petBulkCount(count);
   const unit = petBulkUnitPrice(total);
-  if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
+  const gemRun = petBulkUsesEmeralds(total);
+  if (gemRun) {
+    if ((s.player.gems || 0) < emeraldsFor(unit))
+      throw new GameError(`에메랄드가 부족합니다. (연속 소환 ${EMERALD_SUMMON.petBulk.toLocaleString()}회 이상은 에메랄드 전용 · 최대 ${petBulkMaxGems(total).toLocaleString()}개)`);
+  } else if (s.player.gold < unit) throw new GameError(`골드가 부족합니다. (연속 소환 10회당 ${unit.toLocaleString()} G)`);
   const results: PetPullResult[] = [];
   const recs: GachaRecord[] = [];
   let spent = 0;
+  let spentGems = 0;
   let stopReason: PetBulkResult['stopReason'] = 'max';
   while (results.length < total) {
-    if (s.player.gold < unit) {
-      stopReason = 'gold';
-      break;
+    if (gemRun) {
+      // whole emeralds, paid as the run's gold value crosses each one (the first up front)
+      const due = emeraldsFor((results.length / 10 + 1) * unit) - spentGems;
+      if (due > 0) {
+        if ((s.player.gems || 0) < due) {
+          stopReason = 'emerald';
+          break;
+        }
+        spendGems(s, due);
+        spentGems += due;
+      }
+    } else {
+      if (s.player.gold < unit) {
+        stopReason = 'gold';
+        break;
+      }
+      spendGold(s, unit);
+      spent += unit;
     }
-    spendGold(s, unit);
-    spent += unit;
     const batch: PetPullResult[] = [];
     for (let i = 0; i < 10; i++) batch.push(rollPet(s, ctx, batch, true, recs));
     results.push(...batch);
@@ -449,7 +480,7 @@ export function petGachaBulk(s: GameState, ctx: Ctx, count: number): PetBulkResu
   results.forEach((r, i) => {
     if (PET_RARITIES.indexOf(r.rarity) > PET_RARITIES.indexOf(results[bestIndex].rarity)) bestIndex = i;
   });
-  return { results, spent, stopReason, bestIndex, unit };
+  return { results, spent, spentGems, currency: gemRun ? 'emerald' : 'gold', stopReason, bestIndex, unit };
 }
 
 // ── Character summon (shards) ────────────────────────────────
@@ -494,15 +525,26 @@ export function shardRollRarity(n: number): Rarity {
 /** Character summon counts offered at once. */
 export type CharPullCount = 1 | 10 | 100;
 
-/** Price of a character summon of `count` pulls (100 = ten 10-pulls). */
+/** Gold value of a character summon of `count` pulls (100 = ten 10-pulls). */
 export function charPullPrice(count: CharPullCount) {
   return count === 1 ? CHAR_GACHA.single : CHAR_GACHA.multi * (count / 10);
+}
+
+/** The character 100-pull is paid in emeralds only. */
+export function charPullUsesEmeralds(count: CharPullCount) {
+  return count >= EMERALD_SUMMON.char;
+}
+
+/** Emerald price of an emerald-only character summon (its gold value at the exchange rate, rounded up). */
+export function charPullGems(count: CharPullCount) {
+  return charPullUsesEmeralds(count) ? emeraldsFor(charPullPrice(count)) : 0;
 }
 
 export function charGachaPull(s: GameState, ctx: Ctx, count: CharPullCount): CharPullResult[] {
   const pool0 = charSummonPool(s);
   if (!pool0.ids.length) throw new GameError(pool0.done ?? '소환할 캐릭터가 없어요.');
-  spendGold(s, charPullPrice(count));
+  if (charPullUsesEmeralds(count)) spendGems(s, charPullGems(count));
+  else spendGold(s, charPullPrice(count));
   if (!s.charShards) s.charShards = {};
   const out: CharPullResult[] = [];
   // a 100-pull would flood the screen with toasts: it sums them up at the end instead

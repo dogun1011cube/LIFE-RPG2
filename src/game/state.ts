@@ -1,4 +1,4 @@
-import { STARTER_CHARACTER, WITCH } from '../data/characters';
+import { FORM_IDS, STARTER_CHARACTER, WITCH } from '../data/characters';
 import { STAGE_MAX } from '../data/evolution';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
@@ -160,6 +160,8 @@ export function normalizeState(raw: unknown): GameState {
   const witch = s.ownedCharacters.includes(WITCH.id);
   if (!witch && !s.ownedCharacters.includes(STARTER_CHARACTER)) s.ownedCharacters.unshift(STARTER_CHARACTER);
   if (!s.ownedCharacters.includes(s.player.activeCharacter)) s.player.activeCharacter = witch ? WITCH.id : STARTER_CHARACTER;
+  // the forms are only reached by transforming in battle: a save that set out as a form sets out as the witch
+  if (FORM_IDS.includes(s.player.activeCharacter)) s.player.activeCharacter = witch ? WITCH.id : STARTER_CHARACTER;
   // evolution stages: whole numbers 0…4
   if (!isObj(s.charStage)) s.charStage = {};
   for (const k of Object.keys(s.charStage)) s.charStage[k] = Math.max(0, Math.min(STAGE_MAX, Math.floor(Number(s.charStage[k])) || 0));
