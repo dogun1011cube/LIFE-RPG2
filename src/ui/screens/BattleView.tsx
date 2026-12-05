@@ -8,7 +8,8 @@ import { activeSkills, canTransform, createBattle, resolveTurn, skillState } fro
 import { charBattleOpts } from '../../game/evolution';
 import { lookOf } from '../../render/heroFx';
 import { CharFace } from '../CharacterPanel';
-import { TRANSFORM } from '../../data/characters';
+import { INFINITY_STONES, TRAIT, TRANSFORM } from '../../data/characters';
+import { traitOf } from '../../render/traitFx';
 import { removeEntry } from '../../game/core';
 import type { BattleResult } from '../../game/encounters';
 import { continueTower, finishBattle, startFieldBattle, startMineBattle, startTowerBattle } from '../../game/encounters';
@@ -76,6 +77,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.setHero(heroSprite(st), heroPalette(st), heroAura(st), lookOf(st.player.activeCharacter, charStageOf(st, st.player.activeCharacter)));
     scene.setPets(deployedPets(st).map((p) => ({ kind: p.kind, secret: p.rarity === 'secret', awaken: awakenLevel(p) })));
     scene.setMonster(battle.monster, true);
+    scene.syncTrait(traitOf(battle));
     playSfx('door');
     const first = battle.monster;
     pushLog(`${first.name} (Lv ${first.level})이(가) 나타났다!`, 'warn');
@@ -166,6 +168,29 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
         playSfx(ev.skip ? 'confirm' : 'magic');
         await scene.play(ev);
         return;
+      case 'trait': {
+        // Marvel form traits: big moments get big sounds
+        const loud: Partial<Record<typeof ev.kind, Parameters<typeof playSfx>[0]>> = { revive: 'ultimate', terror: 'magic', mark: 'confirm', freeze: 'magic', bots: 'magic', stones: 'gachaLegend', variants: 'magic' };
+        const was = scene.trait;
+        const grew = ev.kind === 'bots' ? (ev.value ?? 0) > was.bots : ev.kind === 'stones' ? (ev.value ?? 0) > was.stones : ev.kind === 'variants' ? (ev.value ?? 0) > was.variants : ev.kind === 'terror' || ev.kind === 'mark' ? (ev.value ?? 0) > 0 : ev.kind === 'revive' || ev.kind === 'freeze';
+        if (grew && loud[ev.kind]) playSfx(loud[ev.kind]!);
+        if (ev.kind === 'reactor' && (ev.value ?? 0) >= TRAIT.reactorMax && was.reactor < TRAIT.reactorMax) playSfx('buff');
+        if (ev.kind === 'shield' && was.shield > 0 && (ev.value ?? 0) <= 0) playSfx('miss');
+        await scene.play(ev);
+        if (ev.kind === 'revive' && ev.pHp) setPHp(ev.pHp);
+        return;
+      }
+      case 'followUp': {
+        scene.onImpact = (big) => {
+          playSfx(big ? 'explode' : ev.kind === 'variant' ? 'heal' : 'zap');
+          setMHp(ev.mHp);
+        };
+        const who = ev.kind === 'bot' ? '둠봇 레이저' : ev.kind === 'variant' ? `캉 #${ev.hitIndex + 1}` : '둠봇 자폭';
+        pushLog(`${who}: ${ev.crit ? '치명타! ' : ''}${ev.dmg} 피해!${ev.aff === 'weak' ? ' (약점!)' : ''}`, ev.crit ? 'crit' : 'good');
+        await scene.play(ev);
+        setMHp(ev.mHp);
+        return;
+      }
       case 'petSkill':
         playSfx('ultimate');
         await scene.play(ev);
@@ -197,8 +222,11 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             setPHp(ev.pHp);
           }
         });
-        if (ev.miss) pushLog('공격을 피했다!', 'good');
-        else pushLog(`${ev.dmg} 피해를 입었다${ev.guarded ? ' (방어)' : ''}`, 'bad');
+        if (ev.blocked) pushLog('둠봇이 몸을 던져 공격을 대신 맞았다!', 'good');
+        else if (ev.foresight) pushLog('예지! 이미 본 미래의 공격이다 — 피했다.', 'good');
+        else if (ev.miss) pushLog('공격을 피했다!', 'good');
+        else if (ev.absorbed && !ev.dmg) pushLog(`나노 보호막이 ${ev.absorbed} 피해를 막았다!`, 'good');
+        else pushLog(`${ev.dmg} 피해를 입었다${ev.guarded ? ' (방어)' : ''}${ev.absorbed ? ` (보호막 ${ev.absorbed} 흡수)` : ''}`, 'bad');
         await scene.play(ev);
         setPHp(ev.pHp);
         return;
@@ -276,6 +304,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     const { state, events } = resolveTurn(battleRef.current, action, Math.random);
     battleRef.current = state;
     for (const ev of events) await playEvent(ev);
+    sceneRef.current?.syncTrait(traitOf(state));
     setBattle(state);
     setPHp(state.player.hp);
     setPMp(state.player.mp);
@@ -410,10 +439,13 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
               </span>
             ))}
           </div>
-          {(battle.monster.burn || battle.monster.poison) && (
+          {(battle.monster.burn || battle.monster.poison || battle.monster.terror || battle.monster.mark || battle.monster.drain) && (
             <div className="aff-row tiny">
               {battle.monster.burn && <span className="aff dot-burn">화상 {battle.monster.burn.dmg}/턴 ({battle.monster.burn.turns})</span>}
               {battle.monster.poison && <span className="aff dot-poison">중독 {battle.monster.poison.dmg}/턴 ({battle.monster.poison.turns})</span>}
+              {battle.monster.terror && <span className="aff tr-terror" title="주는 피해가 줄고, 공포에 얼어붙어 행동하지 못할 수 있어요.">공포 −{battle.monster.terror.pct}% ({battle.monster.terror.turns})</span>}
+              {battle.monster.mark && <span className="aff tr-mark" title="자비스가 약점을 분석했어요. 받는 모든 피해가 늘어나요.">분석 +{battle.monster.mark.pct}% ({battle.monster.mark.turns})</span>}
+              {battle.monster.drain && <span className="aff tr-drain" title="닥터 둠이 힘을 빼앗았어요.">힘 흡수 −{battle.monster.drain.pct}% ({battle.monster.drain.turns})</span>}
             </div>
           )}
           {setup.waves.length > 1 && <div className="tiny muted">WAVE {battle.wave + 1} / {setup.waves.length}</div>}
@@ -451,6 +483,19 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
             {p.curse && <span className="buff-chip bad">저주 ATK−{p.curse.pct}% ({p.curse.turns})</span>}
             {p.poison && <span className="buff-chip bad">중독 {p.poison.pct}%/턴 ({p.poison.turns})</span>}
             {p.armorBreak && <span className="buff-chip bad">DEF−{p.armorBreak.pct}% ({p.armorBreak.turns})</span>}
+            {(p.shield ?? 0) > 0 && <span className="buff-chip tr-shield">보호막 {(p.shield ?? 0).toLocaleString()} ({p.shieldTurns ?? 0})</span>}
+            {p.charId === 'armor' && <span className={`buff-chip tr-reactor ${(p.reactor ?? 0) >= TRAIT.reactorMax ? 'full' : ''}`}>아크 리액터 {p.reactor ?? 0}%</span>}
+            {p.charId === 'doom' && <span className="buff-chip tr-bots">둠봇 ×{p.bots ?? 0}</span>}
+            {p.charId === 'titan' && (
+              <span className="buff-chip tr-stones" title={INFINITY_STONES.map((x, i) => `${i < (p.stones ?? 0) ? '●' : '○'} ${x.ko} — ${x.desc}`).join('\n')}>
+                {INFINITY_STONES.map((x, i) => (
+                  <i key={x.id} style={{ background: i < (p.stones ?? 0) ? x.color : undefined }} />
+                ))}
+                스톤 {p.stones ?? 0}/6
+              </span>
+            )}
+            {p.charId === 'time' && <span className="buff-chip tr-kang">캉 협의회 ×{p.variants ?? 0}</span>}
+            {p.charId === 'void' && <span className={`buff-chip tr-void ${p.revived ? 'used' : ''}`}>{p.revived ? '불멸 사용됨' : '불멸 1회'}</span>}
             {battle.monster.charging === 'ult' ? (
               <span className="buff-chip bad blink">궁극기 준비 중! 방어하세요</span>
             ) : battle.monster.charging ? (
@@ -479,6 +524,11 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
                   {ATK_INFO[ch.type].ko} 유형
                 </span>
               </div>
+              {ch.trait && (
+                <div className="trait-line tiny" title={ch.trait.desc} style={{ ['--tc' as string]: ch.color } as React.CSSProperties}>
+                  <b>특성 · {ch.trait.name}</b> <span className="muted">{ch.trait.desc}</span>
+                </div>
+              )}
               {(p.forms?.length ?? 0) > 1 && (
                 <div className="form-bar">
                   <span className="tiny form-bar-lbl">

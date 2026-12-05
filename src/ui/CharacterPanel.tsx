@@ -150,6 +150,11 @@ export function CharacterDetail({ state }: { state: GameState }) {
           {base ? `${st.ko} 단계` : 'Legendary 효과 적용'}: 능력치 ×{base ? st.statMult : 1} · 스킬 피해 ×{st.skillMult} — {CHAR_STAGES.slice(1, (base ? stage : STAGE_MAX) + 1).flatMap((x) => x.perks.slice(1)).filter((p) => !p.includes('융합')).join(' · ')}
         </div>
       )}
+      {ch.trait && (
+        <div className="form-trait tiny" style={{ ['--tc' as string]: ch.color } as React.CSSProperties}>
+          <b>특성 · {ch.trait.name}</b> {ch.trait.desc}
+        </div>
+      )}
       <div className="col" style={{ gap: 4 }}>
         {stageSkills(ch, stage).map((sk) => (
           <div key={sk.id} className={`skill-row ${sk.id.endsWith('_r2') ? 'evo' : ''}`}>
@@ -330,6 +335,11 @@ export function EvolutionPanel() {
                     <span>
                       <b style={{ color: f.color }}>{f.title}</b> <span className="tiny muted">{f.name} · {ATK_INFO[f.type].ko}</span>
                     </span>
+                    {f.trait && (
+                      <span className="tiny" style={{ color: f.color }}>
+                        특성 · {f.trait.name}
+                      </span>
+                    )}
                     <span className="tiny muted">{f.skills.map((x) => x.name).join(' · ')}</span>
                     {!owned && (
                       <span className="shard-bar">

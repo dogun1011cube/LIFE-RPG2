@@ -9,6 +9,8 @@ import { ATK_INFO } from '../data/characters';
 import type { HeroSpriteId } from './sprites';
 import type { HeroLook } from './heroFx';
 import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, isEpicFx, playTransform } from './heroFx';
+import type { SceneTrait } from './traitFx';
+import { drawMonsterTraits, drawTraitFx, drawTraitsBack, drawTraitsFront, emptyTrait, playBotBlock, playFollowUp, playForesight, playTrait } from './traitFx';
 
 // ─────────────────────────────────────────────────────────────
 // Canvas battle renderer (logical 320×180, scaled up pixelated).
@@ -74,6 +76,8 @@ export interface SkillCtx {
   color: string;
   /** pAttack events already played for this cast. */
   n: number;
+  /** Hits the skill will land (when the engine says so). */
+  hits?: number;
 }
 
 interface CutIn {
@@ -166,6 +170,8 @@ export class BattleScene {
   heroAura: string | null = null;
   /** Evolution stage / witch form look (glow, wings, crown, form decorations). */
   heroLook: HeroLook | null = null;
+  /** Marvel form traits on the field (Doombots, Kang variants, stones, shield, reactor, debuffs). */
+  trait: SceneTrait = emptyTrait();
   /** Deployed pets, lead first (each floats at its own spot next to the hero). */
   pets: ScenePet[] = [];
   hero = { x: 72, y: GROUND_Y + 8, offX: 0, offY: 0, flashUntil: 0, flashColor: '#ff4d4d', guardUntil: 0, alpha: 1, down: false, castUntil: 0, castColor: '#ffffff' };
@@ -225,6 +231,11 @@ export class BattleScene {
     this.heroImg = spriteCanvas(sprite, palette);
     this.heroAura = aura;
     this.heroLook = look;
+  }
+
+  /** Matches the trait figures / gauges to the battle state. */
+  syncTrait(t: SceneTrait) {
+    this.trait = { ...t, snap: this.trait.snap };
   }
 
   /** The pet floating next to the hero (null = none) — kept for single-pet callers. */
@@ -339,6 +350,27 @@ export class BattleScene {
     this.texts.push({ text, x, y, t0: this.now(), dur, color, size, label });
   }
 
+  /** Like text(), but rises above any floating text it would overlap (announcements, not damage numbers). */
+  say(text: string, x: number, y: number, color: string, size = 12, label?: string, dur = 950) {
+    const now = this.now();
+    const wOf = (t: string, sz: number) => [...t].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x1100 ? sz : sz * 0.62), 0);
+    const box = (t: string, sz: number, lb?: string) => ({ w: Math.max(wOf(t, sz), lb ? wOf(lb, 8) : 0), h: sz + (lb ? 9 : 0) });
+    const me = box(text, size, label);
+    for (let guard = 0; guard < 10; guard++) {
+      let top = Infinity;
+      for (const ft of this.texts) {
+        const k = (now - ft.t0) / ft.dur;
+        if (k < 0 || k >= 1) continue;
+        const fy = ft.y - ease(k) * 16;
+        const o = box(ft.text, ft.size, ft.label);
+        if (Math.abs(ft.x - x) < (me.w + o.w) / 2 && y - me.h < fy + 2 && fy - o.h < y + 2) top = Math.min(top, fy - o.h);
+      }
+      if (top === Infinity) break;
+      y = top - 3;
+    }
+    this.text(text, x, Math.max(me.h + 18, y), color, size, label, dur); // room to float up without leaving the canvas
+  }
+
   shake(ms: number, mag: number) {
     if (this.reduceMotion) return;
     this.shakeUntil = this.now() + ms;
@@ -409,10 +441,22 @@ export class BattleScene {
   // ── main entry ──
   async play(ev: BattleEvent): Promise<void> {
     const m = this.monster;
-    if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill') this.endSkill();
+    if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill' && ev.k !== 'trait') this.endSkill();
     switch (ev.k) {
       case 'pSkill': {
-        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult);
+        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult, ev.hits);
+        break;
+      }
+      case 'trait': {
+        await playTrait(this, ev);
+        break;
+      }
+      case 'followUp': {
+        await playFollowUp(this, ev, () => {
+          const cb = this.onImpact;
+          this.onImpact = null;
+          cb?.(ev.kind === 'botBlast');
+        });
         break;
       }
       case 'pAttack': {
@@ -581,16 +625,29 @@ export class BattleScene {
           await this.monsterLunge();
         }
         const guarded = ev.guarded;
-        if (ev.miss) {
-          this.text('MISS', h.x, h.y - 30, '#adb5bd', 11);
-          await this.tween(160, (k) => (this.hero.offX = -Math.sin(k * Math.PI) * 10));
+        if (ev.blocked) {
+          await playBotBlock(this);
+        } else if (ev.miss) {
+          if (ev.foresight) await playForesight(this);
+          else {
+            this.text('MISS', h.x, h.y - 30, '#adb5bd', 11);
+            await this.tween(160, (k) => (this.hero.offX = -Math.sin(k * Math.PI) * 10));
+          }
         } else {
-          this.hero.flashUntil = this.now() + 160;
-          this.hero.flashColor = ev.fx === 'dark' || ev.fx === 'death' ? '#9775fa' : '#ff4d4d';
-          this.burst(h.x, h.y, guarded ? ['#74c0fc', '#ffffff'] : ['#ff6b6b', '#ffffff'], 12, 70, 120);
-          this.shake(ev.crit || ev.dmg > 0 ? 200 : 100, ev.fx === 'doom' || ev.fx === 'dark' ? 5 : 3);
-          this.text(String(ev.dmg), h.x, h.y - 30, guarded ? '#a5d8ff' : '#ff8787', ev.crit ? 16 : 13, guarded ? 'GUARD' : ev.crit ? 'CRITICAL!' : undefined);
-          if (ev.fx === 'dark') this.addFx({ kind: 'slash', dur: 240, x: h.x, y: h.y, color: '#9775fa' });
+          if (ev.absorbed) {
+            // the nano shield takes it
+            this.addFx({ kind: 'hex', dur: 500, x: h.x, y: h.y, r: 26, color: '#4dd8ff', color2: '#ffd43b' });
+            this.sparks(h.x + 16, h.y, ['#4dd8ff', '#ffffff', '#ffd43b'], 16, 120);
+            this.text('-' + ev.absorbed, h.x + 10, h.y - 44, '#4dd8ff', 12, 'SHIELD');
+          }
+          if (ev.dmg > 0 || !ev.absorbed) {
+            this.hero.flashUntil = this.now() + 160;
+            this.hero.flashColor = ev.fx === 'dark' || ev.fx === 'death' ? '#9775fa' : '#ff4d4d';
+            this.burst(h.x, h.y, guarded ? ['#74c0fc', '#ffffff'] : ['#ff6b6b', '#ffffff'], 12, 70, 120);
+            this.shake(ev.crit || ev.dmg > 0 ? 200 : 100, ev.fx === 'doom' || ev.fx === 'dark' ? 5 : 3);
+            this.text(String(ev.dmg), h.x, h.y - 30, guarded ? '#a5d8ff' : '#ff8787', ev.crit ? 16 : 13, guarded ? 'GUARD' : ev.crit ? 'CRITICAL!' : undefined);
+            if (ev.fx === 'dark') this.addFx({ kind: 'slash', dur: 240, x: h.x, y: h.y, color: '#9775fa' });
+          }
         }
         if (m.offX !== 0) await this.monsterBack();
         await this.wait(200);
@@ -692,10 +749,10 @@ export class BattleScene {
 
   // ── skills ─────────────────────────────────────────────────
   /** Cast animation: a name pop-up (or a full cut-in for R ultimates), dimmed background, glowing hero. */
-  async castSkill(fx: string, name: string, key: string, ult: boolean) {
+  async castSkill(fx: string, name: string, key: string, ult: boolean, hits?: number) {
     const col = FX_COLOR[fx] || '#74c0fc';
     const col2 = FX_COLOR2[fx] || '#ffffff';
-    this.skill = { fx, ult, color: col, n: 0 };
+    this.skill = { fx, ult, color: col, n: 0, hits };
     if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult);
     const h = this.heroCenter();
     const melee = MELEE_FX.includes(fx);
@@ -1363,6 +1420,8 @@ export class BattleScene {
     const y = Math.round(h.y - hh + (h.down ? 0 : bob) + h.offY);
     ctx.globalAlpha = h.alpha;
     if (this.heroAura) this.drawAura(ctx, h.x + h.offX, h.y - hh / 2, t);
+    drawTraitsBack(this, ctx);
+    ctx.globalAlpha = h.alpha;
     drawHeroBack(this, ctx, t, img, x, y, w, hh);
     ctx.globalAlpha = h.alpha;
     if (now < h.castUntil && !h.down) {
@@ -1389,6 +1448,7 @@ export class BattleScene {
       }
       ctx.globalAlpha = h.alpha;
       drawHeroFront(this, ctx, t, x, y, w, hh);
+      drawTraitsFront(this, ctx, x, y, w, hh);
     }
     ctx.globalAlpha = 1;
     if (now < h.guardUntil) {
@@ -1498,6 +1558,7 @@ export class BattleScene {
     }
     ctx.globalAlpha = 1;
     if (m.stun > 0 && !m.dying && m.alpha > 0.5) drawEpicFx(this, ctx, { kind: 'stars', t0: 0, dur: 1, x: m.x + m.offX, y: y - 6 }, 0.5, now);
+    drawMonsterTraits(this, ctx);
   }
 
   private cutState(m: SceneMonster, now: number) {
@@ -2279,7 +2340,7 @@ export class BattleScene {
           break;
         }
         default:
-          drawEpicFx(this, ctx, f, k, now);
+          if (!drawEpicFx(this, ctx, f, k, now)) drawTraitFx(this, ctx, f, k);
       }
     }
     this.fx = this.fx.filter((f) => now - f.t0 < f.dur);

@@ -6,6 +6,7 @@ import { VH, VW } from './backgrounds';
 import { silhouette, spriteCanvas } from './draw';
 import type { BattleScene, Fx, SkillCtx } from './BattleScene';
 import type { HeroSpriteId } from './sprites';
+import { drawStones, STONE_COLS } from './traitFx';
 
 // ─────────────────────────────────────────────────────────────
 // Evolution looks, the chaos witch's transformations and the
@@ -66,6 +67,9 @@ export const EPIC_COLORS: Record<string, [string, string]> = {
   tm_stop: ['#38d9a9', '#c3fae8'],
   tm_rewind: ['#38d9a9', '#c3fae8'],
   tm_conquest: ['#38d9a9', '#c3fae8'],
+  vd_terror: ['#9d4edd', '#e0aaff'],
+  dm_bots: ['#69db7c', '#ffd43b'],
+  dm_drain: ['#b197fc', '#ffd43b'],
 };
 
 /** Ultimates that get the long, layered cut-in. */
@@ -216,7 +220,8 @@ export function drawHeroBack(s: BattleScene, ctx: CanvasRenderingContext2D, t: n
       }
       case 'titan': {
         s.glow(ctx, cx, cy, 34 + pulse * 4, '#ffa94d', 0.3 * a0);
-        gemsOrbit(s, ctx, cx, cy + 2, t, still, false);
+        if (s.trait.stones >= 6) rays(ctx, cx, cy, t, still, '#ffe066', '#ffa94d', 12, 44 + pulse * 4, 0.2 * a0);
+        drawStones(s, ctx, cx, cy + 2, false);
         break;
       }
       case 'time': {
@@ -258,7 +263,7 @@ export function drawHeroFront(s: BattleScene, ctx: CanvasRenderingContext2D, t: 
   }
   if (L.id === 'witch') ribbons(s, ctx, cx, cy + 4, t, still, true, WITCH_RED);
   if (L.id === 'doom') runes(ctx, cx, cy, t, still, true);
-  if (L.id === 'titan') gemsOrbit(s, ctx, cx, cy + 2, t, still, true);
+  if (L.id === 'titan') drawStones(s, ctx, cx, cy + 2, true);
   if (!still && Math.random() < 0.35)
     s.particles.push({ x: cx + rnd(-18, 18), y: y + hh - rnd(0, 16), vx: 0, vy: -rnd(18, 36), life: 0.8, max: 0.8, color: Math.random() < 0.6 ? L.color : L.color2, size: 1, grav: 0, glow: true });
 }
@@ -292,20 +297,6 @@ function runes(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number,
     ctx.fillRect(ox - 1, oy - 2, 3, 1);
     ctx.fillRect(ox, oy - 2, 1, 4);
     ctx.fillRect(ox - 1, oy + 1, 3, 1);
-  }
-  ctx.globalAlpha = 1;
-}
-
-function gemsOrbit(s: BattleScene, ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, still: boolean, front: boolean) {
-  for (let i = 0; i < 5; i++) {
-    const a = (still ? 0 : t * 1.8) + (i * Math.PI * 2) / 5;
-    if (Math.sin(a) > 0 !== front) continue;
-    const ox = cx + Math.cos(a) * 25;
-    const oy = cy + Math.sin(a) * 9;
-    s.glow(ctx, ox, oy, 6, ELEM_COL[i], front ? 0.8 : 0.4);
-    ctx.globalAlpha = front ? 1 : 0.55;
-    ctx.fillStyle = ELEM_COL[i];
-    ctx.fillRect(Math.round(ox) - 1, Math.round(oy) - 1, 3, 3);
   }
   ctx.globalAlpha = 1;
 }
@@ -605,14 +596,20 @@ export function drawEpicFx(s: BattleScene, ctx: CanvasRenderingContext2D, f: Fx,
       return true;
     }
     case 'gems': {
-      // the five element stars orbiting, then pulled together
+      // the Infinity Stones she holds orbit the gauntlet, then are pulled together (empty sockets stay dark)
       const r = f.r! * (k < 0.6 ? 1 : 1 - ease((k - 0.6) / 0.4));
-      for (let i = 0; i < 5; i++) {
-        const a = k * 14 + (i * Math.PI * 2) / 5;
+      const held = f.seed ?? 6;
+      for (let i = 0; i < 6; i++) {
+        const a = k * 14 + (i * Math.PI * 2) / 6;
         const x = f.x + Math.cos(a) * r;
         const y = f.y + Math.sin(a) * r * 0.55;
-        s.glow(ctx, x, y, 12, ELEM_COL[i], 0.9);
-        ctx.fillStyle = ELEM_COL[i];
+        if (i >= held) {
+          ctx.fillStyle = '#495057';
+          ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+          continue;
+        }
+        s.glow(ctx, x, y, 12, STONE_COLS[i], 0.9);
+        ctx.fillStyle = STONE_COLS[i];
         ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
@@ -1129,6 +1126,21 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       return true;
     }
 
+    case 'vd_terror': {
+      // 공포 잠식: the light dies, the void's eyes open over the enemy and shadows coil around it
+      s.addFx({ kind: 'tint', dur: 1500, x: 0, y: 0, color: '#10002b', w: 0.55, ...back });
+      s.addFx({ kind: 'eyes', dur: 1500, x: c.x, y: c.y - c.h / 2 - 22, r: 20 });
+      s.addFx({ kind: 'phantom', dur: 1500, x: c.x + 6, y: gy + 18, r: 7, color: '#3c096c', w: 0.45, sprite: 'hero_void', ...back });
+      for (let i = 0; i < 5; i++) s.fx.push({ kind: 'tendril', t0: s.now() + i * 80, dur: 1000, x: c.x + (i - 2) * 22, y: gy + 2, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-12, 10), color: c1, color2: '#10002b', seed: i * 3 });
+      await s.wait(620);
+      const m = s.monster;
+      if (m) m.shakeUntil = s.now() + 700;
+      s.addFx({ kind: 'shock', dur: 600, x: c.x, y: c.y, r: 70, r2: 6, w: 3, color: c1, color2: '#ffffff' });
+      s.burst(c.x, c.y, VOID_COL, 34, 100, -20, 2, 0.9, true, 'spark', 2);
+      await s.impact(ev, sk, { big: true, hold: 300 });
+      return true;
+    }
+
     // ── armor ────────────────────────────────────────────────
     case 'ar_repulsor': {
       s.addFx({ kind: 'glow', dur: 260, x: hand.x, y: hand.y, r: 18, color: c1 });
@@ -1185,6 +1197,40 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       s.addFx({ kind: 'shock', dur: 360, x: c.x, y: c.y, r: 3, r2: 38, w: 2, color: '#ffd43b', color2: c1 });
       s.sparks(c.x, c.y, [c1, '#ffffff', '#ffd43b'], 18, 160);
       await s.impact(ev, sk, { hold: 170 });
+      return true;
+    }
+    case 'dm_bots': {
+      // 둠봇 소환: a portal of arcane tech tears open over the enemy and fires the first volley
+      s.addFx({ kind: 'circle', dur: 1200, x: c.x, y: 30, r: 46, squash: 0.35, color: c1, color2: c2 });
+      s.addFx({ kind: 'circle', dur: 1200, x: s.hero.x, y: s.hero.y - 1, r: 40, squash: 0.32, color: c1, color2: c2, ...back });
+      await s.wait(300);
+      for (let i = 0; i < 4; i++) {
+        s.addFx({ kind: 'laser', dur: 260, x: c.x + (i - 1.5) * 26, y: 30, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-12, 12), w: 3, color: c1, color2: '#ffffff' });
+        await s.wait(60);
+      }
+      s.addFx({ kind: 'glow', dur: 420, x: c.x, y: c.y, r: 44, color: c1 });
+      s.addFx({ kind: 'shock', dur: 460, x: c.x, y: c.y, r: 4, r2: 54, w: 3, color: c2, color2: '#ffffff' });
+      s.sparks(c.x, c.y, [c1, c2, '#ffffff'], 22, 160);
+      await s.impact(ev, sk, { hold: 200 });
+      return true;
+    }
+    case 'dm_drain': {
+      // 힘 흡수: the lord tears the strength out of the enemy and it flows into him
+      s.addFx({ kind: 'phantom', dur: 1500, x: s.hero.x + 4, y: s.hero.y + 12, r: 6, color: c1, w: 0.4, sprite: 'hero_doom', ...back });
+      s.addFx({ kind: 'circle', dur: 1300, x: c.x, y: c.y, r: 30, squash: 1, color: c1, color2: c2 });
+      s.addFx({ kind: 'tint', dur: 1300, x: 0, y: 0, color: '#2b1d5c', w: 0.35, ...back });
+      for (let i = 0; i < 3; i++) s.addFx({ kind: 'bolt', dur: 600, x: hand.x, y: hand.y - 4 + i * 4, x2: c.x + rnd(-10, 10), y2: c.y + rnd(-10, 10), color: i % 2 ? c2 : c1 });
+      await s.wait(380);
+      await s.impact(ev, sk, { big: true, hold: 120 });
+      for (let i = 0; i < (s.reduceMotion ? 8 : 40); i++) {
+        const t = rnd(0.35, 0.6);
+        s.particles.push({ x: c.x + rnd(-14, 14), y: c.y + rnd(-14, 14), vx: (h.x - c.x) / t, vy: (h.y - c.y) / t + rnd(-40, 40), life: t, max: t, color: Math.random() < 0.5 ? c1 : c2, size: 2, grav: 0, glow: true });
+      }
+      await s.wait(420);
+      s.addFx({ kind: 'glow', dur: 500, x: h.x, y: h.y, r: 46, color: c2 });
+      s.burst(h.x, h.y, [c1, c2, '#ffffff'], 24, 90, 0, 2, 0.7, true, 'plus', 2);
+      s.say('POWER ABSORBED', h.x + 10, h.y - 40, c2, 11, undefined, 1000);
+      await s.wait(200);
       return true;
     }
     case 'dm_dread': {
@@ -1262,13 +1308,20 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       if (first) {
         // 핑거 스냅: the stones gather, the titan's shadow rises
         s.addFx({ kind: 'phantom', dur: 2600, x: s.hero.x - 10, y: s.hero.y + 10, r: 8, color: c1, w: 0.4, sprite: 'hero_titan', ...back });
-        s.addFx({ kind: 'gems', dur: 1100, x: hand.x, y: hand.y, r: 22, color: c1 });
+        const held = s.trait.snap;
+        const full = held >= 6;
+        s.addFx({ kind: 'gems', dur: 1100, x: hand.x, y: hand.y, r: 22, color: c1, seed: held });
+        if (full) s.addFx({ kind: 'rays', dur: 1600, x: hand.x, y: hand.y, r: 200, color: '#ffe066', seed: 0.9 });
         await s.wait(1000);
-        s.screenFlash('rgba(255,255,255,0.9)', 260);
-        s.text('SNAP', hand.x + 6, hand.y - 18, '#ffffff', 16, undefined, 800);
-        for (let i = 0; i < 5; i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 70, dur: 700, x: hand.x, y: hand.y, r: 4, r2: 90 + i * 22, w: 3, color: ELEM_COL[i], color2: '#ffffff' });
-        s.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: 90, color: c1 });
-        s.burst(c.x, c.y, ELEM_COL, 40, 180, 0, 2, 0.9, true, 'spark', 2);
+        s.screenFlash(full ? 'rgba(255,255,255,1)' : 'rgba(255,255,255,0.9)', full ? 420 : 260);
+        s.say(full ? 'INFINITY SNAP' : 'SNAP', hand.x + 6, hand.y - 18, full ? '#ffe066' : '#ffffff', full ? 18 : 16, held ? `STONES ×${held}` : undefined, 1000);
+        for (let i = 0; i < Math.max(1, held); i++) s.fx.push({ kind: 'shock', t0: s.now() + i * 70, dur: 700, x: hand.x, y: hand.y, r: 4, r2: 90 + i * 22, w: 3, color: held ? STONE_COLS[i] : '#ffffff', color2: '#ffffff' });
+        if (full) {
+          s.addFx({ kind: 'tint', dur: 1400, x: 0, y: 0, color: '#ffe066', w: 0.25 });
+          s.shake(800, 6);
+        }
+        s.addFx({ kind: 'glow', dur: 700, x: c.x, y: c.y, r: full ? 140 : 90, color: c1 });
+        s.burst(c.x, c.y, held ? STONE_COLS.slice(0, held) : ['#ffffff', c1], full ? 80 : 40, full ? 240 : 180, 0, 2, 0.9, true, 'spark', 2);
         await s.impact(ev, sk, { big: true, hold: 300 });
       } else {
         // the erasure: half of it turns to drifting ash
@@ -1313,13 +1366,19 @@ export async function epicHit(s: BattleScene, ev: HitEv, sk: SkillCtx): Promise<
       const ang = sk.n * 0.75 + 0.4;
       const px = c.x + Math.cos(ang) * 56;
       const py = gy + 4 - Math.abs(Math.sin(ang)) * 22;
+      // past the ninth hit the council joins in: faster, two at a time
+      const council = sk.n >= 9;
+      if (council && sk.n === 9) {
+        s.say('COUNCIL OF KANGS', c.x, c.y - c.h / 2 - 24, c2, 13, undefined, 1200);
+        s.screenFlash('rgba(56,217,169,0.45)', 200);
+      }
       s.addFx({ kind: 'shock', dur: 600, x: px, y: py - 24, r: 4, r2: 22, w: 2, color: c1, color2: '#ffffff' });
-      s.addFx({ kind: 'clone', dur: 520, x: px, y: py, color: c1, sprite: 'hero_time' });
-      await s.wait(160);
+      s.addFx({ kind: 'clone', dur: 520, x: px, y: py, color: council ? '#c3fae8' : c1, sprite: 'hero_time' });
+      await s.wait(council ? 90 : 160);
       s.addFx({ kind: 'bolt', dur: 220, x: px, y: py - 26, x2: c.x + rnd(-8, 8), y2: c.y + rnd(-10, 10), color: c1 });
       s.addFx({ kind: 'glow', dur: 280, x: c.x, y: c.y, r: 28, color: c1 });
       s.sparks(c.x, c.y, [c1, c2, '#ffffff'], 12, 150);
-      if (last(9)) {
+      if (last(sk.hits ?? 9)) {
         s.converge(c.x, c.y, [c1, c2, '#ffffff'], 60, 100, 380);
         await s.wait(380);
         s.screenFlash('rgba(220,255,245,0.9)', 360);

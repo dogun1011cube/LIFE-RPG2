@@ -4489,3 +4489,94 @@ body.reduce-motion .stage-badge,
 body.reduce-motion .fusion-box {
   animation: none !important;
 }
+
+/* ── Marvel form traits (특성) in battle ── */
+.trait-line {
+  margin: 2px 0 4px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--tc, #ff3d7f);
+  background: rgba(255, 255, 255, 0.04);
+  line-height: 1.35;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.trait-line b {
+  color: var(--tc, #ff3d7f);
+}
+.buff-chip.tr-shield {
+  background: rgba(77, 216, 255, 0.18);
+  box-shadow: inset 0 0 0 1px #4dd8ff;
+  color: #a5f3ff;
+}
+.buff-chip.tr-reactor {
+  background: rgba(165, 243, 255, 0.12);
+  box-shadow: inset 0 0 0 1px #66d9e8;
+  color: #c5f6fa;
+}
+.buff-chip.tr-reactor.full {
+  background: rgba(165, 243, 255, 0.3);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #a5f3ff, 0 0 6px #a5f3ff;
+}
+.buff-chip.tr-bots {
+  background: rgba(105, 219, 124, 0.16);
+  box-shadow: inset 0 0 0 1px #69db7c;
+  color: #b2f2bb;
+}
+.buff-chip.tr-stones {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 169, 77, 0.14);
+  box-shadow: inset 0 0 0 1px #ffa94d;
+  color: #ffe066;
+}
+.buff-chip.tr-stones i {
+  display: inline-block;
+  width: 5px;
+  height: 7px;
+  background: #343a40;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.buff-chip.tr-stones i:last-of-type {
+  margin-right: 3px;
+}
+.buff-chip.tr-kang {
+  background: rgba(56, 217, 169, 0.16);
+  box-shadow: inset 0 0 0 1px #38d9a9;
+  color: #c3fae8;
+}
+.buff-chip.tr-void {
+  background: rgba(157, 78, 221, 0.2);
+  box-shadow: inset 0 0 0 1px #9d4edd;
+  color: #e0aaff;
+}
+.buff-chip.tr-void.used {
+  opacity: 0.55;
+}
+.aff.tr-terror {
+  background: rgba(60, 9, 108, 0.6);
+  color: #e0aaff;
+  box-shadow: inset 0 0 0 1px #9d4edd;
+}
+.aff.tr-mark {
+  background: rgba(224, 49, 49, 0.25);
+  color: #ffc9c9;
+  box-shadow: inset 0 0 0 1px #ff6b6b;
+}
+.aff.tr-drain {
+  background: rgba(112, 72, 232, 0.25);
+  color: #ffe066;
+  box-shadow: inset 0 0 0 1px #b197fc;
+}
+.form-trait {
+  margin-top: 3px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--tc, #ff3d7f);
+  background: rgba(255, 255, 255, 0.04);
+}
+.form-trait b {
+  color: var(--tc, #ff3d7f);
+}
