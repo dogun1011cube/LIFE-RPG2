@@ -14,14 +14,29 @@ export const DIAMOND_RATE = 160_000;
 export const DIAMOND_EXCHANGE_MAX = 1_000_000;
 
 /**
- * Big summons are paid in emeralds only (never gold): equipment auto runs of 10,000+ pulls,
- * the character 100-pull and pet bulk runs of 1,000+ pulls.
+ * A summon whose gold price (for runs: the most it can cost) reaches one emerald's worth is
+ * paid in emeralds only, never gold — at exactly its gold value (see emeraldsFor).
  */
-export const EMERALD_SUMMON = { equipAuto: 10_000, char: 100, petBulk: 1_000 };
+export const EMERALD_SUMMON_MIN = GEM_RATE;
 
-/** Emeralds worth `gold` at the exchange rate (GEM_RATE), rounded up to whole emeralds. */
+/** Whether a summon with this gold price is paid in emeralds only. */
+export function summonUsesEmeralds(goldPrice: number) {
+  return goldPrice >= EMERALD_SUMMON_MIN;
+}
+
+/** Emeralds can be fractional (summons are paid at their exact gold value): kept to 6 decimals. */
+export function roundGems(n: number) {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+/** Emeralds worth exactly `gold` at the exchange rate (GEM_RATE), to 6 decimals. */
 export function emeraldsFor(gold: number) {
-  return gold > 0 ? Math.max(1, Math.ceil(gold / GEM_RATE)) : 0;
+  return gold > 0 ? roundGems(gold / GEM_RATE) : 0;
+}
+
+/** An emerald amount for display: whole numbers as before, fractions to up to 6 decimals. */
+export function formatGems(n: number) {
+  return roundGems(n).toLocaleString(undefined, { maximumFractionDigits: 6 });
 }
 
 /** Most gems one exchange can buy (keeps the number input sane). */

@@ -4,11 +4,11 @@ import { CHAR_SUMMON_RAISE, GOLD_INCOME_MULT, GOLD_PRICE_MULT, goldIncome, goldP
 import { CHAR_GACHA, PET_GACHA } from '../data/pets';
 import { GACHA } from '../data/world';
 import { CHAR_STAGES } from '../data/evolution';
-import { DIAMOND_EXCHANGE_MAX, DIAMOND_RATE, GEM_RATE } from '../data/gems';
+import { DIAMOND_EXCHANGE_MAX, DIAMOND_RATE, emeraldsFor, formatGems, GEM_RATE, roundGems } from '../data/gems';
 import { buyPrice, getItem, itemValue } from '../data/items';
 import { createNewGame, normalizeState } from './state';
 import type { Ctx } from './core';
-import { gainGold, makeCtx } from './core';
+import { gainGold, makeCtx, spendGems } from './core';
 import { seeded } from './rng';
 import { buyItem } from './shop';
 import { SELL_RATE, sellItem, sellPrice, SYNTH_COST, upgradeCost } from './inventory';
@@ -151,6 +151,25 @@ describe('emeralds (the old gems) → diamonds', () => {
     expect(b.s.player.gems).toBe(0);
     expect(b.s.player.diamonds).toBe(1);
     expect(b.ctx.events.some((e) => e.type === 'toast' && String(e.text).includes('다이아몬드'))).toBe(true);
+  });
+
+  it('emeralds can be fractional (summons are paid at their exact gold value) and saves keep the fraction', () => {
+    expect(emeraldsFor(GEM_RATE / 4)).toBe(0.25);
+    expect(emeraldsFor(270_000_000)).toBe(0.045);
+    expect(roundGems(0.1 + 0.2)).toBe(0.3);
+    expect(formatGems(2.5)).toBe('2.5');
+    expect(formatGems(1_234_567)).toBe('1,234,567');
+    const sp = run(game(0, 1), (d) => spendGems(d, 0.3));
+    expect(sp.s.player.gems).toBe(0.7);
+    expect(sp.s.stats.gemsSpent).toBe(0.3);
+    expect(() => run(game(0, 0.2), (d) => spendGems(d, 0.3))).toThrow('에메랄드가 부족');
+    // a save with a fraction of an emerald keeps it
+    const old = JSON.parse(JSON.stringify(game(0, 12.345678)));
+    expect(normalizeState(old).player.gems).toBe(12.345678);
+    // diamonds take whole emeralds and leave the fraction
+    const d = run(game(0, DIAMOND_RATE + 0.75), (x, c) => exchangeDiamonds(x, c, 1));
+    expect(d.s.player.gems).toBe(0.75);
+    expect(maxDiamondExchange(game(0, DIAMOND_RATE - 0.5))).toBe(0);
   });
 
   it('the admin max-out also fills gold (×1000 scale) and diamonds', () => {

@@ -8,7 +8,7 @@ import { charGachaPull, charPullGems, charPullPrice, charPullUsesEmeralds } from
 import { seeded } from './rng';
 import type { AutoGachaResult } from './shop';
 import { autoGacha, autoGachaMaxCost, autoGachaMaxGems, autoGachaStep, autoKeep, autoUnitPrice, keepShare, minAutoKeep, newAutoRun } from './shop';
-import { emeraldsFor } from '../data/gems';
+import { emeraldsFor, GEM_RATE, roundGems } from '../data/gems';
 import { createNewGame } from './state';
 import type { GameState } from './types';
 import { RARITIES } from './types';
@@ -132,7 +132,7 @@ describe('equipment auto summon up to 1,000,000 pulls', () => {
     expect(last.sold).toBeUndefined();
     // emeralds are paid only for the pulls made (whole emeralds, rounded up)
     expect(out.spentGems).toBe(emeraldsFor(out.pulled * out.unit));
-    expect(s.player.gems).toBe(1e6 - out.spentGems);
+    expect(s.player.gems).toBe(roundGems(1e6 - out.spentGems));
   });
 
   it('small runs keep everything as before (and can sell low gear when asked)', () => {
@@ -163,17 +163,15 @@ describe('character summon up to 100 pulls', () => {
     expect(charPullPrice(1)).toBe(CHAR_GACHA.single);
     expect(charPullPrice(10)).toBe(CHAR_GACHA.multi);
     expect(charPullPrice(100)).toBe(CHAR_GACHA.multi * 10);
-    // the 100-pull is paid in emeralds only (its gold value at the exchange rate, rounded up)
-    expect(charPullUsesEmeralds(10)).toBe(false);
-    expect(charPullUsesEmeralds(100)).toBe(true);
-    expect(charPullGems(10)).toBe(0);
-    expect(charPullGems(100)).toBe(emeraldsFor(charPullPrice(100)));
-    const s0 = rich(9, charPullGems(100) + 4);
+    // 270,000,000 G is less than one emerald's worth, so the 100-pull is paid in gold
+    expect(charPullPrice(100)).toBeLessThan(GEM_RATE);
+    expect(charPullUsesEmeralds(100)).toBe(false);
+    expect(charPullGems(100)).toBe(0);
+    const s0 = rich(charPullPrice(100) + 9, 4);
     const { s, out, ctx } = run(s0, (d, c) => charGachaPull(d, c, 100));
     expect(out.length).toBe(100);
     expect(s.player.gold).toBe(9);
     expect(s.player.gems).toBe(4);
-    expect(s.stats.gemsSpent).toBe(s0.stats.gemsSpent + charPullGems(100));
     expect(s.gacha.charPulls).toBe(s0.gacha.charPulls + 100);
     for (let i = 0; i < 100; i += 10) expect(out.slice(i, i + 10).some((r) => r.shards >= CHAR_GACHA.multiGuarantee)).toBe(true);
     const gained = out.reduce((a, r) => a + r.shards, 0);
@@ -181,8 +179,7 @@ describe('character summon up to 100 pulls', () => {
     expect(Object.values(s.charShards).reduce((a, n) => a + n, 0)).toBe(before + gained);
     // one summary toast at most per kind instead of a flood
     expect(ctx.events.filter((e) => e.type === 'toast').length).toBeLessThanOrEqual(2);
-    // gold does not buy a 100-pull
-    expect(() => run(rich(charPullPrice(100) * 10, charPullGems(100) - 1), (d, c) => charGachaPull(d, c, 100))).toThrow('에메랄드가 부족');
+    expect(() => run(rich(charPullPrice(100) - 1, 1e6), (d, c) => charGachaPull(d, c, 100))).toThrow('골드가 부족');
   });
 
   it('the 1- and 10-pulls are still paid in gold', () => {

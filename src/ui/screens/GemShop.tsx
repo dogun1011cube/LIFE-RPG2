@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { RARITY_INFO } from '../../data/items';
-import { AWAKEN_MAX, DIAMOND_RATE, GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_SOCKET_STONE, RUNE_SOCKETS, STAR_MAX } from '../../data/gems';
+import { AWAKEN_MAX, DIAMOND_RATE, formatGems, GEM_BUY_MAX, GEM_RATE, GEM_SECTIONS, gemSection, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_SOCKET_STONE, RUNE_SOCKETS, STAR_MAX } from '../../data/gems';
 import { buyWithGems, exchangeDiamonds, exchangeGems, gemShopItems, maxDiamondExchange, maxGemExchange, pickPool } from '../../game/gems';
 import { countItem } from '../../game/core';
 import type { ItemDef } from '../../game/types';
@@ -33,7 +33,7 @@ export const DIAMOND_TINT = '#c5f6fa';
 export function GemAmount({ n, size = 14, className = '' }: { n: number; size?: number; className?: string }) {
   return (
     <span className={`gem-t num ${className}`} title="에메랄드">
-      <PixelIcon icon="emerald" tint={GEM_TINT} size={size} /> {n.toLocaleString()}
+      <PixelIcon icon="emerald" tint={GEM_TINT} size={size} /> {formatGems(n)}
     </span>
   );
 }
@@ -238,7 +238,7 @@ export function GemShop() {
             <Btn variant="purple" size="lg" block disabled={soldOut || s.player.gems < cost} onClick={() => act((d, c) => buyWithGems(d, c, def.id, n))}>
               <PixelIcon icon="emerald" tint="#d3f9d8" size={16} /> {soldOut ? '모두 열었어요' : isSlot ? '에메랄드로 칸 열기' : '에메랄드로 구매'}
             </Btn>
-            {!soldOut && s.player.gems < cost && <div className="tiny red-t">에메랄드가 {(cost - s.player.gems).toLocaleString()}개 부족해요 — 위에서 골드를 에메랄드로 바꿀 수 있어요.</div>}
+            {!soldOut && s.player.gems < cost && <div className="tiny red-t">에메랄드가 {formatGems(cost - s.player.gems)}개 부족해요 — 위에서 골드를 에메랄드로 바꿀 수 있어요.</div>}
             {have > 0 && (
               <Btn variant="ghost" size="sm" onClick={() => go(gemSection(def) === 'pet' ? 'pets' : 'inventory')}>
                 {gemSection(def) === 'pet' ? '펫 화면으로 →' : '가방으로 →'}

@@ -5,6 +5,7 @@ import type { Rng } from './rng';
 import { uid } from './rng';
 import type { GameEvent, GameState, InventoryEntry, SfxName, ToastKind } from './types';
 import { GOLD_INCOME_MULT } from '../data/economy';
+import { formatGems, roundGems } from '../data/gems';
 
 /** Context passed to every state-changing action. */
 export interface Ctx {
@@ -71,14 +72,14 @@ export function gainGold(s: GameState, amount: number, applyBonus = false, raw =
   return g;
 }
 
-/** Spends emeralds (the old gems) — used by the emerald-only summons. */
+/** Spends emeralds (the old gems; may be fractional) — used by the emerald-only summons. */
 export function spendGems(s: GameState, amount: number) {
-  amount = Math.floor(amount);
-  if (amount < 0) throw new GameError('잘못된 개수');
+  amount = roundGems(amount);
+  if (!(amount >= 0)) throw new GameError('잘못된 개수');
   const have = s.player.gems || 0;
-  if (have < amount) throw new GameError(`에메랄드가 부족합니다. (${amount.toLocaleString()}개 필요 · 보유 ${have.toLocaleString()}개)`);
-  s.player.gems = have - amount;
-  s.stats.gemsSpent = (s.stats.gemsSpent || 0) + amount;
+  if (have < amount) throw new GameError(`에메랄드가 부족합니다. (${formatGems(amount)}개 필요 · 보유 ${formatGems(have)}개)`);
+  s.player.gems = roundGems(have - amount);
+  s.stats.gemsSpent = roundGems((s.stats.gemsSpent || 0) + amount);
 }
 
 export function spendGold(s: GameState, amount: number) {

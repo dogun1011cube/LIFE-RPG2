@@ -8,7 +8,7 @@
 // way. What diamonds buy comes in a later update.
 // ─────────────────────────────────────────────────────────────
 import { getItem, ITEMS } from '../data/items';
-import { DIAMOND_EXCHANGE_MAX, DIAMOND_RATE, GEM_BUY_MAX, GEM_EXCHANGE_MAX, GEM_ITEMS, GEM_RATE, PET_SLOT_MAX } from '../data/gems';
+import { DIAMOND_EXCHANGE_MAX, DIAMOND_RATE, formatGems, GEM_BUY_MAX, GEM_EXCHANGE_MAX, GEM_ITEMS, GEM_RATE, PET_SLOT_MAX, roundGems } from '../data/gems';
 import type { Ctx } from './core';
 import { addItem, GameError, removeEntry, sfx, spendGold, toast } from './core';
 import type { GameState, ItemDef, Rarity } from './types';
@@ -26,7 +26,7 @@ export function exchangeGems(s: GameState, ctx: Ctx, qty: number) {
   const cost = qty * GEM_RATE;
   if (s.player.gold < cost) throw new GameError(`골드가 부족합니다. (에메랄드 ${qty.toLocaleString()}개 = ${cost.toLocaleString()} G)`);
   spendGold(s, cost);
-  s.player.gems += qty;
+  s.player.gems = roundGems((s.player.gems || 0) + qty);
   s.stats.gemsBought += qty;
   toast(ctx, 'gold', 'EMERALD EXCHANGE', `−${cost.toLocaleString()} G → 에메랄드 +${qty.toLocaleString()}`);
   sfx(ctx, 'coin');
@@ -45,8 +45,8 @@ export function exchangeDiamonds(s: GameState, ctx: Ctx, qty: number) {
   if (qty > DIAMOND_EXCHANGE_MAX) throw new GameError(`한 번에 최대 ${DIAMOND_EXCHANGE_MAX.toLocaleString()}개까지 만들 수 있어요.`);
   const cost = qty * DIAMOND_RATE;
   const have = s.player.gems || 0;
-  if (have < cost) throw new GameError(`에메랄드가 부족합니다. (다이아몬드 ${qty.toLocaleString()}개 = 에메랄드 ${cost.toLocaleString()}개 · 보유 ${have.toLocaleString()}개)`);
-  s.player.gems = have - cost;
+  if (have < cost) throw new GameError(`에메랄드가 부족합니다. (다이아몬드 ${qty.toLocaleString()}개 = 에메랄드 ${cost.toLocaleString()}개 · 보유 ${formatGems(have)}개)`);
+  s.player.gems = roundGems(have - cost);
   s.player.diamonds = (s.player.diamonds || 0) + qty;
   s.stats.diamondsMade = (s.stats.diamondsMade || 0) + qty;
   toast(ctx, 'item', 'DIAMOND!', `에메랄드 −${cost.toLocaleString()} → 다이아몬드 +${qty.toLocaleString()}`);
@@ -69,9 +69,9 @@ export function buyWithGems(s: GameState, ctx: Ctx, itemId: string, qty = 1) {
     qty = Math.min(qty, left);
   }
   const cost = def.gemPrice * qty;
-  if (s.player.gems < cost) throw new GameError(`에메랄드가 부족합니다. (${cost.toLocaleString()}개 필요 · 보유 ${s.player.gems.toLocaleString()}개)`);
-  s.player.gems -= cost;
-  s.stats.gemsSpent += cost;
+  if (s.player.gems < cost) throw new GameError(`에메랄드가 부족합니다. (${cost.toLocaleString()}개 필요 · 보유 ${formatGems(s.player.gems)}개)`);
+  s.player.gems = roundGems(s.player.gems - cost);
+  s.stats.gemsSpent = roundGems(s.stats.gemsSpent + cost);
   s.stats.itemsBought += qty;
   if (def.unlock === 'petSlot') {
     // applied right away — never goes to the bag
