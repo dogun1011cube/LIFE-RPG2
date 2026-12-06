@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react';
+import type { GiftAmounts } from '../game/gifts';
+import { giftProblem, receiveGifts } from '../game/gifts';
 import type { GameState } from '../game/types';
 import { addSnapshot, getProfile, getSyncMeta, GUEST, readSaveOf, setProfile, setSyncMeta } from '../store/persistence';
 import type { SyncMeta } from '../store/persistence';
-import { emitEvents, getState, hasState, onSaved, saveNow, setState } from '../store/store';
+import { act, emitEvents, getState, hasState, onSaved, saveNow, setState } from '../store/store';
 import { onlineConfigured } from './config';
 import { reconcile } from './sync';
-import type { Account, AdminPlayer, CloudSave, OnlineBackend } from './types';
+import type { Account, AdminPlayer, CloudSave, Gift, OnlineBackend } from './types';
 import { ADMIN_UID, OnlineError, passwordProblem, usernameProblem } from './types';
 
 // ─────────────────────────────────────────────────────────────
@@ -15,6 +17,8 @@ import { ADMIN_UID, OnlineError, passwordProblem, usernameProblem } from './type
 //   • Optimistic locking (cloud revision) — a save from another device is
 //     never overwritten silently; the player picks which one to keep, and the
 //     other one is kept as a local snapshot.
+//   • Gifts from the admin wait on the server; the game picks them up when it
+//     connects and then about once a minute (checkGifts).
 // ─────────────────────────────────────────────────────────────
 
 export type SyncStatus = 'off' | 'guest' | 'connecting' | 'synced' | 'pending' | 'syncing' | 'error' | 'conflict' | 'relogin';
@@ -34,6 +38,8 @@ export type EnterResult = { kind: 'loaded'; from: 'local' | 'cloud' } | { kind: 
 /** Delay before unsynced changes are uploaded. */
 export const PUSH_DELAY = 30_000;
 export const RETRY_DELAY = 60_000;
+/** How often a signed-in game looks for gifts from the admin (while the page is visible). */
+export const GIFT_POLL = 60_000;
 
 let session: OnlineState = { configured: onlineConfigured(), ready: false, account: null, status: onlineConfigured() ? 'connecting' : 'off', lastSyncAt: 0, conflict: null };
 const listeners = new Set<() => void>();
@@ -43,6 +49,9 @@ let pushing: Promise<boolean> | null = null;
 let changeCounter = 0;
 let suppressDirty = 0;
 let wired = false;
+let giftTimer: ReturnType<typeof setInterval> | null = null;
+let checkingGifts: Promise<number> | null = null;
+let giftsNext: Promise<number> | null = null;
 
 function set(patch: Partial<OnlineState>) {
   session = { ...session, ...patch };
@@ -119,6 +128,7 @@ function wire() {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && activeAccount() && metaOf(activeAccount()!.authId).dirty) void syncNow();
+      if (document.visibilityState === 'visible') void checkGifts();
     });
   }
 }
@@ -138,6 +148,7 @@ export async function initOnline(opts: { backend?: OnlineBackend; create?: () =>
     set({ ready: true, status: p.id === 'guest' ? 'guest' : 'error', message: '온라인 기능을 불러오지 못했습니다. 이 기기의 진행 상황으로 계속할 수 있어요.' });
     return;
   }
+  startGiftPolling();
   let account: Account | null = null;
   try {
     account = await backend.init();
@@ -185,12 +196,14 @@ async function reconcileActive(): Promise<EnterResult> {
         setSyncMeta(a.authId, { baseRev: cloud?.rev ?? 0, dirty: false, lastSyncAt: Date.now() });
         set({ status: 'synced', lastSyncAt: Date.now() });
       }
+      void checkGifts();
       return { kind: 'loaded', from: 'local' };
     case 'useCloud':
       loadQuietly(cloud!.state);
       setSyncMeta(a.authId, { baseRev: cloud!.rev, dirty: false, lastSyncAt: Date.now() });
       set({ status: 'synced', lastSyncAt: Date.now() });
       if (local) toast('save', '클라우드 동기화', '다른 기기에서 저장한 최신 진행 상황을 불러왔어요.');
+      void checkGifts();
       return { kind: 'loaded', from: 'cloud' };
     case 'conflict':
       if (local && !hasState()) setState(local, false);
@@ -257,6 +270,7 @@ export async function startAccountGame(state: GameState) {
   setState(state); // writes the account slot
   setSyncMeta(a.authId, { baseRev: getSyncMeta(a.authId)?.baseRev ?? 0, dirty: true, lastSyncAt: 0 });
   await syncNow();
+  void checkGifts();
 }
 
 /** Uploads the current game now. Returns true when the cloud is up to date. */
@@ -318,6 +332,7 @@ export async function resolveConflict(keep: 'cloud' | 'local') {
     const ok = await syncNow(true);
     if (ok) toast('save', '이 기기의 진행 상황을 클라우드에 저장했어요', '이전 클라우드 진행 상황은 설정 → 자동 백업에 보관했습니다.');
   }
+  void checkGifts();
 }
 
 /** Uploads pending changes (best effort), signs out and switches back to the guest slot. */
@@ -342,6 +357,80 @@ export async function adminListPlayers(): Promise<AdminPlayer[]> {
   return requireBackend().adminListPlayers();
 }
 
+function requireAdmin() {
+  if (!isAdmin()) throw new OnlineError('관리자만 할 수 있어요.');
+  return requireBackend();
+}
+
+/** Admin: sends currency to a player. It reaches their game the next time it checks in (within about a minute while they play). */
+export async function adminSendGift(authId: string, gift: GiftAmounts & { note?: string }): Promise<Gift> {
+  const be = requireAdmin();
+  const note = (gift.note ?? '').trim();
+  const bad = giftProblem({ ...gift, note });
+  if (bad) throw new OnlineError(bad);
+  const g = await be.adminSendGift(authId, { gold: gift.gold, gems: gift.gems, diamonds: gift.diamonds, note });
+  if (authId === activeAccount()?.authId) void checkGifts(); // a gift to yourself arrives right away
+  return g;
+}
+
+export async function adminListGifts(authId: string): Promise<Gift[]> {
+  return requireAdmin().adminListGifts(authId);
+}
+
+export async function adminCancelGift(authId: string, giftId: string) {
+  return requireAdmin().adminCancelGift(authId, giftId);
+}
+
+/**
+ * Picks up gifts from the admin waiting on the server: they are added to the game and saved
+ * first, and only then marked as received on the server (the save remembers which gifts it
+ * took, so a failed mark is simply retried next time and nothing is added twice).
+ * Never throws; returns how many gifts were added.
+ */
+export function checkGifts(): Promise<number> {
+  // a call during a check (e.g. right after the admin sends one) runs once more after it
+  if (checkingGifts)
+    return (giftsNext ??= checkingGifts.then(() => {
+      giftsNext = null;
+      return checkGifts();
+    }));
+  checkingGifts = doCheckGifts()
+    .catch(() => 0)
+    .finally(() => {
+      checkingGifts = null;
+    });
+  return checkingGifts;
+}
+
+function canTakeGifts(authId: string) {
+  // not while the player is choosing between two saves (the gift could end up in the one they drop)
+  return activeAccount()?.authId === authId && hasState() && session.status !== 'conflict' && session.status !== 'relogin';
+}
+
+async function doCheckGifts(): Promise<number> {
+  const a = activeAccount();
+  if (!a || !backend || !canTakeGifts(a.authId)) return 0;
+  const be = backend;
+  const gifts = await be.pendingGifts();
+  if (!gifts.length || !canTakeGifts(a.authId)) return 0;
+  let added = 0;
+  act((d, c) => {
+    added = receiveGifts(d, c, gifts).length;
+  });
+  saveNow();
+  const taken = new Set(getState().giftsReceived);
+  for (const g of gifts) if (taken.has(g.id)) await be.markGiftReceived(g.id).catch(() => false);
+  if (added) void syncNow();
+  return added;
+}
+
+function startGiftPolling() {
+  if (giftTimer || typeof window === 'undefined') return;
+  giftTimer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void checkGifts();
+  }, GIFT_POLL);
+}
+
 export async function changePassword(current: string, next: string) {
   const bad = passwordProblem(next);
   if (bad) throw new OnlineError(bad);
@@ -354,6 +443,10 @@ wire();
 /** Test helper: resets module state. */
 export function _resetOnlineForTests() {
   clearPushTimer();
+  if (giftTimer) clearInterval(giftTimer);
+  giftTimer = null;
+  checkingGifts = null;
+  giftsNext = null;
   backend = null;
   pushing = null;
   changeCounter = 0;

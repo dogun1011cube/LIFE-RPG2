@@ -1,3 +1,4 @@
+import type { GiftAmounts } from '../game/gifts';
 import type { GameState } from '../game/types';
 
 /** A signed-in player. `uid` is the public, unique player number (UID 10000001…). */
@@ -31,6 +32,31 @@ export interface OnlineBackend {
   push(state: GameState, baseRev: number): Promise<PushResult>;
   /** Admin only: every player's profile and cloud save (read-only). */
   adminListPlayers(): Promise<AdminPlayer[]>;
+  /** Admin only: leaves a gift of currency for a player (users/{authId}/gifts). */
+  adminSendGift(authId: string, gift: GiftAmounts & { note: string }): Promise<Gift>;
+  /** Admin only: the gifts sent to a player, newest first. */
+  adminListGifts(authId: string): Promise<Gift[]>;
+  /** Admin only: takes back a gift the player hasn't received yet. */
+  adminCancelGift(authId: string, giftId: string): Promise<void>;
+  /** The signed-in player's gifts that are not marked as received yet. */
+  pendingGifts(): Promise<Gift[]>;
+  /** Marks one of the signed-in player's gifts as received. False when it already was, or was taken back. */
+  markGiftReceived(giftId: string): Promise<boolean>;
+}
+
+/** A gift from the admin as stored on the server. */
+export interface Gift extends GiftAmounts {
+  id: string;
+  note: string;
+  createdAt: number;
+  /** When the player's game took it (null = still waiting). */
+  claimedAt: number | null;
+}
+
+/** Reads a gift document (missing or odd fields become 0 / empty). */
+export function giftFrom(id: string, d: Record<string, unknown>): Gift {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+  return { id, gold: n(d.gold), gems: n(d.gems), diamonds: n(d.diamonds), note: typeof d.note === 'string' ? d.note : '', createdAt: n(d.createdAt), claimedAt: typeof d.claimedAt === 'number' ? d.claimedAt : null };
 }
 
 export class OnlineError extends Error {}

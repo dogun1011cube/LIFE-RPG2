@@ -24,7 +24,7 @@ import { act, getState, hasState, saveNow, setState } from '../store/store';
 import { getProfile, GUEST, readSaveOf, setProfile, getSyncMeta } from '../store/persistence';
 import { decodeSave, encodeSave } from './codec';
 import { MemoryBackend, MemoryServer } from './memoryBackend';
-import { _resetOnlineForTests, adminListPlayers, getOnline, initOnline, isAdmin, logout, resolveConflict, signInAndEnter, signUpAndEnter, startAccountGame, syncNow } from './session';
+import { _resetOnlineForTests, adminCancelGift, adminListGifts, adminListPlayers, adminSendGift, checkGifts, getOnline, initOnline, isAdmin, logout, resolveConflict, signInAndEnter, signUpAndEnter, startAccountGame, syncNow } from './session';
 import { reconcile } from './sync';
 import { displayUsername, loginIdOf, UID_START, usernameProblem } from './types';
 
@@ -227,5 +227,103 @@ describe('online: admin (UID 10000001)', () => {
     const list = await adminListPlayers();
     expect(list.map((p) => p.uid)).toEqual([UID_START, UID_START + 1]);
     expect(decodeSave(list[1].save!.data).player.name).toBe('일반유저');
+  });
+});
+
+describe('online: gifts from the admin', () => {
+  /** admin "boss" (UID 10000001) and a player "pupil" with a started game; returns the player's authId */
+  async function setup(server: MemoryServer) {
+    await initOnline({ backend: new MemoryBackend(server) });
+    await signUpAndEnter('boss', 'secret1');
+    await startAccountGame(createNewGame('관리자'));
+    await logout();
+    await signUpAndEnter('pupil', 'secret2');
+    await startAccountGame(createNewGame('학생'));
+    const id = getProfile().id;
+    await logout();
+    return id;
+  }
+
+  it('the admin sends currency; the player gets exactly that amount once, and the gift is marked received', async () => {
+    const server = new MemoryServer();
+    const pupil = await setup(server);
+    await signInAndEnter('boss', 'secret1');
+    await expect(adminSendGift(pupil, { gold: 0, gems: 0, diamonds: 0 })).rejects.toThrow('하나 이상');
+    await expect(adminSendGift(pupil, { gold: -5, gems: 0, diamonds: 0 })).rejects.toThrow('정수');
+    await expect(adminSendGift(pupil, { gold: 1.5, gems: 0, diamonds: 0 })).rejects.toThrow('정수');
+    const sent = await adminSendGift(pupil, { gold: 123_456_789, gems: 5000, diamonds: 7, note: '  이벤트 보상  ' });
+    expect(sent.note).toBe('이벤트 보상');
+    expect((await adminListGifts(pupil)).map((g) => g.claimedAt)).toEqual([null]);
+    await logout();
+
+    const before = decodeSave(server.saves.get(pupil)!.data);
+    await signInAndEnter('pupil', 'secret2'); // logging in looks for gifts
+    await checkGifts();
+    const after = getState();
+    expect(after.player.gold).toBe(before.player.gold + 123_456_789); // as sent: no income ×100, no bonuses
+    expect(after.player.gems).toBe((before.player.gems ?? 0) + 5000);
+    expect(after.player.diamonds).toBe((before.player.diamonds ?? 0) + 7);
+    expect(after.stats.goldEarned).toBe(before.stats.goldEarned); // a gift isn't income
+    expect(after.giftsReceived).toContain(sent.id);
+    expect(server.gifts.get(pupil)![0].claimedAt).not.toBeNull();
+    // nothing more on the next checks
+    expect(await checkGifts()).toBe(0);
+    expect(getState().player.gold).toBe(after.player.gold);
+    // and it is in the cloud save
+    expect(await syncNow()).toBe(true);
+    expect(decodeSave(server.saves.get(pupil)!.data).player.gold).toBe(after.player.gold);
+    // a player can't send or look at gifts
+    await expect(adminSendGift(pupil, { gold: 1, gems: 0, diamonds: 0 })).rejects.toThrow('관리자');
+    await expect(adminListGifts(pupil)).rejects.toThrow('관리자');
+  });
+
+  it('a gift that was added but could not be marked received is never added twice', async () => {
+    const server = new MemoryServer();
+    const pupil = await setup(server);
+    await signInAndEnter('boss', 'secret1');
+    await adminSendGift(pupil, { gold: 1000, gems: 0, diamonds: 0 });
+    await logout();
+    // the player's device: marking fails once (connection dropped right after the save)
+    freshDevice();
+    const be = new MemoryBackend(server);
+    const mark = be.markGiftReceived.bind(be);
+    let fail = true;
+    be.markGiftReceived = async (id: string) => {
+      if (fail) throw new Error('offline');
+      return mark(id);
+    };
+    await initOnline({ backend: be });
+    await signInAndEnter('pupil', 'secret2');
+    await checkGifts();
+    const gold = getState().player.gold;
+    expect(server.gifts.get(pupil)![0].claimedAt).toBeNull(); // still waiting on the server
+    fail = false;
+    expect(await checkGifts()).toBe(0); // the save remembers it: not added again…
+    expect(getState().player.gold).toBe(gold);
+    expect(server.gifts.get(pupil)![0].claimedAt).not.toBeNull(); // …and now marked received
+  });
+
+  it('the admin can take back a gift before it is received, not after; a gift to yourself arrives right away', async () => {
+    const server = new MemoryServer();
+    const pupil = await setup(server);
+    await signInAndEnter('boss', 'secret1');
+    const g1 = await adminSendGift(pupil, { gold: 0, gems: 10, diamonds: 0 });
+    const g2 = await adminSendGift(pupil, { gold: 0, gems: 0, diamonds: 3 });
+    await adminCancelGift(pupil, g1.id);
+    expect((await adminListGifts(pupil)).map((g) => g.id)).toEqual([g2.id]);
+    // to yourself
+    const me = getProfile().id;
+    const dia = getState().player.diamonds ?? 0;
+    await adminSendGift(me, { gold: 0, gems: 0, diamonds: 9 });
+    await checkGifts();
+    expect(getState().player.diamonds).toBe(dia + 9);
+    await logout();
+    await signInAndEnter('pupil', 'secret2');
+    const gems = getState().player.gems ?? 0;
+    await checkGifts();
+    expect(getState().player.gems).toBe(gems); // the cancelled one never arrives
+    await logout();
+    await signInAndEnter('boss', 'secret1');
+    await expect(adminCancelGift(pupil, g2.id)).rejects.toThrow('이미 받은');
   });
 });
