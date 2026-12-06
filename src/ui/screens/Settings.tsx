@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
+import { voiceAvailable } from '../../audio/voice';
 import { fullHeal } from '../../game/core';
 import { createNewGame } from '../../game/state';
 import { fmtDuration, totalSeconds } from '../../game/study';
@@ -113,6 +114,10 @@ export function Settings() {
           <span>볼륨</span>
           <input type="range" min={0} max={1} step={0.05} value={s.settings.volume} onChange={(e) => set((st) => (st.volume = Number(e.target.value)))} onMouseUp={() => playSfx('coin')} onTouchEnd={() => playSfx('coin')} />
           <span className="num small">{Math.round(s.settings.volume * 100)}</span>
+        </label>
+        <label className="toggle-row" title="스칼렛 위치와 다섯 변신 형태가 스킬을 쓸 때 대사를 소리 내어 말해요(기기의 음성 합성). 스킬 연출 길이는 대사 길이에 맞춰져요.">
+          <span>스킬 대사 음성 (마블 캐릭터){voiceAvailable() ? '' : ' — 이 기기는 음성 합성을 지원하지 않아요'}</span>
+          <input type="checkbox" checked={s.settings.voice} onChange={(e) => set((st) => (st.voice = e.target.checked))} />
         </label>
         <label className="toggle-row">
           <span>배경 음악 (칩튠)</span>

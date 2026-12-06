@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { playSfx, setMusic, setSound } from './audio/sfx';
+import { setVoice } from './audio/voice';
 import { fullHeal } from './game/core';
 import { createNewGame } from './game/state';
 import type { GameState } from './game/types';
@@ -44,6 +45,7 @@ export function App() {
       return;
     }
     setSound(s.settings.sound, s.settings.volume);
+    setVoice(s.settings.voice, s.settings.volume);
     setMusic(s.settings.music && phase === 'game');
     document.body.classList.toggle('scanlines', s.settings.scanlines);
     document.body.classList.toggle('reduce-motion', s.settings.reduceMotion);

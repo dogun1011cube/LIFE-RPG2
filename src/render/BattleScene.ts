@@ -1,3 +1,5 @@
+import { stopVoice } from '../audio/voice';
+import type { LineVoice } from '../audio/voice';
 import { getMonster } from '../data/monsters';
 import type { BgId } from '../data/world';
 import type { BattleEvent, MonsterInstance } from '../game/battle';
@@ -93,6 +95,10 @@ export interface Caption {
   ult: boolean;
   /** When the subtitle starts typing (ms after t0, already divided by speed). */
   lineAt: number;
+  /** The line said out loud (대사 음성): the subtitle types along with it, and the scene lasts as long. */
+  voice?: LineVoice;
+  /** Letters of the line typed so far (never goes back). */
+  typed?: number;
 }
 
 interface CutIn {
@@ -217,7 +223,17 @@ export class BattleScene {
   flash: { until: number; t0: number; color: string } | null = null;
   glitchUntil = 0;
   reduceMotion = false;
-  speed = 1;
+  /** The battle speed (×1, ×2 …) picked on the battle screen. */
+  battleSpeed = 1;
+  /** A chaos skill's tempo: its scene runs this much faster so it ends with a short line (1 = normal). */
+  tempo = 1;
+  /** Everything in the scene runs at this speed; setting it sets the battle speed. */
+  get speed() {
+    return this.battleSpeed * this.tempo;
+  }
+  set speed(v: number) {
+    this.battleSpeed = v;
+  }
   private destroyed = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -234,6 +250,7 @@ export class BattleScene {
   destroy() {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
+    if (this.caption?.voice) stopVoice();
   }
 
   get t() {
@@ -380,6 +397,7 @@ export class BattleScene {
     this.skill = null;
     this.dimTo(0);
     if (this.caption && !this.caption.end) this.caption.end = this.now() + 380 / this.speed;
+    this.tempo = 1;
   }
 
   /** Ends the running skill, letting a chaos skill's afterglow play out first. */
@@ -1847,9 +1865,19 @@ export class BattleScene {
     // the line, typed out as a subtitle under the top bar
     if (cp.line && now >= cp.t0 + cp.lineAt) {
       const chars = [...cp.line];
-      // type it out in about 1.8 s however long the line is (18~45 ms a letter)
-      const perChar = Math.max(18, Math.min(45, 1800 / chars.length));
-      const shown = Math.min(chars.length, Math.floor(((now - cp.t0 - cp.lineAt) * this.speed) / perChar));
+      let shown: number;
+      if (cp.voice) {
+        // typed along with the voice (from when it really starts), done a little before the last word
+        const v = cp.voice;
+        const start = v.startedAt ?? (v.spoken && now < cp.t0 + cp.lineAt + 900 ? Infinity : cp.t0 + cp.lineAt);
+        const k = v.endedAt ? 1 : Math.max(0, (now - start) / Math.max(1, v.ms * 0.85));
+        cp.typed = Math.max(cp.typed ?? 0, Math.min(chars.length, Math.ceil(k * chars.length)));
+        shown = cp.typed;
+      } else {
+        // type it out in about 1.8 s however long the line is (18~45 ms a letter)
+        const perChar = Math.max(18, Math.min(45, 1800 / chars.length));
+        shown = Math.min(chars.length, Math.floor(((now - cp.t0 - cp.lineAt) * this.speed) / perChar));
+      }
       ctx.font = 'bold 8px Galmuri11, monospace';
       const lines: string[] = [];
       let cur = '';

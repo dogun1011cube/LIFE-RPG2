@@ -375,6 +375,8 @@ export interface Settings {
   sound: boolean;
   volume: number; // 0..1
   music: boolean;
+  /** Marvel characters say their skill lines out loud (device speech synthesis). */
+  voice: boolean;
   dailyGoalMinutes: number;
   scanlines: boolean;
   reduceMotion: boolean;
