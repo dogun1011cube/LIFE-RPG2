@@ -315,6 +315,11 @@ describe('Balance patch: pets support the hero', () => {
       const pos = ['weapon', 'helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const;
       dr.inventory = ids.map((itemId, i) => ({ uid: 'g' + i, itemId, qty: 1, plus: 10, obtainedAt: 0 }));
       pos.forEach((p, i) => (dr.player.equipment[p] = 'g' + i));
+      // the party is owned and deployed, so its passives count toward the hero's stats too
+      dr.pets = pets.map((p, i) => ({ uid: 'p' + i, kind: p.kind, rarity: p.rarity as never, obtainedAt: 0, awaken: p.awaken }));
+      dr.player.petSlots = pets.length - 1;
+      dr.player.activePet = 'p0';
+      dr.player.subPets = dr.pets.slice(1).map((p) => p.uid);
     });
     const d = deriveStats(s);
     const skills = getCharacter('swordsman').skills.filter((x) => x.power).sort((a, c) => (c.power || 0) * (c.hits || 1) - (a.power || 0) * (a.hits || 1));
@@ -342,7 +347,7 @@ describe('Balance patch: pets support the hero', () => {
     return { hero, pet };
   }
 
-  it('even ★5 GOD / World Creator parties deal less than the hero', () => {
+  it('★5 GOD / World Creator parties deal a real share of the damage, but less than the hero', () => {
     for (const party of [
       [{ kind: 'god' as const, rarity: GOD_RARITY, awaken: 5 }],
       [{ kind: 'creator' as const, rarity: CREATOR_RARITY, awaken: 5 }],
@@ -353,7 +358,9 @@ describe('Balance patch: pets support the hero', () => {
       ],
     ]) {
       const { hero, pet } = split(party);
-      expect(pet, party.map((p) => p.kind).join('+')).toBeLessThan(hero);
+      const name = party.map((p) => p.kind).join('+');
+      expect(pet, name).toBeLessThan(hero);
+      expect(pet / (hero + pet), name).toBeGreaterThan(0.15); // …but still a real share of the damage
     }
   });
 
@@ -367,6 +374,6 @@ describe('Balance patch: pets support the hero', () => {
       expect(pass[i]).toBeGreaterThan(pass[i - 1]);
       expect(acts[i]).toBeLessThanOrEqual(pass[i]); // actions grow slower than passives
     }
-    expect(PET_ACT_MULT.divine).toBeLessThanOrEqual(8);
+    expect(PET_ACT_MULT.divine).toBeLessThanOrEqual(PET_GRADE_MULT.divine / 2);
   });
 });

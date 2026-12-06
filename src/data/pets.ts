@@ -50,9 +50,32 @@ export const isTopPet = (kind: PetKind) => !!(PETS[kind].god || PETS[kind].creat
 /**
  * Passive multiplier per grade (stat bonuses).
  * Balance patch: pets were stronger than the hero — the top grades are compressed
- * (Universal ×20 → ×9, GOD ×30 → ×12, Divine ×60 → ×18).
+ * (Universal ×20 → ×14, GOD ×30 → ×20, Divine ×60 → ×32; a first pass went too far).
  */
 export const PET_GRADE_MULT: Record<PetRarity, number> = {
+  common: 1,
+  uncommon: 1.45,
+  rare: 2.05,
+  epic: 2.85,
+  legendary: 3.9,
+  mythic: 5.2,
+  s: 5.7,
+  ss: 6.2,
+  sss: 6.7,
+  ultra: 7.2,
+  secret: 7.7,
+  supersecret: 10,
+  universal: 14,
+  god: 20,
+  divine: 32,
+};
+
+/**
+ * Action multiplier per grade: the pet's attack, heal and MP restore (turn action and
+ * awakening skill). Flatter than the passive curve so pets support the hero instead
+ * of out-damaging them (Universal ×9, GOD ×11, Divine ×14).
+ */
+export const PET_ACT_MULT: Record<PetRarity, number> = {
   common: 1,
   uncommon: 1.4,
   rare: 1.9,
@@ -66,31 +89,8 @@ export const PET_GRADE_MULT: Record<PetRarity, number> = {
   secret: 5.5,
   supersecret: 7,
   universal: 9,
-  god: 12,
-  divine: 18,
-};
-
-/**
- * Action multiplier per grade: the pet's attack, heal and MP restore (turn action and
- * awakening skill). Flatter than the passive curve so pets support the hero instead
- * of out-damaging them (Universal ×5.4, GOD ×6.5, Divine ×8).
- */
-export const PET_ACT_MULT: Record<PetRarity, number> = {
-  common: 1,
-  uncommon: 1.3,
-  rare: 1.6,
-  epic: 2,
-  legendary: 2.5,
-  mythic: 3,
-  s: 3.2,
-  ss: 3.4,
-  sss: 3.6,
-  ultra: 3.8,
-  secret: 4,
-  supersecret: 4.6,
-  universal: 5.4,
-  god: 6.5,
-  divine: 8,
+  god: 11,
+  divine: 14,
 };
 
 /** Highest grade an elemental spirit can be merged to (above Mythic belongs to Angel / Devil). */
@@ -182,43 +182,43 @@ export const PETS: Record<PetKind, PetDef> = {
     kind: 'salamander', name: 'Salamander', title: '불의 정령', en: 'Salamander', element: '불', color: '#ff6b35',
     desc: '불꽃 속을 헤엄치는 불의 정령. 적을 태운다.',
     passive: { fireDmg: 2, dmg: 1 }, action: { attack: 0.08, type: 'fire' }, actionText: '불꽃 숨결',
-    awaken: { name: '홍련 폭풍', attack: 0.16, type: 'fire', burnPct: 20 },
+    awaken: { name: '홍련 폭풍', attack: 0.2, type: 'fire', burnPct: 25 },
   },
   bell: {
     kind: 'bell', name: 'Bell', title: '바람의 정령', en: 'Bell', element: '바람', color: '#63e6be',
     desc: '방울 소리와 함께 나타나는 바람의 정령. 날쌔게 몰아친다.',
     passive: { crit: 0.8, dodge: 0.5 }, action: { attack: 0.045, hits: 2, type: 'phys' }, actionText: '돌풍 연타',
-    awaken: { name: '천공 난무', attack: 0.045, hits: 5, type: 'phys' },
+    awaken: { name: '천공 난무', attack: 0.055, hits: 5, type: 'phys' },
   },
   yami: {
     kind: 'yami', name: 'Yami', title: '어둠의 정령', en: 'Yami', element: '어둠', color: '#7950f2',
     desc: '그림자에 숨어 사는 어둠의 정령. 생명력을 빨아들인다.',
     passive: { critDmg: 3, lifesteal: 0.3 }, action: { attack: 0.07, type: 'poison', drainPct: 50 }, actionText: '그림자 흡수',
-    awaken: { name: '심연의 포식', attack: 0.14, type: 'poison', drainPct: 100 },
+    awaken: { name: '심연의 포식', attack: 0.18, type: 'poison', drainPct: 100 },
   },
   licht: {
     kind: 'licht', name: 'Licht', title: '빛의 정령', en: 'Licht', element: '빛', color: '#ffe066',
     desc: '새벽빛을 머금은 빛의 정령. 마력을 채워 준다.',
     passive: { holyDmg: 2, mpPct: 2 }, action: { attack: 0.03, type: 'holy', mpPct: 1.2 }, actionText: '빛의 축복',
-    awaken: { name: '여명의 찬가', attack: 0.08, type: 'holy', mpPct: 3, healPct: 1 },
+    awaken: { name: '여명의 찬가', attack: 0.1, type: 'holy', mpPct: 3, healPct: 1 },
   },
   zagred: {
     kind: 'zagred', name: 'Zagred', title: '파괴의 정령', en: 'Zagred', element: '파괴', color: '#e03131',
     desc: '모든 것을 부수는 파괴의 정령. 한 방이 무겁다.',
     passive: { pierce: 1.2, dmg: 1 }, action: { attack: 0.11, type: 'phys' }, actionText: '파쇄의 일격',
-    awaken: { name: '종말의 일격', attack: 0.26, type: 'phys', pierce: 0.5, defDown: 25 },
+    awaken: { name: '종말의 일격', attack: 0.32, type: 'phys', pierce: 0.5, defDown: 25 },
   },
   angel: {
     kind: 'angel', name: '천사', title: '시크릿 · 천상의 존재', en: 'Angel', element: '천상', color: '#fff3bf', secret: true,
     desc: '물·바람·빛의 신화 정령이 하나가 되어 내려온 천사. 지키고, 치유하고, 심판한다.',
     passive: { hpPct: 1.5, mpPct: 2, holyDmg: 2, crit: 0.8, dodge: 0.5 }, action: { attack: 0.08, type: 'holy', healPct: 1.2, mpPct: 0.8 }, actionText: '천상의 심판',
-    awaken: { name: '대천사의 심판', attack: 0.2, type: 'holy', healPct: 2, cleanse: true },
+    awaken: { name: '대천사의 심판', attack: 0.25, type: 'holy', healPct: 2, cleanse: true },
   },
   devil: {
     kind: 'devil', name: '악마', title: '시크릿 · 마계의 존재', en: 'Devil', element: '마계', color: '#c92a2a', secret: true,
     desc: '불·어둠·파괴의 신화 정령이 하나가 되어 깨어난 악마. 모든 것을 불태우고 삼킨다.',
     passive: { fireDmg: 2, critDmg: 3, pierce: 1.2, dmg: 2, lifesteal: 0.3 }, action: { attack: 0.14, type: 'fire', drainPct: 30 }, actionText: '지옥의 업화',
-    awaken: { name: '마왕의 업화', attack: 0.29, type: 'fire', drainPct: 50, burnPct: 20 },
+    awaken: { name: '마왕의 업화', attack: 0.36, type: 'fire', drainPct: 50, burnPct: 25 },
   },
   // GOD: every pet's passives and actions in one, all stronger (× GOD grade 30).
   god: {
@@ -230,9 +230,9 @@ export const PETS: Record<PetKind, PetDef> = {
       crit: 1, critDmg: 4, pierce: 1, lifesteal: 0.4, dodge: 0.6, dmgReduce: 0.5,
       goldBonus: 2, expBonus: 1,
     },
-    action: { attack: 0.05, hits: 5, types: GOD_TYPES, healPct: 1.2, mpPct: 1, drainPct: 60 },
+    action: { attack: 0.055, hits: 5, types: GOD_TYPES, healPct: 1.2, mpPct: 1, drainPct: 60 },
     actionText: '창세의 권능',
-    awaken: { name: '천지개벽 — 신의 심판', attack: 0.05, hits: 7, types: GOD_TYPES, pierce: 0.4, burnPct: 15, defDown: 30, drainPct: 100, healPct: 1.5, mpPct: 1.5, cleanse: true },
+    awaken: { name: '천지개벽 — 신의 심판', attack: 0.065, hits: 7, types: GOD_TYPES, pierce: 0.4, burnPct: 20, defDown: 30, drainPct: 100, healPct: 2, mpPct: 2, cleanse: true },
   },
   // WORLD CREATOR: above GOD in every way (× Divine grade 60) + one revival per battle.
   creator: {
@@ -244,9 +244,9 @@ export const PETS: Record<PetKind, PetDef> = {
       crit: 1.2, critDmg: 6, pierce: 1.2, lifesteal: 0.5, dodge: 0.5, dmgReduce: 0.6, mpSave: 0.5,
       goldBonus: 3, expBonus: 2,
     },
-    action: { attack: 0.035, hits: 7, types: GOD_TYPES, healPct: 1.2, mpPct: 1, drainPct: 100 },
+    action: { attack: 0.045, hits: 7, types: GOD_TYPES, healPct: 1.2, mpPct: 1, drainPct: 100 },
     actionText: '빛과 어둠의 창조',
-    awaken: { name: '태초의 빛과 어둠 — 세계 재창조', attack: 0.04, hits: 9, types: GOD_TYPES, pierce: 0.5, burnPct: 20, defDown: 40, drainPct: 150, healPct: 1.5, mpPct: 1.5, cleanse: true },
+    awaken: { name: '태초의 빛과 어둠 — 세계 재창조', attack: 0.055, hits: 9, types: GOD_TYPES, pierce: 0.5, burnPct: 25, defDown: 40, drainPct: 150, healPct: 2, mpPct: 2, cleanse: true },
   },
 };
 
