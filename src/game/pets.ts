@@ -1,11 +1,11 @@
 import { ITEMS } from '../data/items';
 import type { PetKind, PetRarity } from '../data/pets';
-import { CHAR_GACHA, ELEMENTAL_PETS, GOD_FUSION, godFusionGathered, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
+import { CHAR_GACHA, CREATOR_RARITY, ELEMENTAL_PETS, GOD_DUST, GOD_FUSION, godFusionGathered, isTopPet, nextPetRarity, PET_FUSIONS, PET_GACHA, PET_MERGE_COUNT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, PETS } from '../data/pets';
 import type { Ctx } from './core';
 import { GameError, gainGold, plain, removeEntry, sfx, spendGems, spendGold, toast } from './core';
 import { CHARACTERS, FORM_SHARDS, fullName, getCharacter, isFormId, WITCH } from '../data/characters';
 import { charSummonPool } from './evolution';
-import { pick, uid as makeUid, weighted } from './rng';
+import { pick, randInt, uid as makeUid, weighted } from './rng';
 import { pushHistory } from './shop';
 import { withBulkPremium } from '../data/world';
 import type { GachaRecord, GameState, PetEntry, Rarity } from './types';
@@ -17,9 +17,9 @@ import { AWAKEN_MAX, AWAKEN_MIN_RARITY, AWAKEN_STONE, awakenCost, awakenLevel, E
 // and the two new summon banners (pets, characters).
 // ─────────────────────────────────────────────────────────────
 
-/** "신화 Undine" — the GOD is just "GOD" (its grade and name are the same word). */
+/** "신화 Undine" — the GOD is just "GOD", the World Creator just "세계의 창시자" (one of a kind). */
 export function petLabel(p: Pick<PetEntry, 'kind' | 'rarity'>) {
-  return PETS[p.kind].god ? PETS[p.kind].name : `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
+  return isTopPet(p.kind) ? PETS[p.kind].name : `${PET_RARITY_INFO[p.rarity].ko} ${PETS[p.kind].name}`;
 }
 
 export function addPet(s: GameState, ctx: Ctx | null, kind: PetKind, rarity: PetRarity, awaken = 0): PetEntry {
@@ -347,6 +347,50 @@ export function fuseGod(s: GameState, ctx: Ctx): PetEntry {
   s.stats.petMerges += 1;
   s.stats.godFusions = (s.stats.godFusions || 0) + 1;
   toast(ctx, 'item', '✦ GOD DESCENDS ✦', `창세의 신 GOD 강림!! (유니버셜 시크릿 천사 ×3 + 악마 ×3)`);
+  sfx(ctx, 'godDescend');
+  return pet;
+}
+
+// ── God dust (신의 가루) → World Creator (세계의 창시자) ──────
+/** Why this pet can't be dismantled into god dust right now (null = it can). */
+export function dismantleBlocker(p: PetEntry): string | null {
+  if (p.kind !== GOD_FUSION.result) return 'GOD 펫만 분해할 수 있어요.';
+  const lv = awakenLevel(p);
+  if (lv < GOD_DUST.awaken) return `${GOD_DUST.awaken}단계까지 각성한 GOD만 분해할 수 있어요. (지금 ${lv}단계)`;
+  if (p.locked) return '잠긴 펫이에요. 잠금을 풀고 분해하세요.';
+  return null;
+}
+
+export interface DismantleResult {
+  dust: number;
+  total: number;
+}
+
+/** Dismantles a ★5-awakened GOD: it is gone for good, 1–3 god dust drop. */
+export function dismantleGod(s: GameState, ctx: Ctx, uid: string): DismantleResult {
+  const p = s.pets.find((x) => x.uid === uid);
+  if (!p) throw new GameError('펫을 찾을 수 없습니다.');
+  const why = dismantleBlocker(p);
+  if (why) throw new GameError(why);
+  if (deployedUids(s).includes(uid)) removeDeployedPet(s, ctx, uid);
+  s.pets = s.pets.filter((x) => x.uid !== uid);
+  const dust = randInt(ctx.rng, GOD_DUST.min, GOD_DUST.max);
+  s.player.godDust = (s.player.godDust || 0) + dust;
+  s.stats.godsDismantled = (s.stats.godsDismantled || 0) + 1;
+  toast(ctx, 'item', '✦ 신의 가루 ✦', `GOD가 빛의 가루가 되어 흩어졌어요… 신의 가루 +${dust} (보유 ${s.player.godDust}/${GOD_DUST.creatorCost})`);
+  sfx(ctx, 'explode');
+  return { dust, total: s.player.godDust };
+}
+
+/** 150 god dust → the World Creator (Divine grade). Returns the new pet. */
+export function createWorldCreator(s: GameState, ctx: Ctx): PetEntry {
+  const have = s.player.godDust || 0;
+  if (have < GOD_DUST.creatorCost) throw new GameError(`신의 가루가 부족해요. (${have}/${GOD_DUST.creatorCost}) 5단계까지 각성한 GOD를 분해하면 1~3개씩 얻어요.`);
+  s.player.godDust = have - GOD_DUST.creatorCost;
+  const pet = addPet(s, ctx, 'creator', CREATOR_RARITY);
+  pet.locked = true;
+  s.stats.creatorsMade = (s.stats.creatorsMade || 0) + 1;
+  toast(ctx, 'item', '✦ WORLD CREATOR ✦', '신의 가루 150개가 모여… 세계의 창시자가 태어났어요!!');
   sfx(ctx, 'godDescend');
   return pet;
 }

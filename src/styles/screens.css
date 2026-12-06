@@ -1767,7 +1767,8 @@
 .gcard.rc-ultra.open .gcard-front,
 .gcard.rc-secret.open .gcard-front,
 .gcard.rc-supersecret.open .gcard-front,
-.gcard.rc-universal.open .gcard-front {
+.gcard.rc-universal.open .gcard-front,
+.gcard.rc-divine.open .gcard-front {
   animation: pulseGlow 1.2s infinite;
   --glow: var(--rc);
 }
@@ -4799,4 +4800,238 @@ body.reduce-motion .fusion-box {
   right: -5px;
   bottom: -4px;
   font-size: 10px;
+}
+
+/* ══ DIVINE (디바인) gear fusion + World Creator ══════════════
+   Light and dark together: white-gold on one side, crimson-black on the other. */
+.tab.divine-tab {
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(255, 156, 242, 0.55);
+}
+.divine-dot {
+  display: inline-block;
+  min-width: 14px;
+  padding: 0 3px;
+  margin-left: 2px;
+  font-size: 9px;
+  line-height: 14px;
+  color: #1a0b14;
+  background: linear-gradient(90deg, #fff6d6, #ff9cf2);
+  box-shadow: 0 0 6px rgba(255, 156, 242, 0.9);
+}
+.divine-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.divine-slots {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.divine-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  background: #0a0614;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.divine-slot.on {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 224, 102, 0.08) 48%, rgba(163, 18, 58, 0.25) 52%, rgba(43, 10, 26, 0.5));
+  box-shadow: inset 0 0 0 2px #ff9cf2, 0 0 10px rgba(255, 156, 242, 0.45);
+}
+.divine-slot.ready {
+  animation: divineAura 2.2s linear infinite;
+}
+.divine-slot-ico {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.divine-bench {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px;
+  background: radial-gradient(circle at 25% 50%, rgba(255, 240, 180, 0.16), transparent 55%), radial-gradient(circle at 80% 50%, rgba(163, 18, 58, 0.28), transparent 55%), #070a1e;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+.divine-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 420px;
+  justify-content: center;
+}
+.divine-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.divine-part.miss .slot {
+  filter: grayscale(1) brightness(0.45);
+}
+.divine-part-n {
+  color: var(--dim);
+}
+.divine-part.ok .divine-part-n {
+  color: #ffe98a;
+}
+.divine-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: cursorBounce 0.8s ease-in-out infinite;
+}
+.divine-out {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.divine-out-ico:not(.ready) .slot {
+  filter: grayscale(0.7) brightness(0.6);
+}
+.divine-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: #0a0614;
+  box-shadow: inset 0 0 0 1px rgba(255, 156, 242, 0.35);
+}
+.kind-line.divine-line {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.08), rgba(255, 224, 102, 0.06) 48%, rgba(163, 18, 58, 0.16) 52%, rgba(43, 10, 26, 0.3));
+  box-shadow: inset 0 0 0 1px rgba(255, 156, 242, 0.5);
+}
+.btn.divine-btn:not(:disabled) {
+  background: linear-gradient(90deg, #fff6d6, #ffd43b 45%, #ff3d6e 55%, #6b1530);
+  color: #1a0b14;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  animation: divineAura 2.2s linear infinite;
+}
+/* the Divine ceremony re-colours the GOD / evolution reveal: light left, dark right */
+.divine-reveal .gr-bg {
+  background: radial-gradient(circle at 50% 45%, rgba(255, 246, 214, 0.55) 0%, transparent 40%), linear-gradient(90deg, #f6ecd2 0%, #6b5a2e 30%, #120714 50%, #3d0716 70%, #12030a 100%);
+}
+.divine-reveal .gr-rays {
+  background: repeating-conic-gradient(from 0deg, rgba(255, 233, 138, 0.55) 0deg 4deg, transparent 4deg 12deg, rgba(255, 45, 85, 0.45) 12deg 15deg, transparent 15deg 26deg);
+}
+.divine-reveal .gr-title {
+  background: linear-gradient(90deg, #ffffff, #ffe98a, #ff9cf2, #ff2d55, #8f3dff, #ffe98a, #ffffff);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 6px #ff9cf2) drop-shadow(0 0 18px #ffe066);
+}
+.divine-reveal-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 150px;
+}
+.divine-reveal-item .asc-holo {
+  width: 120px !important;
+  height: 120px !important;
+}
+@media (max-width: 560px) {
+  .divine-slots {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* World Creator (세계의 창시자): Divine pet card, icon halo, forge window */
+.pet-card.pr-divine.asc,
+.pet-portrait.pr-divine.asc {
+  --g1: #ffffff;
+  --g2: #ffe066;
+  --g3: #ff9cf2;
+  --g4: #ff2d55;
+  --g5: #8f3dff;
+  --spin: 1s;
+  --glow: rgba(255, 156, 242, 1);
+  --abg: radial-gradient(1px 1px at 20% 26%, #fff, transparent), radial-gradient(1px 1px at 78% 22%, #ff9cf2, transparent), radial-gradient(1px 1px at 70% 80%, #fff, transparent),
+    radial-gradient(circle at 50% 44%, rgba(255, 246, 214, 0.5), transparent 55%), linear-gradient(90deg, rgba(255, 255, 255, 0.24), rgba(255, 224, 102, 0.14) 48%, rgba(163, 18, 58, 0.4) 52%, rgba(43, 10, 26, 0.6)), #0c0610;
+  animation: divineAura 2.2s linear infinite;
+}
+.pet-card.pr-divine.asc::after,
+.pet-portrait.pr-divine.asc::after {
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px #fff6d6, inset 0 0 0 3px #ffc400, inset 0 0 0 4px #000, inset 0 0 16px rgba(255, 156, 242, 0.5);
+}
+.pet-card.pr-divine .pet-card-r {
+  font-weight: 700;
+  color: #fff6d6;
+  text-shadow: 0 0 3px #ff2d55, 1px 1px 0 #000;
+}
+.creator-ico .god-ico-halo {
+  background: conic-gradient(#ffffff, #ffe066, #ffffff, #ff9cf2, #ff2d55, #2b0a1a, #8f3dff, #ff2d55, #ffe066, #ffffff);
+  filter: drop-shadow(0 0 3px rgba(255, 156, 242, 0.95));
+  animation-duration: 3s;
+}
+.creator-ico > img {
+  animation: creatorIcoGlow 2.4s ease-in-out infinite;
+}
+@keyframes creatorIcoGlow {
+  0%, 100% { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 5px rgba(255, 233, 138, 0.95)); }
+  50% { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 8px rgba(255, 45, 85, 0.9)) drop-shadow(0 0 14px rgba(143, 61, 255, 0.6)); }
+}
+.creator-note {
+  color: #fff6d6;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14), rgba(255, 224, 102, 0.1) 48%, rgba(163, 18, 58, 0.22) 52%, rgba(43, 10, 26, 0.35));
+  box-shadow: inset 0 0 0 1px rgba(255, 156, 242, 0.55);
+}
+.creator-win {
+  position: relative;
+}
+.creator-win.ready {
+  animation: divineAura 2.2s linear infinite;
+}
+.creator-forge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px;
+  margin-bottom: 8px;
+  background: radial-gradient(circle at 25% 50%, rgba(255, 240, 180, 0.16), transparent 55%), radial-gradient(circle at 80% 50%, rgba(163, 18, 58, 0.3), transparent 55%), #070a1e;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.creator-dust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.creator-bar {
+  display: block;
+  width: 150px;
+  height: 8px;
+  background: #1a0f22;
+  box-shadow: inset 0 0 0 1px #000, 0 0 0 1px rgba(255, 233, 138, 0.4);
+}
+.creator-bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #fff6d6, #ffe066, #ff9cf2);
+  box-shadow: 0 0 6px rgba(255, 233, 138, 0.9);
+}
+body.reduce-motion .creator-ico > img,
+body.reduce-motion .creator-win.ready,
+body.reduce-motion .asc-divine,
+body.reduce-motion .divine-slot.ready,
+body.reduce-motion .btn.divine-btn {
+  animation: none;
 }

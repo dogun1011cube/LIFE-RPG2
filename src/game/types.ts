@@ -8,7 +8,9 @@ import type { PetKind, PetRarity } from '../data/pets';
 /**
  * Item / pet grades, low → high. Above Mythic: S, SS, SSS, Ultra S, Secret,
  * Super Secret and Universal Secret (only through synthesis, plus a tiny chance
- * of S / SS in the equipment summon).
+ * of S / SS in the equipment summon). Divine sits above them all: it never comes
+ * from the normal 3 → 1 synthesis, only from fusing every Universal Secret piece
+ * of a slot (src/game/divine.ts) — and the World Creator pet carries it too.
  */
 export type Rarity =
   | 'common'
@@ -23,16 +25,21 @@ export type Rarity =
   | 'ultra'
   | 'secret'
   | 'supersecret'
-  | 'universal';
-export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal'];
-/** Grades above Mythic. */
+  | 'universal'
+  | 'divine';
+export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal', 'divine'];
+/** Grades above Mythic reached by the normal synthesis ladder (S … Universal Secret). */
 export const ASCENDED_RARITIES: Rarity[] = ['s', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal'];
+/** Top of the normal 3 → 1 synthesis ladder. */
 export const TOP_RARITY: Rarity = 'universal';
+/** The grade above everything: full-set fusion of Universal Secret gear (and the World Creator pet). */
+export const DIVINE_RARITY: Rarity = 'divine';
+export const isDivine = (r: string) => r === DIVINE_RARITY;
 export const rarityRank = (r: Rarity) => RARITIES.indexOf(r);
-/** True for the grades above Mythic (S … Universal Secret). */
+/** True for the grades above Mythic (S … Universal Secret, Divine). */
 export const isAscended = (r: Rarity) => RARITIES.indexOf(r) > RARITIES.indexOf('mythic');
 /** Grades whose icons get the animated holographic layer. */
-export const HOLO_RARITIES: Rarity[] = ['ultra', 'secret', 'supersecret', 'universal'];
+export const HOLO_RARITIES: Rarity[] = ['ultra', 'secret', 'supersecret', 'universal', 'divine'];
 /** True for Mythic and every grade above it. */
 export const isMythicPlus = (r: Rarity) => RARITIES.indexOf(r) >= RARITIES.indexOf('mythic');
 
@@ -64,7 +71,8 @@ export type IconId =
   | 'helmet' | 'armor' | 'robe' | 'gloves' | 'boots'
   | 'ring' | 'amulet' | 'charm' | 'hourglass' | 'seal'
   | 'potion' | 'ether' | 'elixir' | 'scroll' | 'bomb' | 'flask'
-  | 'chest' | 'rune' | 'socket' | 'star' | 'petslot' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person';
+  | 'chest' | 'rune' | 'socket' | 'star' | 'petslot' | 'awaken' | 'ticket' | 'cape' | 'crown' | 'aura' | 'gem' | 'coin' | 'drink' | 'person'
+  | 'div_weapon' | 'div_helmet' | 'div_armor' | 'div_gloves' | 'div_boots' | 'div_relic' | 'goddust';
 
 /** Flat bonus block used by equipment and derived stats. */
 export interface StatBlock {
@@ -125,6 +133,12 @@ export interface ItemDef {
   material?: ArmorMaterial;
   /** Accessory kind — grants a fixed passive. */
   accKind?: AccessoryKind;
+  /** Divine weapon: carries the passives of every weapon kind at once. */
+  kinds?: WeaponKind[];
+  /** Divine armor piece: counts as one piece of every armor material for set bonuses. */
+  materials?: ArmorMaterial[];
+  /** Divine accessory: carries the passives of every accessory kind at once. */
+  accKinds?: AccessoryKind[];
   rarity: Rarity;
   /** Shop price (also the base value for selling / upgrading). */
   price: number;
@@ -260,6 +274,8 @@ export interface PlayerState {
    * its materials (3 Universal Angels + 3 Universal Devils) — hidden until then.
    */
   godFusionOpen: boolean;
+  /** God dust (신의 가루): 1–3 per dismantled ★5 GOD; 150 make the World Creator. */
+  godDust: number;
   /** Set by the admin "max out" tool — shows the top rank. */
   adminMaxed?: boolean;
   studyBuff: { expPct: number; goldPct: number };
@@ -292,6 +308,9 @@ export interface LifetimeStats {
   petMerges: number;
   /** Divine fusions (GOD pets made). */
   godFusions: number;
+  /** GOD pets dismantled into god dust / World Creators made from it. */
+  godsDismantled: number;
+  creatorsMade: number;
   /** Gems bought with gold / spent in the gem shop. */
   gemsBought: number;
   gemsSpent: number;

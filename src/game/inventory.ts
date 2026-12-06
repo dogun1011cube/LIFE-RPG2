@@ -312,12 +312,14 @@ export const SYNTH_COST: Record<Rarity, number> = {
   secret: goldPrice(5_000_000),
   supersecret: goldPrice(15_000_000),
   universal: 0,
+  divine: 0,
 };
 export const SYNTH_GREAT_CHANCE = 0.1;
 
+/** Next grade of the normal 3 → 1 ladder (stops at Universal Secret; Divine has its own fusion). */
 export function nextRarity(r: Rarity): Rarity | null {
   const i = RARITIES.indexOf(r);
-  return i >= 0 && i < RARITIES.length - 1 ? RARITIES[i + 1] : null;
+  return i >= 0 && i < RARITIES.indexOf(TOP_RARITY) ? RARITIES[i + 1] : null;
 }
 
 /** uids of the equipped entries. */
@@ -327,7 +329,7 @@ export function equippedUids(s: GameState): Set<string> {
 
 function isSynthMaterial(e: InventoryEntry, equipped: Set<string>, rarity?: Rarity) {
   const d = getItem(e.itemId);
-  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && !isInvested(e) && (!rarity || d.rarity === rarity) && d.rarity !== TOP_RARITY;
+  return d.category === 'equipment' && !equipped.has(e.uid) && !e.locked && !isInvested(e) && (!rarity || d.rarity === rarity) && RARITIES.indexOf(d.rarity) < RARITIES.indexOf(TOP_RARITY);
 }
 
 /** Equipment entries that can be used as synthesis material. */

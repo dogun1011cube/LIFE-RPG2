@@ -26,7 +26,7 @@ import { ICON_ALIAS, ICONS } from '../render/sprites';
 import { rankAtLeast } from '../data/ranks';
 import { dropRarityWeights, rollItemOfRarity } from './loot';
 import { addPet, charGachaPull, charShards, checkPetMerge, fusePets, lockedCharacters, mergeAllPets, mergeAllTrios, mergePets, petGachaPull, setActivePet, unlockCharacter } from './pets';
-import { CHAR_GACHA, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
+import { CHAR_GACHA, nextPetRarity, PET_GACHA, PET_GRADE_MULT, PET_RARITIES, petPassive } from '../data/pets';
 import { ADMIN_MAX_GEMS, ADMIN_MAX_GOLD, ADMIN_MAX_LEVEL, adminMaxOut } from './admin';
 import { AWAKEN_MAX, GEM_RATE, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, STAR_MAX, awakenLevel, runeId } from '../data/gems';
 import { deployedPets } from './pets';
@@ -516,8 +516,8 @@ describe('batch synthesis', () => {
 });
 
 describe('grades above Mythic (S … Universal Secret)', () => {
-  it('has 13 grades and 37 ascended pieces per new grade, with rising stats and prices', () => {
-    expect(RARITIES).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal']);
+  it('has 14 grades (Divine on top) and 37 ascended pieces per synthesis grade, with rising stats and prices', () => {
+    expect(RARITIES).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 's', 'ss', 'sss', 'ultra', 'secret', 'supersecret', 'universal', 'divine']);
     expect(RARITY_INFO.ultra.ko).toBe('울트라S');
     expect(RARITY_INFO.supersecret.ko).toBe('슈퍼 시크릿');
     expect(RARITY_INFO.universal.ko).toBe('유니버셜 시크릿');
@@ -878,7 +878,7 @@ describe('round 5: weapon kinds & many more weapons', () => {
       expect(list.some((w) => w.shop === 'weapons'), k).toBe(true);
     }
     for (const w of weapons) {
-      expect(w.kind, w.id).toBeTruthy();
+      expect(w.kind ?? w.kinds, w.id).toBeTruthy();
       expect(ICONS[w.icon] || ICON_ALIAS[w.icon], `${w.id} icon ${w.icon}`).toBeTruthy();
       expect(w.price, w.id).toBeGreaterThan(0);
       expect(w.level, w.id).toBeGreaterThan(0);
@@ -975,10 +975,10 @@ describe('round 6: armor materials, set bonuses, accessory kinds', () => {
     expect(gearOf('boots').length).toBeGreaterThanOrEqual(15);
     expect(gearOf('accessory').length).toBeGreaterThanOrEqual(45);
     for (const slot of ['helmet', 'armor', 'gloves', 'boots']) {
-      for (const it of gearOf(slot)) expect(it.material, it.id).toBeTruthy();
+      for (const it of gearOf(slot)) expect(it.material ?? it.materials, it.id).toBeTruthy();
       for (const m of ARMOR_MATERIAL_ORDER) expect(gearOf(slot).some((i) => i.material === m), `${slot}/${m}`).toBe(true);
     }
-    for (const it of gearOf('accessory')) expect(it.accKind, it.id).toBeTruthy();
+    for (const it of gearOf('accessory')) expect(it.accKind ?? it.accKinds, it.id).toBeTruthy();
     for (const k of ACC_KIND_ORDER) expect(gearOf('accessory').filter((i) => i.accKind === k).length, k).toBeGreaterThanOrEqual(5);
     for (const it of ITEMS.filter((i) => i.category === 'equipment')) {
       expect(ICONS[it.icon] || ICON_ALIAS[it.icon], `${it.id} icon ${it.icon}`).toBeTruthy();
@@ -1144,26 +1144,29 @@ describe('pets', () => {
     const { s: s1 } = run(s, (d, c) => mergeAllPets(d, c));
     const grades = s1.pets.map((p) => p.rarity).sort();
     expect(grades).toEqual(['common', 'mythic']); // the active common stays out of merging
-    // three mythics stay mythic with the default cap (kept for the Secret fusion) …
+    // three mythics stay mythic: Mythic is the spirits' top grade (kept for the Secret fusion) …
     const s2 = withPets([['licht', 'common'], ['bell', 'mythic'], ['bell', 'mythic'], ['bell', 'mythic']]);
     expect(mergeAllTrios(s2)).toBe(0);
+    expect(mergeAllTrios(s2, 'universal')).toBe(0);
     expect(() => run(s2, (d, c) => mergeAllPets(d, c))).toThrow();
-    // … and merge to S when the cap is raised
-    expect(mergeAllTrios(s2, 'ultra')).toBe(1);
-    const { s: s3 } = run(s2, (d, c) => mergeAllPets(d, c, 'ultra'));
-    expect(s3.pets.filter((p) => p.kind === 'bell').map((p) => p.rarity)).toEqual(['s']);
+    // … while Angels merge on when the cap is raised
+    const s3 = withPets([['licht', 'common'], ['angel', 'secret'], ['angel', 'secret'], ['angel', 'secret']]);
+    expect(mergeAllTrios(s3)).toBe(0);
+    expect(mergeAllTrios(s3, 'supersecret')).toBe(1);
+    const { s: s4 } = run(s3, (d, c) => mergeAllPets(d, c, 'supersecret'));
+    expect(s4.pets.filter((p) => p.kind === 'angel').map((p) => p.rarity)).toEqual(['supersecret']);
   });
 
-  it('spirits merge up to Ultra S; Angel / Devil merge Secret → Super Secret → Universal Secret', () => {
+  it('spirits merge up to Mythic; Angel / Devil merge Secret → Super Secret → Universal Secret', () => {
     const chain = (kind: string, from: Rarity) => {
       const s = withPets([['licht', 'common'], [kind, from], [kind, from], [kind, from]]);
       const ids = s.pets.filter((p) => p.kind === kind).map((p) => p.uid);
       return checkPetMerge(s, ids);
     };
-    expect(chain('undine', 'mythic')).toMatchObject({ ok: true, to: 's' });
-    expect(chain('undine', 's')).toMatchObject({ ok: true, to: 'ss' });
-    expect(chain('undine', 'sss')).toMatchObject({ ok: true, to: 'ultra' });
-    expect(chain('undine', 'ultra').ok).toBe(false); // spirits cap at Ultra S
+    expect(chain('undine', 'epic')).toMatchObject({ ok: true, to: 'legendary' });
+    expect(chain('undine', 'legendary')).toMatchObject({ ok: true, to: 'mythic' });
+    expect(chain('undine', 'mythic').ok).toBe(false); // spirits cap at Mythic
+    expect(nextPetRarity('mythic', 'zagred')).toBeNull();
     expect(chain('angel', 'secret')).toMatchObject({ ok: true, to: 'supersecret' });
     expect(chain('devil', 'supersecret')).toMatchObject({ ok: true, to: 'universal' });
     expect(chain('devil', 'universal').ok).toBe(false);
@@ -1260,24 +1263,25 @@ describe('admin: max out', () => {
     expect(s.ownedCharacters.length).toBe(CHARACTERS.length + 6);
     expect(s.player.activeCharacter).toBe('witch');
     for (const c of CHARACTERS) expect(s.charStage[c.id]).toBe(4);
-    // pets: GOD leads, the Universal Angel & Devil fill both party slots, all fully awakened
+    // pets: the World Creator leads, GOD and the Universal Angel fill both party slots, all fully awakened
     expect(s.player.petSlots).toBe(PET_SLOT_MAX);
     expect(deployedPets(s).map((p) => [p.kind, p.rarity])).toEqual([
+      ['creator', 'divine'],
       ['god', 'god'],
       ['angel', 'universal'],
-      ['devil', 'universal'],
     ]);
     expect(s.player.godFusionOpen).toBe(true);
-    expect(s.pets.some((p) => p.kind === 'undine' && p.rarity === 'ultra')).toBe(true);
+    expect(s.pets.some((p) => p.kind === 'devil' && p.rarity === 'universal')).toBe(true);
+    expect(s.pets.some((p) => p.kind === 'undine' && p.rarity === 'mythic')).toBe(true);
     for (const p of s.pets) expect(awakenLevel(p)).toBe(AWAKEN_MAX);
-    // gear: Universal Secret, +10 ★5, every socket (extra ones too) holding a tier-V rune
+    // gear: Divine, +10 ★5, every socket (extra ones too) holding a tier-V rune
     const weapon = s.inventory.find((e) => e.uid === s.player.equipment.weapon)!;
     expect(weapon.plus).toBe(10);
-    expect(getItem(weapon.itemId).rarity).toBe('universal');
+    expect(getItem(weapon.itemId).rarity).toBe('divine');
     const runesUsed = new Set<string>();
     for (const pos of ['weapon', 'helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const) {
       const e = s.inventory.find((x) => x.uid === s.player.equipment[pos])!;
-      expect(getItem(e.itemId).rarity).toBe('universal');
+      expect(getItem(e.itemId).rarity).toBe('divine');
       expect(starOf(e)).toBe(STAR_MAX);
       expect(e.runeSlots).toBe(RUNE_EXTRA_MAX);
       expect(e.runes!.length).toBe(runeSockets(getItem(e.itemId), e));

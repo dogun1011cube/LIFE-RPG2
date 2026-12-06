@@ -88,6 +88,7 @@ export const RUNE_SOCKETS: Partial<Record<Rarity, number>> = {
   secret: 3,
   supersecret: 3,
   universal: 3,
+  divine: 4,
 };
 
 /** Socket stones: extra rune sockets per piece of gear (any grade). */

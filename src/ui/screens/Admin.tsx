@@ -352,7 +352,7 @@ export function Admin() {
   const maxOut = async () => {
     const ok = await confirmDialog({
       title: '만렙 적용',
-      text: `이 계정을 최대치로 만듭니다.\n· 레벨 ${ADMIN_MAX_LEVEL} · 골드 ${ADMIN_MAX_GOLD.toLocaleString()} G · 에메랄드 ${ADMIN_MAX_GEMS.toLocaleString()}개 · 다이아몬드 ${ADMIN_MAX_DIAMONDS.toLocaleString()}개 · 탑 100층 · 랭크 SSS\n· 모든 캐릭터·외형, 유니버셜 시크릿 장비 풀세트 (+${MAX_PLUS} · 초월 ★${STAR_MAX} · 룬 칸 전부 확장 · ${RUNE_ROMAN[RUNE_TIERS - 1]}단계 룬)\n· 펫 동시 출전 칸 전부: GOD + 유니버셜 시크릿 천사·악마 출전, 울트라S 정령 6종 — 모두 각성 ${AWAKEN_MAX}단계\n공부 기록은 그대로 두고, 적용 전 상태는 설정 → 자동 백업에 보관합니다.`,
+      text: `이 계정을 최대치로 만듭니다.\n· 레벨 ${ADMIN_MAX_LEVEL} · 골드 ${ADMIN_MAX_GOLD.toLocaleString()} G · 에메랄드 ${ADMIN_MAX_GEMS.toLocaleString()}개 · 다이아몬드 ${ADMIN_MAX_DIAMONDS.toLocaleString()}개 · 탑 100층 · 랭크 SSS\n· 모든 캐릭터·외형, 디바인 장비 풀세트 (+${MAX_PLUS} · 초월 ★${STAR_MAX} · 룬 칸 전부 확장 · ${RUNE_ROMAN[RUNE_TIERS - 1]}단계 룬)\n· 펫 동시 출전 칸 전부: 세계의 창시자 + GOD + 유니버셜 시크릿 천사 출전, 악마·신화 정령 6종 — 모두 각성 ${AWAKEN_MAX}단계\n공부 기록은 그대로 두고, 적용 전 상태는 설정 → 자동 백업에 보관합니다.`,
       ok: '만렙 적용',
     });
     if (!ok) return;

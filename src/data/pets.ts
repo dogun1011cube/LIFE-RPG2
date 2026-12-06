@@ -1,29 +1,33 @@
 import type { AtkType } from './characters';
 import type { Rarity, StatBlock } from '../game/types';
-import { isAscended, RARITIES, TOP_RARITY } from '../game/types';
+import { DIVINE_RARITY, isAscended, RARITIES, TOP_RARITY } from '../game/types';
 import { RARITY_INFO } from './items';
 import { AWAKEN_POWER } from './gems';
 import { CHAR_SUMMON_RAISE, goldPrice } from './economy';
 
 // ─────────────────────────────────────────────────────────────
-// PETS — six elemental spirits + two Secret-grade fusions + GOD.
-//   • 3 pets of the same spirit and grade → 1 of the next grade (up to Ultra S)
+// PETS — six elemental spirits + two Secret-grade fusions + GOD + World Creator.
+//   • 3 pets of the same spirit and grade → 1 of the next grade (up to Mythic)
 //   • Mythic Undine + Bell + Licht        → Angel   (Secret)
 //   • Mythic Salamander + Yami + Zagred   → Devil   (Secret)
 //   • 3 Angels / 3 Devils of a grade      → next grade (up to Universal Secret)
-//   • 3 Universal Angels + 3 Universal Devils → GOD (its own GOD grade, the top)
+//   • 3 Universal Angels + 3 Universal Devils → GOD (its own GOD grade)
+//   • a GOD awakened to ★5, dismantled    → 1–3 god dust (the GOD is gone)
+//   • 150 god dust                        → World Creator (Divine grade, the top)
 // Deployed pets give a passive stat bonus and act every battle turn.
 // Effects scale with the grade (PET_GRADE_MULT).
 // ─────────────────────────────────────────────────────────────
 
-export type PetKind = 'undine' | 'salamander' | 'bell' | 'yami' | 'licht' | 'zagred' | 'angel' | 'devil' | 'god';
+export type PetKind = 'undine' | 'salamander' | 'bell' | 'yami' | 'licht' | 'zagred' | 'angel' | 'devil' | 'god' | 'creator';
 /**
  * Pets share the item grades (Secret and above are mostly for Angel / Devil),
  * plus one pet-only grade above Universal Secret: GOD (the GOD pet only).
+ * Divine (the top item grade) sits above GOD and belongs to the World Creator.
  */
 export type PetRarity = Rarity | 'god';
 export const GOD_RARITY = 'god' as const;
-export const PET_RARITIES: PetRarity[] = [...RARITIES, GOD_RARITY];
+export const CREATOR_RARITY = DIVINE_RARITY as PetRarity;
+export const PET_RARITIES: PetRarity[] = [...RARITIES.filter((r) => r !== DIVINE_RARITY), GOD_RARITY, CREATOR_RARITY];
 
 export const PET_RARITY_INFO: Record<PetRarity, { ko: string; en: string; short: string; color: string }> = {
   ...RARITY_INFO,
@@ -35,10 +39,13 @@ export function isPetAscended(r: PetRarity): boolean {
   return r === GOD_RARITY || isAscended(r);
 }
 
-/** Item grade used for the shared holo / shine effects (GOD uses the top item grade). */
+/** Item grade used for the shared holo / shine effects (GOD uses Universal Secret's, the Creator Divine's). */
 export function petFxRarity(r: PetRarity): Rarity {
   return r === GOD_RARITY ? TOP_RARITY : r;
 }
+
+/** True for the pets that never merge and are made by special fusions (GOD, World Creator). */
+export const isTopPet = (kind: PetKind) => !!(PETS[kind].god || PETS[kind].creator);
 
 /** Effect multiplier per grade. */
 export const PET_GRADE_MULT: Record<PetRarity, number> = {
@@ -56,10 +63,11 @@ export const PET_GRADE_MULT: Record<PetRarity, number> = {
   supersecret: 14,
   universal: 20,
   god: 30,
+  divine: 60,
 };
 
-/** Highest grade an elemental spirit can be merged to (Secret+ belongs to Angel / Devil). */
-export const ELEMENTAL_MAX_RARITY: PetRarity = 'ultra';
+/** Highest grade an elemental spirit can be merged to (above Mythic belongs to Angel / Devil). */
+export const ELEMENTAL_MAX_RARITY: PetRarity = 'mythic';
 /** Angel / Devil are born Secret and merge up to Universal Secret. */
 export const SECRET_PET_MIN_RARITY: PetRarity = 'secret';
 
@@ -99,8 +107,10 @@ export interface PetDef {
   awaken: PetAwakenSkill;
   /** Secret fusions only. */
   secret?: boolean;
-  /** The GOD pet (its own top grade; made only by the divine fusion). */
+  /** The GOD pet (its own GOD grade; made only by the divine fusion). */
   god?: boolean;
+  /** The World Creator (Divine grade, the top; made only from god dust). */
+  creator?: boolean;
 }
 
 /**
@@ -197,6 +207,33 @@ export const PETS: Record<PetKind, PetDef> = {
     actionText: '창세의 권능',
     awaken: { name: '천지개벽 — 신의 심판', attack: 0.12, hits: 7, types: GOD_TYPES, pierce: 0.8, burnPct: 40, defDown: 30, drainPct: 100, healPct: 3, mpPct: 3, cleanse: true },
   },
+  // WORLD CREATOR: above GOD in every way (× Divine grade 60) + one revival per battle.
+  creator: {
+    kind: 'creator', name: '세계의 창시자', title: '디바인 · 태초의 존재', en: 'World Creator', element: '태초', color: '#ff9cf2', secret: true, creator: true,
+    desc: '신의 가루 150개로 빚어낸, 세계를 처음 만든 존재. 한쪽엔 천사의 날개, 한쪽엔 악마의 날개를 달고 빛과 어둠의 구슬을 쥐고 있다.',
+    passive: {
+      hpPct: 4, mpPct: 4, defPct: 3, dmg: 5,
+      physDmg: 3, magicDmg: 3, fireDmg: 3, poisonDmg: 3, holyDmg: 3,
+      crit: 1.2, critDmg: 6, pierce: 1.2, lifesteal: 0.5, dodge: 0.5, dmgReduce: 0.6, mpSave: 0.5,
+      goldBonus: 3, expBonus: 2,
+    },
+    action: { attack: 0.08, hits: 7, types: GOD_TYPES, healPct: 1.2, mpPct: 1, drainPct: 100 },
+    actionText: '빛과 어둠의 창조',
+    awaken: { name: '태초의 빛과 어둠 — 세계 재창조', attack: 0.15, hits: 9, types: GOD_TYPES, pierce: 1, burnPct: 50, defDown: 40, drainPct: 150, healPct: 3, mpPct: 3, cleanse: true },
+  },
+};
+
+/** World Creator: once per battle, brings the player back with this % of max HP. */
+export const CREATOR_REVIVE_PCT = 100;
+
+/** God dust (신의 가루): from dismantling a fully awakened GOD; 150 make the World Creator. */
+export const GOD_DUST = {
+  /** Awakening level a GOD must reach before it can be dismantled. */
+  awaken: 5,
+  min: 1,
+  max: 3,
+  /** Dust needed for the World Creator. */
+  creatorCost: 150,
 };
 
 /** Attack type of hit `i` of a pet action / awakening skill. */
@@ -205,7 +242,7 @@ export function petHitType(a: Pick<PetAction, 'type' | 'types'>, i: number): Atk
 }
 
 export const ELEMENTAL_PETS: PetKind[] = ['undine', 'salamander', 'bell', 'yami', 'licht', 'zagred'];
-export const PET_ORDER: PetKind[] = [...ELEMENTAL_PETS, 'angel', 'devil', 'god'];
+export const PET_ORDER: PetKind[] = [...ELEMENTAL_PETS, 'angel', 'devil', 'god', 'creator'];
 
 /** Secret fusions: three different Mythic spirits → one Secret pet. */
 export const PET_FUSIONS: { result: PetKind; needs: PetKind[] }[] = [
@@ -322,12 +359,12 @@ export function godFusionVisible(s: { player: { godFusionOpen?: boolean }; pets:
 
 /**
  * Grade a trio of this pet merges into, or null at the cap:
- *   spirits: … → Mythic → S → SS → SSS → Ultra S (cap)
+ *   spirits: … → Legendary → Mythic (cap)
  *   Angel / Devil: Secret → Super Secret → Universal Secret (cap)
- *   GOD: never merges (it is the top).
+ *   GOD / World Creator: never merge.
  */
 export function nextPetRarity(r: PetRarity, kind?: PetKind): PetRarity | null {
-  if (r === GOD_RARITY || (kind && PETS[kind].god)) return null;
+  if (r === GOD_RARITY || r === CREATOR_RARITY || (kind && isTopPet(kind))) return null;
   const i = PET_RARITIES.indexOf(r);
   const secretKind = kind ? !!PETS[kind].secret : i >= PET_RARITIES.indexOf(SECRET_PET_MIN_RARITY);
   const cap = secretKind ? TOP_RARITY : ELEMENTAL_MAX_RARITY;

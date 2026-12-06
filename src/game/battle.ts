@@ -6,7 +6,7 @@ import { affinityMult, affinityOf, ATK_INFO, fullName, getCharacter, INFINITY_ST
 import { charSkillMult, stageSkills } from '../data/evolution';
 import type { BgId } from '../data/world';
 import type { PetAction, PetKind, PetRarity } from '../data/pets';
-import { petAction, petAwakenSkill, petHitType, PETS } from '../data/pets';
+import { CREATOR_REVIVE_PCT, petAction, petAwakenSkill, petHitType, PETS } from '../data/pets';
 import { AWAKEN_INTERVAL, awakenLevel } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
@@ -197,6 +197,8 @@ export interface BattlePlayer {
   variants?: number;
   /** Void already came back once this battle. */
   revived?: boolean;
+  /** The World Creator already re-created the player this battle. */
+  genesis?: boolean;
   /** HP at the end of the last rounds, newest last (Kang's timeline rewind). */
   hpLog?: number[];
 }
@@ -751,17 +753,37 @@ function traitsEndRound(b: BattleState, ev: BattleEvent[]) {
   p.hpLog = [...(p.hpLog ?? []), p.hp].slice(-3);
 }
 
-/** Void can't die once: the darkness reforms. Returns true if the player is (still / again) alive. */
+/**
+ * Second chances when the player falls: Void reforms once, then a deployed World
+ * Creator re-creates the player once (full HP). Returns true if the player is (still / again) alive.
+ */
 function voidRevive(b: BattleState, ev: BattleEvent[]) {
   const p = b.player;
   if (p.hp > 0) return true;
-  if (p.charId !== 'void' || p.revived) return false;
+  if (p.charId !== 'void' || p.revived) return creatorRevive(b, ev);
   p.revived = true;
   p.hp = Math.max(1, Math.round((p.maxHp * TRAIT.voidRevivePct) / 100));
   p.poison = null;
   p.curse = null;
   ev.push({ k: 'trait', kind: 'revive', pHp: p.hp });
   ev.push({ k: 'text', text: `불멸의 공허! 어둠 속에서 다시 태어났다! (HP ${TRAIT.voidRevivePct}%)`, tone: 'good' });
+  return true;
+}
+
+/** World Creator (deployed in any slot): once per battle, the fallen player is re-created at CREATOR_REVIVE_PCT % HP. */
+function creatorRevive(b: BattleState, ev: BattleEvent[]) {
+  const p = b.player;
+  if (p.genesis) return false;
+  const slot = (p.pets ?? []).findIndex((x) => PETS[x.kind]?.creator);
+  if (slot < 0) return false;
+  p.genesis = true;
+  p.hp = Math.max(1, Math.round((p.maxHp * CREATOR_REVIVE_PCT) / 100));
+  p.mp = p.maxMp;
+  p.poison = null;
+  p.curse = null;
+  ev.push({ k: 'petSkill', kind: p.pets![slot].kind, name: '창조의 가호', slot, level: p.pets![slot].awaken });
+  ev.push({ k: 'pHeal', hp: p.hp, mp: p.mp, pHp: p.hp, pMp: p.mp });
+  ev.push({ k: 'text', text: `창조의 가호! 세계의 창시자가 쓰러진 몸을 다시 빚어냈다! (HP ${CREATOR_REVIVE_PCT}%)`, tone: 'good' });
   return true;
 }
 

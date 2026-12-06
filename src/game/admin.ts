@@ -1,9 +1,10 @@
-import { ATK_INFO, CHARACTERS, FORM_IDS, getCharacter, WITCH } from '../data/characters';
+import { CHARACTERS, FORM_IDS, WITCH } from '../data/characters';
+import { divineItemOf } from '../data/divine';
 import { STAGE_MAX } from '../data/evolution';
 import { getItem, ITEMS } from '../data/items';
 import { FLOOR_BOSSES, MONSTERS } from '../data/monsters';
 import { AWAKEN_MAX, PET_SLOT_MAX, RUNE_EXTRA_MAX, RUNE_KINDS, RUNE_TIERS, runeId, STAR_MAX } from '../data/gems';
-import { ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, GOD_FUSION } from '../data/pets';
+import { CREATOR_RARITY, ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, GOD_FUSION } from '../data/pets';
 import type { Ctx } from './core';
 import { fullHeal, toast } from './core';
 import { MAX_PLUS } from './inventory';
@@ -11,8 +12,8 @@ import { addPet } from './pets';
 import { expForLevel } from './progression';
 import { uid as makeUid } from './rng';
 import { runeSockets } from './runes';
-import type { EquipPosition, GameState, InventoryEntry } from './types';
-import { RARITIES, TOP_RARITY } from './types';
+import type { EquipPosition, EquipSlot, GameState, InventoryEntry } from './types';
+import { TOP_RARITY } from './types';
 
 // ─────────────────────────────────────────────────────────────
 // Admin tools (UID 10000001 only — the check lives in the online layer).
@@ -49,20 +50,17 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
     if (it.category === 'cosmetic' && !s.ownedCosmetics.includes(it.id)) s.ownedCosmetics.push(it.id);
     if (!s.discovered.includes(it.id)) s.discovered.push(it.id);
   }
-  // a full set of top-grade (Universal Secret) gear at +10 ★5 with every rune socket
-  // (extra sockets too) holding a tier-V rune (added, never replacing what is owned)
-  const topOf = (slot: string, pred: (i: (typeof ITEMS)[number]) => boolean = () => true) =>
-    ITEMS.filter((i) => i.category === 'equipment' && i.slot === slot && !i.unique && pred(i)).sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity) || (b.level ?? 0) - (a.level ?? 0))[0];
-  const phys = ATK_INFO[getCharacter(s.player.activeCharacter).type].stat === 'atk';
-  const weapon = topOf('weapon', (i) => (phys ? (i.stats?.atk ?? 0) >= (i.stats?.matk ?? 0) : (i.stats?.matk ?? 0) > (i.stats?.atk ?? 0)));
+  // a full set of Divine gear (two Divine relics for the accessory slots) at +10 ★5 with every
+  // rune socket (extra sockets too) holding a tier-V rune (added, never replacing what is owned)
+  const div = (slot: EquipSlot) => divineItemOf(slot).id;
   const set: [EquipPosition, string | undefined][] = [
-    ['weapon', weapon?.id],
-    ['helmet', topOf('helmet')?.id],
-    ['armor', topOf('armor')?.id],
-    ['gloves', topOf('gloves')?.id],
-    ['boots', topOf('boots')?.id],
-    ['acc1', topOf('accessory')?.id],
-    ['acc2', ITEMS.filter((i) => i.slot === 'accessory' && i.rarity === TOP_RARITY && i.id !== topOf('accessory')?.id)[0]?.id ?? topOf('accessory')?.id],
+    ['weapon', div('weapon')],
+    ['helmet', div('helmet')],
+    ['armor', div('armor')],
+    ['gloves', div('gloves')],
+    ['boots', div('boots')],
+    ['acc1', div('accessory')],
+    ['acc2', div('accessory')],
   ];
   let r = 0;
   for (const [pos, itemId] of set) {
@@ -74,16 +72,17 @@ export function adminMaxOut(s: GameState, ctx: Ctx) {
     s.inventory.push(entry);
     s.player.equipment[pos] = uid;
   }
-  // pets, all fully awakened: GOD leads with the Universal Secret Angel & Devil in
-  // both bought party slots, plus an Ultra S of every spirit
+  // pets, all fully awakened: the World Creator leads with GOD and the Universal Secret
+  // Angel in both bought party slots, plus a Devil and a Mythic of every spirit (their top)
+  const creator = addPet(s, ctx, 'creator', CREATOR_RARITY, AWAKEN_MAX);
   const god = addPet(s, ctx, GOD_FUSION.result, GOD_FUSION.rarity, AWAKEN_MAX);
   const angel = addPet(s, ctx, 'angel', TOP_RARITY, AWAKEN_MAX);
   const devil = addPet(s, ctx, 'devil', TOP_RARITY, AWAKEN_MAX);
   for (const k of ELEMENTAL_PETS) addPet(s, ctx, k, ELEMENTAL_MAX_RARITY, AWAKEN_MAX);
-  for (const p of [god, angel, devil]) p.locked = true;
+  for (const p of [creator, god, angel, devil]) p.locked = true;
   s.player.petSlots = PET_SLOT_MAX;
-  s.player.activePet = god.uid;
-  s.player.subPets = [angel.uid, devil.uid].slice(0, PET_SLOT_MAX);
+  s.player.activePet = creator.uid;
+  s.player.subPets = [god.uid, angel.uid, devil.uid].slice(0, PET_SLOT_MAX);
   s.player.godFusionOpen = true;
   // full vitals, everything announced already
   fullHeal(s);

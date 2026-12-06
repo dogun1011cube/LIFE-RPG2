@@ -155,12 +155,12 @@ describe('bulk helpers', () => {
     const s = produce(createNewGame('t'), (d) => {
       d.player.totalExp = expForLevel(20);
       addPet(d, null, 'licht', 'common'); // becomes the active pet
-      for (let i = 0; i < 729; i++) addPet(d, null, 'undine', 'common'); // 3^6 → 1 S-grade with the cap raised
+      for (let i = 0; i < 729; i++) addPet(d, null, 'undine', 'common'); // 3^6 → 3 Mythic (spirits stop at Mythic)
     });
     let r!: ReturnType<typeof run<ReturnType<typeof mergeAllPets>>>;
-    expect(ms(() => (r = run(s, (d, c) => mergeAllPets(d, c, 's'))))).toBeLessThan(1000);
-    expect(r.s.pets.filter((p) => p.kind === 'undine').map((p) => p.rarity)).toEqual(['s']);
-    expect(r.s.stats.petMerges).toBe(s.stats.petMerges + 364); // 243+81+27+9+3+1
+    expect(ms(() => (r = run(s, (d, c) => mergeAllPets(d, c, 'universal'))))).toBeLessThan(1000);
+    expect(r.s.pets.filter((p) => p.kind === 'undine').map((p) => p.rarity)).toEqual(['mythic', 'mythic', 'mythic']);
+    expect(r.s.stats.petMerges).toBe(s.stats.petMerges + 363); // 243+81+27+9+3
     expect(r.ctx.events.filter((e) => e.type === 'toast')).toHaveLength(1);
   });
 });

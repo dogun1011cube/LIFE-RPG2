@@ -5,7 +5,7 @@ import { COPY_SHARDS } from '../../data/evolution';
 import { charSummonPool, hasWitch } from '../../game/evolution';
 import { charStageOf } from '../../game/progression';
 import { RARITY_INFO } from '../../data/items';
-import { CHAR_GACHA, ELEMENTAL_PETS, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
+import { CHAR_GACHA, ELEMENTAL_PETS, GOD_DUST, godFusionVisible, PET_GACHA, PET_RARITIES, PET_RARITY_INFO, petFxRarity, PETS } from '../../data/pets';
 import type { PetRarity } from '../../data/pets';
 import type { CharPullCount, CharPullResult, PetBulkResult, PetPullResult } from '../../game/pets';
 import { charGachaPull, charPullGems, charPullPrice, charPullUsesEmeralds, charShards, petBulkMaxCost, petBulkMaxGems, petBulkUnitPrice, petBulkUsesEmeralds, petGachaBulk, petGachaPull, shardRollRarity, unlockCharacter } from '../../game/pets';
@@ -182,6 +182,14 @@ function Cards({ r, bestKey }: { r: ReturnType<typeof useReveal>; bestKey?: stri
 
 export function PetIcon({ kind, size = 36 }: { kind: keyof typeof PETS; size?: number }) {
   const icon = <PixelIcon icon={'pet_' + kind} tint={PETS[kind].color} size={size} title={PETS[kind].name} />;
+  // World Creator: a gold-and-crimson halo, light / dark glow
+  if (PETS[kind].creator)
+    return (
+      <span className="god-ico creator-ico" style={{ width: size, height: size }}>
+        <span className="god-ico-halo" />
+        {icon}
+      </span>
+    );
   // GOD: rainbow halo + golden glow wherever its icon shows up
   if (PETS[kind].god)
     return (
@@ -620,12 +628,13 @@ export function PetBanner() {
           <div className="tiny muted">
             · 여섯 정령이 같은 확률로 나와요. 신화 이상 등급은 소환으로는 나오지 않고 <b>합성</b>으로만 만들 수 있어요.
             <br />· {PET_GACHA.pity}회 동안 영웅 이상이 안 나오면 다음 소환은 영웅 확정. 10회 소환은 희귀 이상 1마리 확정.
-            <br />· 같은 정령·같은 등급 3마리 → 한 등급 위 (펫 화면에서 합성). 정령은 신화 → <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span>까지.
+            <br />· 같은 정령·같은 등급 3마리 → 한 등급 위 (펫 화면에서 합성). 정령은 <span style={{ color: PET_RARITY_INFO.mythic.color }}>신화</span>가 최고 등급이에요.
             <br />· 신화 <b>물+바람+빛</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>천사 (SECRET)</span>, 신화 <b>불+어둠+파괴</b> → <span style={{ color: PET_RARITY_INFO.secret.color }}>악마 (SECRET)</span>
             <br />· 천사·악마 3마리 → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>
             {godFusionVisible(s) && (
               <>
                 <br />· <span className="r-universal">유니버셜 시크릿</span> 천사 ×3 + 악마 ×3 → <span className="pet-rarity r-god">GOD</span> (모든 펫의 능력을 가진 창세의 신)
+                <br />· 각성 {GOD_DUST.awaken}단계 GOD 분해 → 신의 가루 {GOD_DUST.min}~{GOD_DUST.max}개 · 가루 {GOD_DUST.creatorCost}개 → <span className="pet-rarity r-divine">세계의 창시자</span> (디바인)
               </>
             )}
           </div>

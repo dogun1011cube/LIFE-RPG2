@@ -3,6 +3,7 @@ import { WEAPONS } from './weapons';
 import { ARMORS } from './armor';
 import { ACCESSORIES } from './accessories';
 import { ASCENDED_GEAR } from './ascended';
+import { DIVINE_GEAR } from './divine';
 import { GEM_ITEMS } from './gems';
 import { goldPrice } from './economy';
 
@@ -20,6 +21,7 @@ export const RARITY_INFO: Record<Rarity, { ko: string; en: string; short: string
   secret: { ko: '시크릿', en: 'SECRET', short: 'SECRET', color: '#ffffff', glow: 'rgba(255,255,255,.85)', value: 3_000_000 },
   supersecret: { ko: '슈퍼 시크릿', en: 'SUPER SECRET', short: 'S.SEC', color: '#c56bff', glow: 'rgba(197,107,255,.9)', value: 9_000_000 },
   universal: { ko: '유니버셜 시크릿', en: 'UNIVERSAL SECRET', short: 'U.SEC', color: '#ffe066', glow: 'rgba(255,224,102,1)', value: 27_000_000 },
+  divine: { ko: '디바인', en: 'DIVINE', short: 'DIVINE', color: '#ff9cf2', glow: 'rgba(255,156,242,1)', value: 900_000_000 },
 };
 
 const I = (d: ItemDef) => d;
@@ -34,6 +36,9 @@ export const ITEMS: ItemDef[] = [
 
   // ───────────── S ~ UNIVERSAL SECRET (src/data/ascended.ts) ─────────────
   ...ASCENDED_GEAR,
+
+  // ───────────── DIVINE (src/data/divine.ts) — full-set fusion of Universal Secret gear ─────────────
+  ...DIVINE_GEAR,
 
   // ───────────── CONSUMABLES ─────────────
   I({ id: 'p_small', name: '작은 회복 물약', nameEn: 'Small Potion', desc: 'HP를 60 회복한다.', category: 'consumable', rarity: 'common', price: 15, icon: 'potion', tint: '#ff6b6b', shop: 'consumables', use: { type: 'heal', hp: 60 }, battle: true, loot: true, gacha: true }),

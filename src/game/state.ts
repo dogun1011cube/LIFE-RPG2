@@ -3,7 +3,7 @@ import { STAGE_MAX } from '../data/evolution';
 import { DEFAULT_SUBJECTS } from '../data/subjects';
 import { ITEM_MAP } from '../data/items';
 import { awakenLevel, PET_SLOT_MAX, RUNE_EXTRA_MAX, STAR_MAX } from '../data/gems';
-import { godFusionGathered } from '../data/pets';
+import { CREATOR_RARITY, ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, godFusionGathered, PET_RARITIES } from '../data/pets';
 import type { GameState, LifetimeStats, Settings } from './types';
 import { TOP_RARITY } from './types';
 import { levelFromExp, unlockStage } from './progression';
@@ -39,6 +39,8 @@ export function defaultStats(): LifetimeStats {
     mineDeepest: 0,
     petMerges: 0,
     godFusions: 0,
+    godsDismantled: 0,
+    creatorsMade: 0,
     gemsBought: 0,
     gemsSpent: 0,
     diamondsMade: 0,
@@ -87,6 +89,7 @@ export function createNewGame(name: string, now = Date.now()): GameState {
       petSlots: 0,
       subPets: [],
       godFusionOpen: false,
+      godDust: 0,
       studyBuff: { expPct: 0, goldPct: 0 },
     },
     inventory: starter,
@@ -171,12 +174,18 @@ export function normalizeState(raw: unknown): GameState {
   for (const k of Object.keys(s.charStage)) s.charStage[k] = Math.max(0, Math.min(STAGE_MAX, Math.floor(Number(s.charStage[k])) || 0));
   // pets: the active pet must exist
   if (!Array.isArray(s.pets)) s.pets = [];
+  for (const p of s.pets) {
+    // the GOD grade belongs to the GOD pet only, Divine to the World Creator only (and they always have them)
+    if (p.kind === 'god') p.rarity = 'god';
+    else if (p.kind === 'creator') p.rarity = CREATOR_RARITY;
+    else if (p.rarity === 'god' || p.rarity === CREATOR_RARITY) p.rarity = TOP_RARITY;
+  }
+  // elemental spirits now stop at Mythic: spirits above Mythic (old S … Ultra S merges) are removed
+  s.pets = s.pets.filter((p) => !(ELEMENTAL_PETS.includes(p.kind) && PET_RARITIES.indexOf(p.rarity) > PET_RARITIES.indexOf(ELEMENTAL_MAX_RARITY)));
   if (s.player.activePet && !s.pets.some((p) => p.uid === s.player.activePet)) s.player.activePet = null;
+  s.player.godDust = Math.max(0, Math.floor(Number(s.player.godDust)) || 0);
   // awakening levels: old saves had `awakened: true` (= level 1)
   for (const p of s.pets) {
-    // the GOD grade belongs to the GOD pet only (and the GOD pet is always GOD grade)
-    if (p.kind === 'god') p.rarity = 'god';
-    else if (p.rarity === 'god') p.rarity = TOP_RARITY;
     const lv = awakenLevel(p);
     delete p.awakened;
     if (lv > 0) p.awaken = lv;
