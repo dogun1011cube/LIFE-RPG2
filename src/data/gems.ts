@@ -199,7 +199,7 @@ export const AWAKEN_MIN_RARITY: Rarity = 'legendary';
 /** Highest awakening level (각성 중첩). */
 export const AWAKEN_MAX = 5;
 /** Awakening skill power by level (attack / heal / MP × this). */
-export const AWAKEN_POWER = [1, 1.5, 2, 2.6, 3.3];
+export const AWAKEN_POWER = [1, 1.3, 1.6, 1.9, 2.2];
 /** The awakening skill fires every this many turns, by level. */
 export const AWAKEN_INTERVAL = [3, 3, 2, 2, 2];
 /** Kept for texts / old code: the level-1 interval. */

@@ -2,11 +2,11 @@ import { getMonster } from '../data/monsters';
 import type { MSkill } from '../data/monsterSkills';
 import { monsterSkills } from '../data/monsterSkills';
 import type { AtkType, CSkill, CSkillFx, SkillKey } from '../data/characters';
-import { affinityMult, affinityOf, ATK_INFO, fullName, getCharacter, INFINITY_STONES, skillMp, TRAIT, TRANSFORM } from '../data/characters';
+import { affinityMult, affinityOf, ATK_INFO, fullName, getCharacter, HERO_DMG_MULT, INFINITY_STONES, skillMp, TRAIT, TRANSFORM } from '../data/characters';
 import { charSkillMult, stageSkills } from '../data/evolution';
 import type { BgId } from '../data/world';
 import type { PetAction, PetKind, PetRarity } from '../data/pets';
-import { CREATOR_REVIVE_PCT, petAction, petAwakenSkill, petHitType, PETS } from '../data/pets';
+import { CREATOR_REVIVE_PCT, PET_PIERCE, petAction, petAwakenSkill, petHitType, PETS } from '../data/pets';
 import { AWAKEN_INTERVAL, awakenLevel } from '../data/gems';
 import type { Rng } from './rng';
 import { pick } from './rng';
@@ -431,9 +431,9 @@ function affOf(defId: string, type: AtkType): Aff {
   return null;
 }
 
-/** Equipment damage bonus for an attack type (all-damage % + type %). */
+/** Damage bonus of the hero's own hits / DoTs: equipment all-damage % + type %, × HERO_DMG_MULT. */
 export function gearDmgMult(p: BattlePlayer, type: AtkType) {
-  return Math.max(0.1, 1 + ((p.dmgPct ?? 0) + (p.typeDmg?.[type] ?? 0)) / 100);
+  return Math.max(0.1, 1 + ((p.dmgPct ?? 0) + (p.typeDmg?.[type] ?? 0)) / 100) * HERO_DMG_MULT;
 }
 
 /** Stat the attack type scales with (buffs included). */
@@ -770,7 +770,7 @@ function voidRevive(b: BattleState, ev: BattleEvent[]) {
   return true;
 }
 
-/** World Creator (deployed in any slot): once per battle, the fallen player is re-created at CREATOR_REVIVE_PCT % HP. */
+/** World Creator (deployed in any slot): once per battle, the fallen player is re-created at CREATOR_REVIVE_PCT % HP / MP. */
 function creatorRevive(b: BattleState, ev: BattleEvent[]) {
   const p = b.player;
   if (p.genesis) return false;
@@ -778,12 +778,12 @@ function creatorRevive(b: BattleState, ev: BattleEvent[]) {
   if (slot < 0) return false;
   p.genesis = true;
   p.hp = Math.max(1, Math.round((p.maxHp * CREATOR_REVIVE_PCT) / 100));
-  p.mp = p.maxMp;
+  p.mp = Math.max(p.mp, Math.round((p.maxMp * CREATOR_REVIVE_PCT) / 100));
   p.poison = null;
   p.curse = null;
   ev.push({ k: 'petSkill', kind: p.pets![slot].kind, name: '창조의 가호', slot, level: p.pets![slot].awaken });
   ev.push({ k: 'pHeal', hp: p.hp, mp: p.mp, pHp: p.hp, pMp: p.mp });
-  ev.push({ k: 'text', text: `창조의 가호! 세계의 창시자가 쓰러진 몸을 다시 빚어냈다! (HP ${CREATOR_REVIVE_PCT}%)`, tone: 'good' });
+  ev.push({ k: 'text', text: `창조의 가호! 세계의 창시자가 쓰러진 몸을 다시 빚어냈다! (HP·MP ${CREATOR_REVIVE_PCT}%)`, tone: 'good' });
   return true;
 }
 
@@ -840,7 +840,7 @@ function petTurn(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePet, sl
   const a = petAction(pet.kind, pet.rarity);
   const p = b.player;
   ev.push({ k: 'text', text: `${def.name}의 ${def.actionText}!`, tone: 'good' });
-  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a, 0.3, slot) : 0;
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a, PET_PIERCE, slot) : 0;
   if (a.drainPct && dealt > 0) healPlayer(b, ev, (dealt * a.drainPct) / 100);
   if (a.healPct) healPlayer(b, ev, (p.maxHp * a.healPct) / 100);
   if (a.mpPct) restoreMp(b, ev, a.mpPct);
@@ -856,7 +856,7 @@ function petAwakening(b: BattleState, ev: BattleEvent[], rng: Rng, pet: BattlePe
   const m = b.monster;
   ev.push({ k: 'petSkill', kind: pet.kind, name: a.name, slot, level: lv });
   ev.push({ k: 'text', text: `각성 스킬${lv > 1 ? ` (${lv}단계)` : ''}! ${PETS[pet.kind].name}의 ${a.name}!`, tone: 'good' });
-  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a, a.pierce ?? 0.3, slot) : 0;
+  const dealt = a.attack ? petHits(b, ev, rng, pet.kind, a.attack, a.hits || 1, a, a.pierce ?? PET_PIERCE, slot) : 0;
   if (dealt > 0 && m.hp > 0) {
     if (a.burnPct) {
       const d = Math.max(1, Math.round((dealt * a.burnPct) / 100));
