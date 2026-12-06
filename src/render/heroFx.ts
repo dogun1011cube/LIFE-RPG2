@@ -1,3 +1,4 @@
+import { activeClip, playClip } from '../audio/customVoice';
 import { lineLength, sayLine } from '../audio/voice';
 import { ATK_INFO, fullName, getCharacter } from '../data/characters';
 import type { AtkType } from '../data/characters';
@@ -870,23 +871,29 @@ export const CHAOS_MIN_MS = 4300;
 /** A chaos skill with a line ends this long after the last word (ms at speed ×1). */
 export const LINE_TAIL_MS = 450;
 
-export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string) {
+export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string, skillId?: string) {
   const [c1, c2] = EPIC_COLORS[fx];
   const h = s.heroCenter();
   const feet = s.hero.y - 1;
   const chaos = isChaos(fx);
   // chaos skills play as a scene: letterbox with the name and the character's line, said out loud —
-  // the scene lasts as long as the line (see epicOutro)
+  // in the player's own voice if they recorded one (customVoice.ts), else the machine voice — and the
+  // scene lasts as long as the line (see epicOutro)
   if (chaos) {
     const lineAt0 = ult ? 1450 : 200;
+    const clip = activeClip(skillId);
+    const B = s.battleSpeed;
+    // the player's clip plays at its own pace; the machine voice speeds up with the battle
+    const len = clip ? clip.ms : line ? lineLength(line, fx, B) : 0;
     // a short line: the whole scene plays faster (up to MAX_TEMPO) so it ends with the line, not seconds after
-    if (line) {
-      const B = s.battleSpeed;
-      const fit = (sceneLength(fx) - lineAt0) / (B * lineLength(line, fx, B) + LINE_TAIL_MS);
+    if (len) {
+      const fit = (sceneLength(fx) - lineAt0) / (B * len + LINE_TAIL_MS);
       s.tempo = Math.max(1, Math.min(MAX_TEMPO, fit));
     }
     const lineAt = lineAt0 / s.speed;
-    s.caption = { t0: s.now(), name, key, line, color: c1, color2: c2, ult, lineAt, voice: line ? sayLine(line, fx, { speed: s.battleSpeed, delay: lineAt }) : undefined };
+    const text = clip ? clip.caption || line : line;
+    const voice = clip ? playClip(clip, { delay: lineAt }) : line ? sayLine(line, fx, { speed: B, delay: lineAt }) : undefined;
+    s.caption = { t0: s.now(), name, key, line: text, color: c1, color2: c2, ult, lineAt, voice };
   }
   s.hero.castUntil = s.now() + (ult ? 1900 : 800) / s.speed;
   s.hero.castColor = c1;

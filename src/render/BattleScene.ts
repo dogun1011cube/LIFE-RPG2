@@ -517,7 +517,7 @@ export class BattleScene {
     if (this.skill && ev.k !== 'pAttack' && ev.k !== 'pHeal' && ev.k !== 'pBuff' && ev.k !== 'pSkill' && ev.k !== 'trait') await this.finishSkill();
     switch (ev.k) {
       case 'pSkill': {
-        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult, ev.hits, ev.line);
+        await this.castSkill(ev.fx, ev.name, ev.key, ev.ult, ev.hits, ev.line, ev.id);
         break;
       }
       case 'trait': {
@@ -831,11 +831,11 @@ export class BattleScene {
 
   // ── skills ─────────────────────────────────────────────────
   /** Cast animation: a name pop-up (or a full cut-in for R ultimates), dimmed background, glowing hero. */
-  async castSkill(fx: string, name: string, key: string, ult: boolean, hits?: number, line?: string) {
+  async castSkill(fx: string, name: string, key: string, ult: boolean, hits?: number, line?: string, skillId?: string) {
     const col = FX_COLOR[fx] || '#74c0fc';
     const col2 = FX_COLOR2[fx] || '#ffffff';
     this.skill = { fx, ult, color: col, n: 0, hits };
-    if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult, line);
+    if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult, line, skillId);
     const h = this.heroCenter();
     const melee = MELEE_FX.includes(fx);
     this.hero.castUntil = this.now() + (ult ? 1500 : 700) / this.speed;

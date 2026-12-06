@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { playSfx, setMusic, setSound } from './audio/sfx';
+import { loadClips } from './audio/customVoice';
 import { setVoice } from './audio/voice';
 import { fullHeal } from './game/core';
 import { createNewGame } from './game/state';
@@ -29,6 +30,8 @@ export function App() {
   // online accounts (no-op when Firebase is not configured)
   useEffect(() => {
     void initOnline();
+    // the player's own skill voices, saved on this device
+    void loadClips();
   }, []);
 
   // global SFX from game events
@@ -45,7 +48,7 @@ export function App() {
       return;
     }
     setSound(s.settings.sound, s.settings.volume);
-    setVoice(s.settings.voice, s.settings.volume);
+    setVoice(s.settings.voice, s.settings.volume, s.settings.voiceTts);
     setMusic(s.settings.music && phase === 'game');
     document.body.classList.toggle('scanlines', s.settings.scanlines);
     document.body.classList.toggle('reduce-motion', s.settings.reduceMotion);

@@ -375,8 +375,10 @@ export interface Settings {
   sound: boolean;
   volume: number; // 0..1
   music: boolean;
-  /** Marvel characters say their skill lines out loud (device speech synthesis). */
+  /** Marvel characters say their skill lines out loud (the player's own clip, or device speech synthesis). */
   voice: boolean;
+  /** Skills without a voice of the player's own are read out by the device's speech synthesis. */
+  voiceTts: boolean;
   dailyGoalMinutes: number;
   scanlines: boolean;
   reduceMotion: boolean;

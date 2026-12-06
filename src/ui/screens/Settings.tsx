@@ -9,6 +9,7 @@ import { act, getLastSavedAt, getState, saveNow, setState, useGame } from '../..
 import { Btn, Win } from '../components';
 import { confirmDialog, go } from '../uiStore';
 import { AccountPanel } from '../online/AccountUI';
+import { SkillVoices } from './SkillVoices';
 
 export function Settings() {
   const s = useGame();
@@ -115,7 +116,7 @@ export function Settings() {
           <input type="range" min={0} max={1} step={0.05} value={s.settings.volume} onChange={(e) => set((st) => (st.volume = Number(e.target.value)))} onMouseUp={() => playSfx('coin')} onTouchEnd={() => playSfx('coin')} />
           <span className="num small">{Math.round(s.settings.volume * 100)}</span>
         </label>
-        <label className="toggle-row" title="스칼렛 위치와 다섯 변신 형태가 스킬을 쓸 때 대사를 소리 내어 말해요(기기의 음성 합성). 스킬 연출 길이는 대사 길이에 맞춰져요.">
+        <label className="toggle-row" title="스칼렛 위치와 다섯 변신 형태가 스킬을 쓸 때 대사를 소리 내어 말해요(직접 넣은 음성, 없으면 기기의 음성 합성). 스킬 연출 길이는 대사 길이에 맞춰져요. 스킬마다 내 음성을 넣으려면 아래 「스킬 음성 직접 넣기」.">
           <span>스킬 대사 음성 (마블 캐릭터){voiceAvailable() ? '' : ' — 이 기기는 음성 합성을 지원하지 않아요'}</span>
           <input type="checkbox" checked={s.settings.voice} onChange={(e) => set((st) => (st.voice = e.target.checked))} />
         </label>
@@ -135,6 +136,8 @@ export function Settings() {
           소리 테스트
         </Btn>
       </Win>
+
+      <SkillVoices />
 
       <Win title="SAVE DATA" sub="저장 · 백업" color="gold">
         <p className="small muted">

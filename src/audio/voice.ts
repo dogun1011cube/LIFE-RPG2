@@ -47,6 +47,8 @@ export function lineMs(line: string, rate = 1) {
 
 let enabled = true;
 let volume = 0.6;
+/** Skills without a voice of the player's own are read out by the device (Settings → 기계 음성). */
+let tts = true;
 /** Real ÷ expected length of the lines said so far (the device's voices run faster or slower). */
 let pace = 1;
 let voices: SpeechSynthesisVoice[] = [];
@@ -106,18 +108,27 @@ function pickVoice(female?: boolean): SpeechSynthesisVoice | null {
   return pool.find((v) => v.localService && /en-(US|GB)/i.test(v.lang)) ?? pool.find((v) => /en-(US|GB)/i.test(v.lang)) ?? pool[0];
 }
 
-/** Turns the spoken lines on or off (Settings → 스킬 대사 음성) and sets their volume. */
-export function setVoice(on: boolean, vol: number) {
+/**
+ * Turns the spoken lines on or off (Settings → 스킬 대사 음성) and sets their volume. `machine`: the
+ * skills without a voice of the player's own (customVoice.ts) are read out by the device.
+ */
+export function setVoice(on: boolean, vol: number, machine = true) {
   enabled = on;
   volume = Math.max(0, Math.min(1, vol));
+  tts = machine;
   if (!on) stopVoice();
+}
+
+/** The voice settings as they are now (the player's own clips follow them too). */
+export function voiceOn() {
+  return { enabled, volume };
 }
 
 export function voiceAvailable() {
   return !!synth();
 }
 
-/** Silences the line being said (leaving a battle, a new line starting). */
+/** Silences the line being said (leaving a battle, a new line starting) — spoken or played. */
 export function stopVoice() {
   try {
     synth()?.cancel();
@@ -126,8 +137,14 @@ export function stopVoice() {
   }
   for (const t of pending) clearTimeout(t);
   pending.clear();
+  for (const fn of stoppers) fn();
 }
 const pending = new Set<ReturnType<typeof setTimeout>>();
+const stoppers = new Set<() => void>();
+/** Also run `fn` whenever the voices are silenced (the player's own clips stop with them). */
+export function onStopVoice(fn: () => void) {
+  stoppers.add(fn);
+}
 
 export interface LineVoice {
   /** Expected length of the line (ms, real time, after the scene's speed). */
@@ -161,7 +178,7 @@ export function sayLine(line: string, fx: string, opts: { speed?: number; delay?
   const rate = voiceRate(fx, opts.speed);
   const expected = lineMs(line, rate);
   const delay = Math.max(0, opts.delay ?? 0);
-  const sy = enabled && volume > 0 ? synth() : null;
+  const sy = enabled && tts && volume > 0 ? synth() : null;
   const out: LineVoice = { ms: Math.round(expected * pace), spoken: false, done: Promise.resolve() };
   const later = (ms: number, fn: () => void) => {
     const t = setTimeout(() => {

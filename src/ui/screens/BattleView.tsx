@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { warmClips } from '../../audio/customVoice';
 import { playSfx } from '../../audio/sfx';
 import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
@@ -90,6 +91,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.setPets(deployedPets(st).map((p) => ({ kind: p.kind, secret: p.rarity === 'secret', awaken: awakenLevel(p) })));
     scene.setMonster(battle.monster, true);
     scene.syncTrait(traitOf(battle));
+    // the player's own skill voices, decoded before the first cast
+    warmClips();
     playSfx('door');
     const first = battle.monster;
     pushLog(`${first.name} (Lv ${first.level})이(가) 나타났다!`, 'warn');
