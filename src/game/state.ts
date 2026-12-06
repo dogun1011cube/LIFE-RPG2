@@ -57,7 +57,6 @@ export function defaultSettings(): Settings {
     volume: 0.6,
     music: false,
     voice: true,
-    voiceTts: true,
     dailyGoalMinutes: 60,
     scanlines: true,
     reduceMotion: false,

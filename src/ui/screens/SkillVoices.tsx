@@ -93,7 +93,7 @@ export function SkillVoices() {
   };
 
   const remove = async (skillId: string, label: string) => {
-    const ok = await confirmDialog({ title: '음성 삭제', text: `${label}에 넣은 음성을 지울까요?\n지우면 이 스킬은 다시 기계 음성으로 대사를 읽어요.`, ok: '삭제', danger: true });
+    const ok = await confirmDialog({ title: '음성 삭제', text: `${label}에 넣은 음성을 지울까요?\n지우면 이 스킬은 다시 대사가 자막으로만 나와요.`, ok: '삭제', danger: true });
     if (!ok) return;
     try {
       await deleteClip(skillId);
@@ -107,18 +107,14 @@ export function SkillVoices() {
   return (
     <Win title="SKILL VOICES" sub="스킬 음성 직접 넣기" color="purple" className="voice-win">
       <p className="small muted" style={{ margin: '0 0 6px' }}>
-        스킬마다 <b>녹음</b>하거나 <b>음성 파일</b>(mp3 · m4a · wav · ogg 등)을 넣으면, 그 스킬을 쓸 때 기계 음성 대신 그 음성이 나오고 스킬 연출 길이도 음성 길이에 맞춰져요. 앞뒤의 조용한 부분은 자동으로 잘라 내고, 작게 녹음된
+        스킬마다 <b>녹음</b>하거나 <b>음성 파일</b>(mp3 · m4a · wav · ogg 등)을 넣으면, 그 스킬을 쓸 때 그 음성이 나오고 스킬 연출 길이도 음성 길이에 맞춰져요. 음성을 넣지 않은 스킬은 대사가 자막으로만 나와요. 앞뒤의 조용한 부분은 자동으로 잘라 내고, 작게 녹음된
         소리는 키워 줘요. 한 스킬에 최대 {MAX_CLIP_MS / 1000}초.
       </p>
       <p className="tiny dim" style={{ margin: '0 0 8px' }}>
         음성은 이 기기의 브라우저에만 저장돼요. 세이브 파일·클라우드 저장에는 들어가지 않으니, 다른 기기에서는 다시 넣어야 해요. 직접 녹음한 목소리처럼 쓸 권리가 있는 음성만 넣어 주세요.
       </p>
       {!hasWitch(s) && <p className="small" style={{ margin: '0 0 8px', color: 'var(--gold)' }}>스칼렛 위치를 얻으면 전투에서 들을 수 있어요. 미리 넣어 둘 수도 있어요.</p>}
-      {!s.settings.voice && <p className="small" style={{ margin: '0 0 8px', color: 'var(--red)' }}>위 「스킬 대사 음성」이 꺼져 있어서 지금은 전투에서 재생되지 않아요.</p>}
-      <label className="toggle-row" title="녹음이나 파일을 넣지 않은 스킬의 대사를 기기의 음성 합성으로 읽을지 정해요. 끄면 그런 스킬은 자막만 나와요.">
-        <span>음성을 넣지 않은 스킬은 기계 음성으로 읽기</span>
-        <input type="checkbox" checked={s.settings.voiceTts} onChange={(e) => act((d) => void (d.settings.voiceTts = e.target.checked))} />
-      </label>
+      {!s.settings.voice && <p className="small" style={{ margin: '0 0 8px', color: 'var(--red)' }}>위 「스킬 음성 재생」이 꺼져 있어서 지금은 전투에서 재생되지 않아요.</p>}
       {!canRecord && <p className="tiny" style={{ margin: '0 0 6px', color: 'var(--gold)' }}>이 브라우저는 녹음을 지원하지 않아요. 음성 파일로 넣어 주세요.</p>}
       <div className="tiny muted" style={{ marginBottom: 4 }}>
         넣은 음성 {total} / {MARVEL.reduce((n, ch) => n + ch.skills.length, 0)}
@@ -205,7 +201,7 @@ function VoiceRow(props: {
         <b className="small">{sk.name}</b>
         <span className="grow" />
         <span className="tiny voice-status">
-          {isRec ? `● 녹음 중 ${sec(recMs)} / ${MAX_RECORD_MS / 1000}초` : busy ? '저장 중…' : clip ? `${clip.source === 'record' ? '내 녹음' : `파일 · ${clip.name}`} · ${sec(clip.ms)}` : '기계 음성'}
+          {isRec ? `● 녹음 중 ${sec(recMs)} / ${MAX_RECORD_MS / 1000}초` : busy ? '저장 중…' : clip ? `${clip.source === 'record' ? '내 녹음' : `파일 · ${clip.name}`} · ${sec(clip.ms)}` : '자막만'}
         </span>
       </div>
       {sk.line && <div className="tiny dim voice-line">“{sk.line}”</div>}
