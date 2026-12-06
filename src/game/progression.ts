@@ -1,5 +1,5 @@
 import { getItem } from '../data/items';
-import { getCharacter } from '../data/characters';
+import { getCharacter, HERO_HP_MULT } from '../data/characters';
 import { charStatMult, effectiveStage, stageBonus } from '../data/evolution';
 import { computeRank, computeUnlockStage } from '../data/ranks';
 import { STUDY_SECONDS_PER_TRAINING_POINT } from '../data/subjects';
@@ -153,7 +153,7 @@ export function deriveStats(state: GameState): DerivedStats {
   const sm = charStatMult(cdef, stage);
   const sb = stageBonus(effectiveStage(cdef, stage));
   const ch = { hp: cdef.mods.hp * sm, def: cdef.mods.def * sm, atk: cdef.mods.atk * sm, matk: cdef.mods.matk * sm, crit: cdef.mods.crit + sb.crit };
-  const maxHp = Math.round((90 + level * 10 + str * 3 + (gear.hp || 0)) * ch.hp * (1 + (gear.hpPct || 0) / 100));
+  const maxHp = Math.round((90 + level * 10 + str * 3 + (gear.hp || 0)) * ch.hp * HERO_HP_MULT * (1 + (gear.hpPct || 0) / 100));
   const maxMp = Math.round((15 + level * 2 + int * 1.2 + (gear.mp || 0)) * (1 + (gear.mpPct || 0) / 100));
   // Attack grows in proportion to level: every level adds +10 ATK / +10 MATK,
   // on top of STR/INT and equipment.

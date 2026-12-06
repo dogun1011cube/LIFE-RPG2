@@ -6,10 +6,11 @@ import { ARMOR_MATERIAL_ORDER, armorSetBonuses } from '../data/armor';
 import { DIVINE_BOOST, DIVINE_GEAR, DIVINE_SLOTS, divineItemOf, divineParts } from '../data/divine';
 import { runeId } from '../data/gems';
 import { getItem } from '../data/items';
-import { CREATOR_RARITY, CREATOR_REVIVE_PCT, ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, GOD_DUST, GOD_RARITY, nextPetRarity, PET_GRADE_MULT, PET_RARITIES, petPassive, PETS } from '../data/pets';
+import { getCharacter, HERO_DMG_MULT, HERO_HP_MULT } from '../data/characters';
+import { CREATOR_RARITY, CREATOR_REVIVE_PCT, ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, GOD_DUST, GOD_RARITY, nextPetRarity, PET_ACT_MULT, PET_GRADE_MULT, PET_RARITIES, petPassive, PETS } from '../data/pets';
 import { WEAPON_KIND_ORDER, WEAPON_KINDS, weaponPassive } from '../data/weapons';
 import { ICONS } from '../render/sprites';
-import { createBattle, resolveTurn, spawnMonster } from './battle';
+import { createBattle, resolveTurn, skillState, spawnMonster } from './battle';
 import type { Ctx } from './core';
 import { addItem, makeCtx } from './core';
 import { checkDivine, fuseDivine } from './divine';
@@ -243,7 +244,7 @@ describe('World Creator', () => {
     expect(ICONS.pet_creator.every((r) => r.length === 24)).toBe(true);
   });
 
-  it('re-creates the fallen hero once per battle at full HP / MP', () => {
+  it('re-creates the fallen hero once per battle (HP / MP at CREATOR_REVIVE_PCT %)', () => {
     const s = createNewGame('rev');
     const d = deriveStats(s);
     const m = spawnMonster('golem', 1);
@@ -255,7 +256,7 @@ describe('World Creator', () => {
     const r1 = resolveTurn(b, { type: 'defend' }, rng);
     expect(r1.events.some((e) => e.k === 'petSkill' && e.name === '창조의 가호')).toBe(true);
     expect(r1.state.player.hp).toBe(Math.round((r1.state.player.maxHp * CREATOR_REVIVE_PCT) / 100));
-    expect(r1.state.player.mp).toBe(r1.state.player.maxMp);
+    expect(r1.state.player.mp).toBe(Math.round((r1.state.player.maxMp * CREATOR_REVIVE_PCT) / 100));
     expect(r1.events.some((e) => e.k === 'defeat')).toBe(false);
     b = r1.state;
     // the second fall is final
@@ -299,5 +300,73 @@ describe('Elemental pets cap at Mythic', () => {
     expect(n.player.activePet).not.toBe('a');
     expect(n.player.subPets).not.toContain('c');
     expect(n.player.godDust).toBe(0);
+  });
+});
+
+describe('Balance patch: pets support the hero', () => {
+  /**
+   * Damage split over 12 turns vs. a monster that never dies (hero hits vs. pet hits + DoTs),
+   * for an endgame hero: Universal Secret gear +10, best ready skill each turn.
+   */
+  function split(pets: { kind: 'god' | 'creator' | 'angel' | 'devil'; rarity: string; awaken: number }[]) {
+    const s = produce(createNewGame('bal'), (dr) => {
+      dr.player.totalExp = 5e7;
+      const ids = ['asc_universal_sword', 'asc_universal_helmet_plate', 'asc_universal_armor_plate', 'asc_universal_gloves_plate', 'asc_universal_boots_plate', 'asc_universal_ring', 'asc_universal_relic'];
+      const pos = ['weapon', 'helmet', 'armor', 'gloves', 'boots', 'acc1', 'acc2'] as const;
+      dr.inventory = ids.map((itemId, i) => ({ uid: 'g' + i, itemId, qty: 1, plus: 10, obtainedAt: 0 }));
+      pos.forEach((p, i) => (dr.player.equipment[p] = 'g' + i));
+    });
+    const d = deriveStats(s);
+    const skills = getCharacter('swordsman').skills.filter((x) => x.power).sort((a, c) => (c.power || 0) * (c.hits || 1) - (a.power || 0) * (a.hits || 1));
+    const m = spawnMonster('golem', d.level);
+    m.hp = m.maxHp = 1e14;
+    m.atk = 1;
+    m.skillRate = 0;
+    let b = createBattle({ kind: 'field', locationId: 'forest', title: '', waves: [m], canEscape: true, bg: 'forest', modifiers: {} }, d, d.maxHp, d.maxMp, 0, 'swordsman', pets.map((p) => ({ ...p, rarity: p.rarity as never })));
+    const rng = seeded(1);
+    let hero = 0;
+    let pet = 0;
+    for (let t = 0; t < 12; t++) {
+      const sk = skills.find((x) => skillState(b, x).ready);
+      const r = resolveTurn(b, sk ? { type: 'skill', skillId: sk.id } : { type: 'attack' }, rng);
+      let hp = b.monster.hp;
+      for (const e of r.events) {
+        if (!('mHp' in e) || typeof e.mHp !== 'number') continue;
+        const dmg = Math.max(0, hp - e.mHp);
+        hp = e.mHp;
+        if (e.k === 'petAct' || e.k === 'mDot') pet += dmg;
+        else hero += dmg;
+      }
+      b = r.state;
+    }
+    return { hero, pet };
+  }
+
+  it('even ★5 GOD / World Creator parties deal less than the hero', () => {
+    for (const party of [
+      [{ kind: 'god' as const, rarity: GOD_RARITY, awaken: 5 }],
+      [{ kind: 'creator' as const, rarity: CREATOR_RARITY, awaken: 5 }],
+      [
+        { kind: 'god' as const, rarity: GOD_RARITY, awaken: 5 },
+        { kind: 'angel' as const, rarity: TOP_RARITY, awaken: 5 },
+        { kind: 'devil' as const, rarity: TOP_RARITY, awaken: 5 },
+      ],
+    ]) {
+      const { hero, pet } = split(party);
+      expect(pet, party.map((p) => p.kind).join('+')).toBeLessThan(hero);
+    }
+  });
+
+  it('the hero gets +20% HP and damage; pet multipliers stay ordered by grade', () => {
+    expect(HERO_HP_MULT).toBe(1.2);
+    expect(HERO_DMG_MULT).toBe(1.2);
+    const acts = PET_RARITIES.map((r) => PET_ACT_MULT[r]);
+    const pass = PET_RARITIES.map((r) => PET_GRADE_MULT[r]);
+    for (let i = 1; i < acts.length; i++) {
+      expect(acts[i]).toBeGreaterThan(acts[i - 1]);
+      expect(pass[i]).toBeGreaterThan(pass[i - 1]);
+      expect(acts[i]).toBeLessThanOrEqual(pass[i]); // actions grow slower than passives
+    }
+    expect(PET_ACT_MULT.divine).toBeLessThanOrEqual(8);
   });
 });

@@ -1214,7 +1214,7 @@ describe('pets', () => {
     const base = deriveStats(produce(s0, (d) => void (d.player.activePet = null)));
     const withPet = deriveStats(s0);
     expect(withPet.pierce).toBeGreaterThan(base.pierce);
-    expect(petPassive('zagred', 'legendary').pierce).toBeCloseTo(5.5, 1);
+    expect(petPassive('zagred', 'legendary').pierce).toBeCloseTo(1.2 * PET_GRADE_MULT.legendary, 1);
     const pet = s0.pets[0];
     const m = spawnMonster('slime_green', 20);
     m.maxHp = m.hp = 1e8;

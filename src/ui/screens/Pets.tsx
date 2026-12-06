@@ -32,7 +32,7 @@ export function petActionText(kind: PetKind, rarity: PetRarity) {
   return '매 턴: ' + parts.join(' · ');
 }
 
-/** "3턴마다 「홍련 폭풍」: 공격력의 115% 화염 피해 · 준 피해의 30% 화상(3턴)" (at awakening level `lv`) */
+/** "3턴마다 「홍련 폭풍」: 공격력의 115% 화염 피해 · 준 피해의 20% 화상(3턴)" (at awakening level `lv`) */
 export function petAwakenText(kind: PetKind, rarity: PetRarity, lv = 1) {
   const level = Math.max(1, Math.min(AWAKEN_MAX, lv));
   const a = petAwakenSkill(kind, rarity, level);
@@ -274,7 +274,7 @@ GOD은 영원히 사라지고 신의 가루 ${GOD_DUST.min}~${GOD_DUST.max}개�
           <div className="small r-divine">빛과 어둠, 모든 펫의 힘을 넘어선 끝판왕!</div>
           <div className="tiny blue-t">{statText(petPassive('creator', CREATOR_RARITY))}</div>
           <div className="tiny green-t">{petActionText('creator', CREATOR_RARITY)}</div>
-          <div className="tiny gold-t">창조의 가호: 전투마다 1번, 쓰러져도 HP {CREATOR_REVIVE_PCT}%로 되살려 줘요.</div>
+          <div className="tiny gold-t">창조의 가호: 전투마다 1번, 쓰러져도 HP·MP {CREATOR_REVIVE_PCT}%로 되살려 줘요.</div>
         </DivineReveal>
       )}
       <div className="pets-left">
@@ -404,7 +404,7 @@ GOD은 영원히 사라지고 신의 가루 ${GOD_DUST.min}~${GOD_DUST.max}개�
               ✦ 세계의 창시자 창조 (신의 가루 {GOD_DUST.creatorCost}개) ✦
             </Btn>
             <div className="tiny muted">
-              각성 <b>{GOD_DUST.awaken}단계</b>까지 각성한 GOD을 분해하면(펫 정보 → 분해) GOD은 사라지고 신의 가루가 <b>{GOD_DUST.min}~{GOD_DUST.max}개</b> 나와요. 가루 {GOD_DUST.creatorCost}개로 <span className="pet-rarity r-divine">디바인</span> 등급 세계의 창시자를 만들 수 있어요 — GOD의 2배 등급 배율, 모든 펫의 능력, 그리고 전투마다 1번 HP {CREATOR_REVIVE_PCT}%로 되살려 주는 <b>창조의 가호</b>.
+              각성 <b>{GOD_DUST.awaken}단계</b>까지 각성한 GOD을 분해하면(펫 정보 → 분해) GOD은 사라지고 신의 가루가 <b>{GOD_DUST.min}~{GOD_DUST.max}개</b> 나와요. 가루 {GOD_DUST.creatorCost}개로 <span className="pet-rarity r-divine">디바인</span> 등급 세계의 창시자를 만들 수 있어요 — GOD보다 높은 등급 배율, 모든 펫의 능력, 그리고 전투마다 1번 HP·MP {CREATOR_REVIVE_PCT}%로 되살려 주는 <b>창조의 가호</b>.
             </div>
           </Win>
         )}
@@ -491,7 +491,7 @@ GOD은 영원히 사라지고 신의 가루 ${GOD_DUST.min}~${GOD_DUST.max}개�
               {PETS[selPet.kind].god && <div className="tiny god-note">✦ 모든 펫의 능력 보유 — 여섯 정령 · 천사 · 악마의 패시브와 공격·치유·흡수·MP 회복을 전부, 더 높은 수치로 가지고 있어요.</div>}
               {PETS[selPet.kind].creator && (
                 <div className="tiny god-note creator-note">
-                  ✦ 끝판왕 — GOD보다 2배 높은 등급 배율로 모든 펫의 능력을 가졌어요. <b>창조의 가호</b>: 출전 중이면 전투마다 1번, 쓰러져도 HP {CREATOR_REVIVE_PCT}%·MP 가득으로 되살아나요.
+                  ✦ 끝판왕 — GOD보다 높은 등급 배율로 모든 펫의 능력을 가졌어요. <b>창조의 가호</b>: 출전 중이면 전투마다 1번, 쓰러져도 HP·MP {CREATOR_REVIVE_PCT}%로 되살아나요.
                 </div>
               )}
               <div className="small blue-t">보너스: {statText(petPassive(selPet.kind, selPet.rarity))}</div>

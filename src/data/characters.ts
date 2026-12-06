@@ -6,6 +6,13 @@ import { getMonster } from './monsters';
 // bound to the Q / W / E / R keys.
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * Balance patch (펫 너프 · 캐릭터 버프): every hero gets this much more max HP, and their
+ * attacks / skills / DoTs deal HERO_DMG_MULT × damage (pets are not affected).
+ */
+export const HERO_HP_MULT = 1.2;
+export const HERO_DMG_MULT = 1.2;
+
 export type AtkType = 'phys' | 'magic' | 'fire' | 'poison' | 'holy';
 export const ATK_TYPES: AtkType[] = ['phys', 'magic', 'fire', 'poison', 'holy'];
 
