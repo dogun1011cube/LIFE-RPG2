@@ -10,7 +10,7 @@ import { deriveStats, unlockStage } from './progression';
 import { pick, randInt } from './rng';
 import type { FightProbe } from './autoBattle';
 import { battleFor, probeFight } from './autoBattle';
-import { clearFloor, floorAccess, floorInfo, isCleared, towerExpCap, towerNextStep } from './tower';
+import { clearFloor, floorAccess, floorInfo, isCleared, TOWER_DUEL, towerExpCap, towerNextStep } from './tower';
 import type { GameState } from './types';
 import { goldIncome } from '../data/economy';
 import { catchUpGoldMult } from './catchup';
@@ -28,7 +28,7 @@ export function locationUnlocked(s: GameState, id: string): boolean {
 }
 
 /** The battle of tower floor `f` (no side effects; startTowerBattle and the auto-climb build on it). */
-export function towerSetup(s: GameState, f: number, opts: { seals?: number } = {}): BattleSetup {
+export function towerSetup(s: GameState, f: number, opts: { seals?: number; shape?: boolean } = {}): BattleSetup {
   const info = floorInfo(f);
   if (!info.waves.length) throw new GameError('이 층에는 전투가 없습니다.');
   const weaken = f === 13 ? Math.min(3, opts.seals || 0) * 0.12 : 0;
@@ -37,6 +37,8 @@ export function towerSetup(s: GameState, f: number, opts: { seals?: number } = {
     const lv = info.level + (info.type === 'boss' && f >= 20 ? 1 : 0) - (f === 4 && i < info.waves.length - 1 ? 1 : 0);
     return spawnMonster(id, lv, { elite: info.elite, weaken });
   });
+  // duels sized to the character (the hand-made special floors 4 · 7 · 13 keep their own rules)
+  if (!info.special && opts.shape !== false) shapeTowerDuel(s, waves, TOWER_DUEL.turns[info.type === 'boss' ? 'boss' : info.type === 'elite' ? 'elite' : 'battle']);
   return {
     kind: 'tower',
     locationId: 'tower',
@@ -145,6 +147,109 @@ export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterI
   return waves;
 }
 
+/** Turns until the player falls, from a probe (capped: a player who out-heals the hits lasts maxSurvive). */
+function turnsToFall(pr: FightProbe) {
+  return pr.lossPerTurn > 0 ? Math.min(TOWER_DUEL.maxSurvive, 1 / pr.lossPerTurn) : TOWER_DUEL.maxSurvive;
+}
+
+/** Both sides' rates against `m`, averaged over TOWER_DUEL.probeSeeds probe fights. */
+function probeAvg(s: GameState, m: MonsterInstance, turns: number = TOWER_DUEL.probeTurns): FightProbe {
+  const n = TOWER_DUEL.probeSeeds;
+  let dealt = 0;
+  let loss = 0;
+  for (let i = 0; i < n; i++) {
+    const pr = probeFight(s, m, { turns, seed: 7 + i * 101, hpCurve: true });
+    dealt += pr.dealtPerTurn;
+    loss += pr.lossPerTurn;
+  }
+  return { dealtPerTurn: dealt / n, lossPerTurn: loss / n };
+}
+
+/**
+ * Tower duels (티키타카, see TOWER_DUEL). For each monster: a probe fight measures how long it would last
+ * (its HP ÷ your real damage per turn) and how long you would, and so the floor's margin. Then the
+ * monster gets the HP of a `duelTurns` duel and the ATK that lets you last margin × the duel (hits
+ * capped, then a berserk clock). A close floor keeps its margin exactly (a floor you'd lose still lets
+ * you fight for a few turns); a floor you'd win easily stays a sure win, but trades blows for the whole
+ * duel instead of dying to one hit.
+ */
+export function shapeTowerDuel(s: GameState, waves: MonsterInstance[], duelTurns: number): MonsterInstance[] {
+  const done = new Map<string, Pick<MonsterInstance, 'maxHp' | 'atk' | 'berserkAt'>>();
+  const { easyEdge, sureEdge, maxEdge } = TOWER_DUEL;
+  for (const m of waves) {
+    const key = `${m.defId}${m.elite ? '*' : ''}${m.level}`;
+    let r = done.get(key);
+    if (!r) {
+      r = { maxHp: m.maxHp, atk: m.atk, berserkAt: undefined };
+      // one quick look first: a floor so far below you that its margin hits the cap needs no averaging
+      const first = probeFight(s, m, { turns: TOWER_DUEL.probeTurns, hpCurve: true });
+      const capped = first.dealtPerTurn > 0 && turnsToFall(first) / (m.maxHp / first.dealtPerTurn) >= maxEdge * 2;
+      const raw = capped ? first : probeAvg(s, m);
+      if (raw.dealtPerTurn > 0) {
+        const edge = turnsToFall(raw) / (m.maxHp / raw.dealtPerTurn);
+        const e = edge < easyEdge ? edge : Math.min(maxEdge, Math.max(sureEdge, edge));
+        let k = duelTurns;
+        let f = e * k;
+        if (f < TOWER_DUEL.minFall) {
+          f = TOWER_DUEL.minFall;
+          k = f / Math.max(TOWER_DUEL.minEdge, e);
+        }
+        const { atk, short } = atkToLast(s, m, f, edge < easyEdge ? TOWER_DUEL.maxHitShare : TOWER_DUEL.easyHitShare);
+        // hits capped and your healing still outlasts them: the berserk clock does the rest
+        const berserkAt = short ? berserkToLast(s, { ...m, atk }, f) : Math.round(Math.max(f, k) * TOWER_DUEL.lateBerserk) + 2;
+        const pr = probeAvg(s, { ...m, atk, berserkAt });
+        r = { maxHp: Math.max(1, Math.round(pr.dealtPerTurn * k)), atk, berserkAt };
+      }
+      done.set(key, r);
+    }
+    m.maxHp = r.maxHp;
+    m.hp = r.maxHp;
+    m.atk = r.atk;
+    m.berserkAt = r.berserkAt;
+  }
+  return waves;
+}
+
+/**
+ * Monster ATK at which the character lasts about `turns` turns against `m` (bisection over the size of
+ * a plain hit, at most `max` of max HP). `short`: even the biggest allowed hit is out-healed.
+ */
+function atkToLast(s: GameState, m: MonsterInstance, turns: number, max: number) {
+  if (turnsToFall(probeAvg(s, { ...m, atk: hitShareAtk(s, m, max) })) > turns) return { atk: hitShareAtk(s, m, max), short: true };
+  let lo = Math.log(0.005);
+  let hi = Math.log(max);
+  for (let i = 0; i < 7; i++) {
+    const mid = (lo + hi) / 2;
+    if (turnsToFall(probeAvg(s, { ...m, atk: hitShareAtk(s, m, Math.exp(mid)) })) > turns) lo = mid;
+    else hi = mid;
+  }
+  return { atk: hitShareAtk(s, m, Math.exp((lo + hi) / 2)), short: false };
+}
+
+/** The monster action on which it goes berserk so the character falls after about `turns` turns. */
+function berserkToLast(s: GameState, m: MonsterInstance, turns: number) {
+  const probeTurns = Math.ceil(turns) + 10;
+  let at = Math.max(2, Math.round(turns) - 2);
+  for (let i = 0; i < 3; i++) {
+    const pr = probeAvg(s, { ...m, berserkAt: at }, probeTurns);
+    const fall = pr.lossPerTurn > 0 ? 1 / pr.lossPerTurn : probeTurns * 2;
+    const next = Math.max(2, Math.round(at - (fall - turns)));
+    if (next === at) break;
+    at = next;
+  }
+  return at;
+}
+
+/** Monster ATK at which a plain attack takes `share` of the character's max HP after DEF and damage reduction. */
+function hitShareAtk(s: GameState, m: MonsterInstance, share: number) {
+  const p = battleFor(s, { kind: 'mine', locationId: 'mine', title: '', waves: [m], canEscape: true, bg: 'mine', modifiers: {} }).player;
+  const reduce = Math.min(60, Math.max(0, p.dmgReduce ?? 0)) / 100;
+  const want = (p.maxHp * share) / (1 - reduce);
+  const def = playerDef(p) * (m.magic ? 0.6 : 1);
+  // calcDamage: atk² / (atk + def) = want
+  return Math.round((want + Math.sqrt(want * want + 4 * want * def)) / 2);
+}
+
 /**
  * Golden mine monsters hit hard: ATK is set so a plain attack takes about MINE.hitShare of the
  * character's max HP after its DEF and damage reduction (pets and evolution included) — about three
@@ -152,15 +257,7 @@ export function toughenForMine(s: GameState, waves: MonsterInstance[]): MonsterI
  * HP sizing, so a character that can't keep up with these hits gets shorter fights. Never weaker than normal.
  */
 export function hardenForMine(s: GameState, waves: MonsterInstance[]) {
-  const p = battleFor(s, { kind: 'mine', locationId: 'mine', title: '', waves: [waves[0]], canEscape: true, bg: 'mine', modifiers: {} }).player;
-  const reduce = Math.min(60, Math.max(0, p.dmgReduce ?? 0)) / 100;
-  const want = (p.maxHp * MINE.hitShare) / (1 - reduce);
-  for (const m of waves) {
-    const def = playerDef(p) * (m.magic ? 0.6 : 1);
-    // calcDamage: atk² / (atk + def) = want
-    const atk = (want + Math.sqrt(want * want + 4 * want * def)) / 2;
-    m.atk = Math.round(Math.max(m.atk, atk));
-  }
+  for (const m of waves) m.atk = Math.max(m.atk, hitShareAtk(s, m, MINE.hitShare));
   return waves;
 }
 

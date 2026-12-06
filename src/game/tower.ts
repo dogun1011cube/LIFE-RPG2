@@ -39,6 +39,42 @@ export interface FloorInfo {
 
 export const TOWER_TOP = 100;
 
+/**
+ * Tower duels (티키타카): tower monsters are re-shaped to the character you bring, so a fight is a
+ * back-and-forth instead of a one-shot either way or an endless slog — while how hard the floor is
+ * (whether you win, and by how much) stays what it was. A probe fight measures the floor's margin
+ * (how long you'd last ÷ how long the monster lasts); then the monster's HP is set for a duel of about
+ * `turns` and its ATK so you'd last that margin × the duel.
+ */
+export const TOWER_DUEL = {
+  /** Length of a duel (turns to bring the monster down) — every floor takes about this long: no one-shots, no slogs. */
+  turns: { battle: 6, elite: 8, boss: 10 } as Record<'battle' | 'elite' | 'boss', number>,
+  /** A floor's margin is kept as it is below this (a close floor stays exactly as close)… */
+  easyEdge: 2.5,
+  /** …and a floor you'd win easily gets a margin between these: still a sure win (the duel is longer
+   *  than its old quick fight, so it needs more room), yet it hits back — you end it with 70–75% HP. */
+  sureEdge: 3.5,
+  maxEdge: 4,
+  /** A plain monster hit takes at most this share of your max HP (after DEF and damage reduction)… */
+  maxHitShare: 0.3,
+  /** …or this on a floor past easyEdge (its skills, buffs and crits stack on top: a floor far below you
+   *  must never one-shot you from full HP). */
+  easyHitShare: 0.16,
+  /** …so if your healing outlasts that, a berserk clock (광폭화) brings the fall to the floor's margin
+   *  instead; without heavy healing the clock still starts, late, at this × the duel (no endless fights). */
+  lateBerserk: 2,
+  /** Even a floor you'd lose lets you last at least this many turns (no one-shot walls)… */
+  minFall: 3,
+  /** …and its HP is capped so you get it down to about a third. */
+  minEdge: 0.35,
+  /** Turns of the probe fights that measure both sides… */
+  probeTurns: 12,
+  /** …and how many are averaged (a single fight is noisy — a lucky or unlucky ultimate swings it). */
+  probeSeeds: 3,
+  /** If you never fall (healing outpaces the hits), count it as lasting this many turns. */
+  maxSurvive: 60,
+};
+
 /** Tower floor N = monster level N. */
 export function monsterLevelForFloor(f: number) {
   return Math.max(1, f);
