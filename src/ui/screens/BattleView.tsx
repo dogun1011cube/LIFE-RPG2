@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { warmClips } from '../../audio/customVoice';
 import { playSfx } from '../../audio/sfx';
 import { getItem } from '../../data/items';
 import { getMonster } from '../../data/monsters';
 import { ATK_INFO, affinityOf, getCharacter, SKILL_KEYS } from '../../data/characters';
-import type { BattleEvent, BattleSetup, BattleState, PlayerAction } from '../../game/battle';
-import { activeSkills, canTransform, createBattle, resolveTurn, skillState } from '../../game/battle';
+import type { BattleEvent, BattleSetup, BattleState, MonsterInstance, PlayerAction } from '../../game/battle';
+import { activeSkills, BERSERK_STEP, canTransform, createBattle, resolveTurn, skillState } from '../../game/battle';
 import { charBattleOpts } from '../../game/evolution';
 import { isChaos, lookOf } from '../../render/heroFx';
 import { CharFace } from '../CharacterPanel';
@@ -51,7 +52,16 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
   const [pMp, setPMp] = useState(battle.player.mp);
   const [mHp, setMHp] = useState(battle.monster.hp);
   const [mon, setMon] = useState(battle.monster);
-  const [counters, setCounters] = useState<{ doom: number | null; death: number | null }>({ doom: battle.monster.doom, death: null });
+  // the berserk countdown shows once it's near (every tower duel has one; a far-off one is just noise)
+  const FURY_SHOW = 10;
+  const furyShown = (left: number | null) => (left !== null && left <= FURY_SHOW ? left : null);
+  const furyLeft = (m: MonsterInstance) => furyShown(m.berserkAt && !m.berserk ? m.berserkAt - (m.acted ?? 0) : null);
+  const [counters, setCounters] = useState<{ doom: number | null; death: number | null; fury: number | null; furyOn: number | null }>({
+    doom: battle.monster.doom,
+    death: null,
+    fury: furyLeft(battle.monster),
+    furyOn: battle.monster.berserk || null,
+  });
   const [result, setResult] = useState<BattleResult | null>(null);
   const [speed, setSpeed] = useState(() => {
     try {
@@ -81,6 +91,8 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.setPets(deployedPets(st).map((p) => ({ kind: p.kind, secret: p.rarity === 'secret', awaken: awakenLevel(p) })));
     scene.setMonster(battle.monster, true);
     scene.syncTrait(traitOf(battle));
+    // the player's own skill voices, decoded before the first cast
+    warmClips();
     playSfx('door');
     const first = battle.monster;
     pushLog(`${first.name} (Lv ${first.level})이(가) 나타났다!`, 'warn');
@@ -259,12 +271,12 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
       case 'wave':
         setMon(ev.monster);
         setMHp(ev.monster.hp);
-        setCounters((c) => ({ ...c, death: null, doom: ev.monster.doom }));
+        setCounters((c) => ({ ...c, death: null, doom: ev.monster.doom, fury: furyLeft(ev.monster), furyOn: ev.monster.berserk || null }));
         playSfx('door');
         await scene.play(ev);
         return;
       case 'counter':
-        setCounters((c) => ({ ...c, [ev.kind]: ev.value }));
+        setCounters((c) => (ev.kind === 'furyOn' ? { ...c, fury: null, furyOn: ev.value } : { ...c, [ev.kind]: ev.kind === 'fury' ? furyShown(ev.value) : ev.value }));
         return;
       case 'pDot':
         playSfx('playerHurt');
@@ -462,8 +474,22 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
           )}
           {setup.waves.length > 1 && <div className="tiny muted">WAVE {battle.wave + 1} / {setup.waves.length}</div>}
         </div>
-        {(counters.doom !== null || counters.death !== null) && (
+        {(counters.doom !== null || counters.death !== null || counters.fury !== null || counters.furyOn !== null) && (
           <div className="counters">
+            {counters.fury !== null && (
+              <div className={`counter fury ${counters.fury <= 2 ? 'urgent' : ''}`} title="광폭화하면 몬스터의 공격력이 매 턴 치솟아요. 그 전에 쓰러뜨리세요!">
+                <span className="tiny">광폭화까지</span>
+                <b>{counters.fury}</b>
+                {counters.fury === 1 && <span className="tiny blink">다음 턴 광폭화 — 몰아쳐라!</span>}
+              </div>
+            )}
+            {counters.furyOn !== null && (
+              <div className="counter fury on urgent" title="광폭화한 몬스터는 매 턴 공격력이 오릅니다.">
+                <span className="tiny">광폭화!</span>
+                <b>×{(1 + BERSERK_STEP * counters.furyOn).toFixed(1)}</b>
+                <span className="tiny">공격력</span>
+              </div>
+            )}
             {counters.doom !== null && (
               <div className={`counter doom ${counters.doom <= 2 ? 'urgent' : ''}`}>
                 <span className="tiny">파멸의 시계</span>

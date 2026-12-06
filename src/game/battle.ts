@@ -74,7 +74,16 @@ export interface MonsterInstance {
   mark?: { pct: number; turns: number } | null;
   /** Doctor Doom's power absorption: ATK −pct%. */
   drain?: { pct: number; turns: number } | null;
+  /** Tower duels: on its berserkAt-th action the monster goes berserk (광폭화)… */
+  berserkAt?: number;
+  /** …counting its own actions (stunned ones too)… */
+  acted?: number;
+  /** …and its ATK grows by BERSERK_STEP per action from then on (stacks). */
+  berserk?: number;
 }
+
+/** A berserk monster's ATK grows by this share per action (×1.5, ×2, ×2.5 …). */
+export const BERSERK_STEP = 0.5;
 
 let mCounter = 0;
 
@@ -246,7 +255,7 @@ export type BattleEvent =
   | { k: 'mRevive'; mHp: number; text: string }
   | { k: 'mDefeated'; name: string }
   | { k: 'wave'; index: number; monster: MonsterInstance }
-  | { k: 'counter'; kind: 'doom' | 'death'; value: number | null }
+  | { k: 'counter'; kind: 'doom' | 'death' | 'fury' | 'furyOn'; value: number | null }
   | { k: 'escape'; ok: boolean }
   | { k: 'victory' }
   | { k: 'pDot'; dmg: number; pHp: number; text: string }
@@ -361,7 +370,7 @@ export function monsterDef(m: MonsterInstance) {
   return m.def * Math.max(0.2, 1 + pct / 100);
 }
 export function monsterAtk(m: MonsterInstance) {
-  return m.atk * (1 + (m.enraged ? 0.25 : 0) + (m.atkBuff || 0) / 100) * (1 - (m.drain?.pct ?? 0) / 100);
+  return m.atk * (1 + (m.enraged ? 0.25 : 0) + (m.atkBuff || 0) / 100) * (1 - (m.drain?.pct ?? 0) / 100) * (1 + BERSERK_STEP * (m.berserk ?? 0));
 }
 
 /** Bonuses from the Infinity Stones Thanos holds (only while in his form). */
@@ -1157,6 +1166,19 @@ function monsterTurn(b: BattleState, ev: BattleEvent[], rng: Rng) {
   if (isDummy(m)) {
     ev.push({ k: 'text', text: '허수아비는 묵묵히 서 있다…', tone: 'info' });
     return;
+  }
+  // tower duel clock (광폭화): counts every action, even a stunned one
+  if (m.berserkAt) {
+    m.acted = (m.acted ?? 0) + 1;
+    const left = m.berserkAt - m.acted;
+    if (left <= 0) {
+      m.berserk = (m.berserk ?? 0) + 1;
+      if (m.berserk === 1) ev.push({ k: 'mBuff', text: `${m.name}이(가) 광폭화했다!! 매 턴 공격력이 치솟는다!` });
+      ev.push({ k: 'counter', kind: 'furyOn', value: m.berserk });
+    } else {
+      ev.push({ k: 'counter', kind: 'fury', value: left });
+      if (left <= 2) ev.push({ k: 'text', text: `${m.name}의 광폭화까지 ${left}턴! 그 전에 쓰러뜨려라!`, tone: 'bad' });
+    }
   }
   if ((m.stun ?? 0) > 0) {
     m.stun = (m.stun ?? 1) - 1;

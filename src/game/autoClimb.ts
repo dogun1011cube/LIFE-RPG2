@@ -64,7 +64,8 @@ export function autoClearFloor(s: GameState, ctx: Ctx, f: number): AutoFloorResu
   const budget = towerExpCap(s) * mult;
   let expGiven = 0;
   if (info.waves.length) {
-    const setup = towerSetup(s, f);
+    // only the monsters' rewards matter here (the fight was simulated already)
+    const setup = towerSetup(s, f, { shape: false });
     const d = deriveStats(s);
     let exp = 0;
     let gold = 0;

@@ -5035,3 +5035,92 @@ body.reduce-motion .divine-slot.ready,
 body.reduce-motion .btn.divine-btn {
   animation: none;
 }
+/* tower duel berserk clock (광폭화) */
+.counter.fury {
+  box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #ff922b;
+  background: rgba(48, 16, 0, 0.88);
+}
+.counter.fury b {
+  color: #ffa94d;
+}
+.counter.fury.on {
+  box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #ff3b3b, 0 0 18px rgba(255, 59, 59, 0.6);
+  background: rgba(70, 0, 0, 0.92);
+}
+.counter.fury.on b {
+  color: #ff6b6b;
+}
+
+/* Settings → 스킬 음성 직접 넣기 */
+.voice-win {
+  grid-column: 1 / -1;
+}
+.voice-chars {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.voice-char {
+  padding: 6px 9px;
+  background: #0a0e26;
+  box-shadow: inset 0 0 0 2px #151b46;
+}
+.voice-char summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 0;
+}
+.voice-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.voice-row {
+  padding: 6px 8px;
+  background: #070a1c;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.voice-row.has {
+  box-shadow: inset 0 0 0 1px #9d4edd;
+}
+.voice-row.recording {
+  box-shadow: inset 0 0 0 2px var(--red);
+}
+.voice-row.recording .voice-status {
+  color: var(--red);
+}
+.voice-row.has .voice-status {
+  color: #d0a8ff;
+}
+.voice-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 2px solid;
+}
+.voice-line {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.voice-status {
+  max-width: 55%;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-caption {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.voice-err {
+  margin-top: 3px;
+  color: var(--red);
+}

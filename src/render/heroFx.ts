@@ -1,3 +1,5 @@
+import { activeClip, playClip } from '../audio/customVoice';
+import { lineLength, sayLine } from '../audio/voice';
 import { ATK_INFO, fullName, getCharacter } from '../data/characters';
 import type { AtkType } from '../data/characters';
 import { stageInfo } from '../data/evolution';
@@ -810,29 +812,89 @@ export async function epicOutro(s: BattleScene, sk: SkillCtx) {
     s.particles.push({ x, y, vx: rnd(-10, 10), vy: -rnd(16, 46), life: rnd(0.7, 1.1), max: 1.1, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -6, glow: true, shape: i % 4 ? 'sq' : 'plus' });
   }
   await s.wait(sk.ult ? 1000 : 1050);
-  // every chaos skill plays for at least ~4.3 s (≈5 s with the monster's answer): linger on the aftermath
-  const t0 = s.caption?.t0;
+  const cp = s.caption;
+  // how long this skill's scene runs on its own (at ×1), so the next cast can fit its line
+  if (cp) learnSceneLength(sk.fx, (s.now() - cp.t0) * s.speed);
+  if (cp?.voice) {
+    // the scene lasts as long as the character's line: linger on the aftermath until it has been said
+    const v = cp.voice;
+    const left = (v.startedAt ?? cp.t0 + cp.lineAt) + v.ms - s.now();
+    if (left > 60 && !v.endedAt) linger(s, c, c1, c2, left);
+    await Promise.race([v.done, s.wait(Math.max(0, cp.t0 + cp.lineAt + v.ms * 2 + 2500 - s.now()) * s.speed)]);
+    // a breath after the last word
+    const rest = (v.endedAt ?? s.now()) + LINE_TAIL_MS / s.speed - s.now();
+    if (rest > 0) await s.wait(rest * s.speed);
+    return;
+  }
+  // a chaos skill without a line plays for at least ~4.3 s (≈5 s with the monster's answer): linger on the aftermath
+  const t0 = cp?.t0;
   if (t0 !== undefined) {
     const left = CHAOS_MIN_MS / s.speed - (s.now() - t0);
     if (left > 60) {
-      s.addFx({ kind: 'glow', dur: left * s.speed + 300, x: c.x, y: c.y, r: 40, color: c2 });
-      for (let i = 0; i < (s.reduceMotion ? 4 : 16); i++)
-        s.particles.push({ x: c.x + rnd(-c.w / 2, c.w / 2), y: c.y + rnd(-c.h / 3, c.h / 2), vx: rnd(-6, 6), vy: -rnd(10, 30), life: rnd(0.8, 1.4), max: 1.4, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -4, glow: true });
+      linger(s, c, c1, c2, left);
       await s.wait(left * s.speed);
     }
   }
 }
 
-/** Shortest a chaos skill's scene lasts (before the monster answers), in ms at speed ×1. */
-export const CHAOS_MIN_MS = 4300;
+/** The aftermath glowing on the monster for `ms` (real time) while the scene holds. */
+function linger(s: BattleScene, c: { x: number; y: number; w: number; h: number }, c1: string, c2: string, ms: number) {
+  s.addFx({ kind: 'glow', dur: ms * s.speed + 300, x: c.x, y: c.y, r: 40, color: c2 });
+  for (let i = 0; i < (s.reduceMotion ? 4 : 16); i++)
+    s.particles.push({ x: c.x + rnd(-c.w / 2, c.w / 2), y: c.y + rnd(-c.h / 3, c.h / 2), vx: rnd(-6, 6), vy: -rnd(10, 30), life: rnd(0.8, 1.4), max: 1.4, color: [c1, c2, '#ffffff'][i % 3], size: 1, grav: -4, glow: true });
+}
 
-export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string) {
+/** A chaos skill's scene speeds up at most this much to end with a short line. */
+export const MAX_TEMPO = 2;
+/** How long each chaos skill's scene runs on its own (cast → afterglow, ms at ×1) — measured, then
+ *  kept up to date from the scenes actually played (the hits and the monster's reactions vary). */
+const SCENE_MS: Record<string, number> = {
+  cw_orb: 4700, cw_warp: 4700, cw_mind: 4850, cw_genesis: 6000,
+  vd_tendril: 4700, vd_terror: 5600, vd_devour: 5100, vd_collapse: 3950,
+  ar_repulsor: 4650, ar_missile: 7300, ar_nano: 5250, ar_cannon: 3950,
+  dm_bolt: 4700, dm_bots: 5400, dm_drain: 5800, dm_edict: 4150,
+  tt_fist: 5150, tt_gauntlet: 6550, tt_roar: 5350, tt_balance: 3800,
+  tm_bullet: 4800, tm_stop: 5150, tm_rewind: 4650, tm_conquest: 5150,
+};
+const sceneMs = new Map<string, number>();
+function sceneLength(fx: string) {
+  return sceneMs.get(fx) ?? SCENE_MS[fx] ?? 4300;
+}
+function learnSceneLength(fx: string, ms: number) {
+  if (!(ms > 0)) return;
+  const was = sceneMs.get(fx) ?? SCENE_MS[fx];
+  sceneMs.set(fx, was ? was * 0.5 + ms * 0.5 : ms);
+}
+
+/** Shortest a chaos skill's scene lasts when it has no line (before the monster answers), in ms at speed ×1. */
+export const CHAOS_MIN_MS = 4300;
+/** A chaos skill with a line ends this long after the last word (ms at speed ×1). */
+export const LINE_TAIL_MS = 450;
+
+export async function epicCast(s: BattleScene, fx: string, name: string, key: string, ult: boolean, line?: string, skillId?: string) {
   const [c1, c2] = EPIC_COLORS[fx];
   const h = s.heroCenter();
   const feet = s.hero.y - 1;
   const chaos = isChaos(fx);
-  // chaos skills play as a ~5 s scene: letterbox with the name and the character's line
-  if (chaos) s.caption = { t0: s.now(), name, key, line, color: c1, color2: c2, ult, lineAt: (ult ? 1450 : 200) / s.speed };
+  // chaos skills play as a scene: letterbox with the name and the character's line, said out loud —
+  // in the player's own voice if they recorded one (customVoice.ts), else the machine voice — and the
+  // scene lasts as long as the line (see epicOutro)
+  if (chaos) {
+    const lineAt0 = ult ? 1450 : 200;
+    const clip = activeClip(skillId);
+    const B = s.battleSpeed;
+    // the player's clip plays at its own pace; the machine voice speeds up with the battle
+    const len = clip ? clip.ms : line ? lineLength(line, fx, B) : 0;
+    // a short line: the whole scene plays faster (up to MAX_TEMPO) so it ends with the line, not seconds after
+    if (len) {
+      const fit = (sceneLength(fx) - lineAt0) / (B * len + LINE_TAIL_MS);
+      s.tempo = Math.max(1, Math.min(MAX_TEMPO, fit));
+    }
+    const lineAt = lineAt0 / s.speed;
+    const text = clip ? clip.caption || line : line;
+    const voice = clip ? playClip(clip, { delay: lineAt }) : line ? sayLine(line, fx, { speed: B, delay: lineAt }) : undefined;
+    s.caption = { t0: s.now(), name, key, line: text, color: c1, color2: c2, ult, lineAt, voice };
+  }
   s.hero.castUntil = s.now() + (ult ? 1900 : 800) / s.speed;
   s.hero.castColor = c1;
   if (ult) {

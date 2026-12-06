@@ -125,7 +125,7 @@ export interface FightProbe {
  * measures what both sides really manage per turn. If the player falls, the loss counts as all of
  * their HP over the turns they lasted.
  */
-export function probeFight(s: GameState, m: MonsterInstance, opts: { turns?: number; mpRegen?: number; seed?: number } = {}): FightProbe {
+export function probeFight(s: GameState, m: MonsterInstance, opts: { turns?: number; mpRegen?: number; seed?: number; hpCurve?: boolean } = {}): FightProbe {
   const BIG = 1e15;
   const turns = opts.turns ?? 14;
   const probe: MonsterInstance = { ...m, hp: BIG, maxHp: BIG };
@@ -135,6 +135,9 @@ export function probeFight(s: GameState, m: MonsterInstance, opts: { turns?: num
   let dealt = 0;
   let played = 0;
   for (let t = 0; t < turns && !b.over; t++) {
+    // hpCurve: the monster's HP runs down over the probe like in a real fight, so its HP-threshold moves
+    // (a boss's rage, ultimates at ½ and ¼ HP) show up in what it costs you
+    if (opts.hpCurve) b = { ...b, monster: { ...b.monster, hp: Math.round(BIG * (1 - (0.9 * t) / turns)) } };
     const before = b.monster.hp;
     const r = resolveTurn(b, autoAction(b), rng);
     const cut = r.events.reduce((a, e) => a + (e.k === 'pAttack' && e.cut ? e.dmg : 0), 0);

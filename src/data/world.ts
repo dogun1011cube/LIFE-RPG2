@@ -82,9 +82,9 @@ export const MINE = {
   expMult: 0.5,
   /** Mine monsters are sized to the character you bring so a fight is a back-and-forth (티키타카):
    *  each takes about this many turns of your real damage (skills, ultimates, pets included)… */
-  turnsToKill: 6,
+  turnsToKill: 4,
   /** …the finale (황금 용) this many. */
-  finaleTurns: 10,
+  finaleTurns: 7,
   /** Long fights: the mine's golden air restores this % of max MP every round, so skills keep flowing. */
   mpRegen: 6,
   /** Fights are only stretched as far as you can take it: a whole run may cost at most about this share
