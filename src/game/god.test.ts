@@ -36,7 +36,8 @@ const sum = (b: StatBlock) => Object.values(b).reduce((a, v) => a + (v || 0), 0)
 
 describe('GOD pet data', () => {
   it('GOD is its own grade above Universal Secret, stronger than every other grade', () => {
-    expect(PET_RARITIES[PET_RARITIES.length - 1]).toBe(GOD_RARITY);
+    // GOD sits right above Universal Secret; only the World Creator's Divine grade is higher
+    expect(PET_RARITIES.slice(-2)).toEqual([GOD_RARITY, 'divine']);
     expect(PET_RARITIES.indexOf(GOD_RARITY)).toBe(PET_RARITIES.indexOf(TOP_RARITY) + 1);
     expect(PET_RARITY_INFO.god.ko).toBe('GOD');
     expect(PET_GRADE_MULT.god).toBeGreaterThan(PET_GRADE_MULT.universal);
@@ -48,9 +49,9 @@ describe('GOD pet data', () => {
 
   it("has every pet's passive stats, each higher than the best pet of any kind has", () => {
     const god = petPassive('god', GOD_RARITY);
-    const others = PET_ORDER.filter((k) => k !== 'god');
+    const others = PET_ORDER.filter((k) => k !== 'god' && k !== 'creator');
     for (const k of others) {
-      const best = petPassive(k, PETS[k].secret ? TOP_RARITY : 'ultra');
+      const best = petPassive(k, PETS[k].secret ? TOP_RARITY : 'mythic');
       for (const [stat, v] of Object.entries(best) as [keyof StatBlock, number][]) expect(god[stat], `${k} ${stat}`).toBeGreaterThan(v);
     }
     // more than the Universal Angel and Devil together, overall
@@ -62,11 +63,11 @@ describe('GOD pet data', () => {
     expect(a.types).toEqual(GOD_TYPES);
     expect(new Set(Array.from({ length: a.hits! }, (_, i) => petHitType(a, i)))).toEqual(new Set(['phys', 'magic', 'fire', 'poison', 'holy']));
     const total = (k: PetKind) => {
-      const x = petAction(k, k === 'god' ? GOD_RARITY : PETS[k].secret ? TOP_RARITY : 'ultra');
+      const x = petAction(k, k === 'god' ? GOD_RARITY : PETS[k].secret ? TOP_RARITY : 'mythic');
       return (x.attack ?? 0) * (x.hits ?? 1);
     };
-    for (const k of PET_ORDER.filter((x) => x !== 'god')) {
-      const x = petAction(k, PETS[k].secret ? TOP_RARITY : 'ultra');
+    for (const k of PET_ORDER.filter((x) => x !== 'god' && x !== 'creator')) {
+      const x = petAction(k, PETS[k].secret ? TOP_RARITY : 'mythic');
       expect(total('god'), k).toBeGreaterThan(total(k));
       if (x.healPct) expect(a.healPct!).toBeGreaterThan(x.healPct);
       if (x.mpPct) expect(a.mpPct!).toBeGreaterThan(x.mpPct);

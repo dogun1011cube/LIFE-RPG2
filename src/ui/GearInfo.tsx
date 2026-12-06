@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ACC_KIND_ORDER, ACC_KINDS } from '../data/accessories';
+import { ACC_KIND_ORDER, ACC_KINDS, accessoryPassive } from '../data/accessories';
 import { ARMOR_MATERIAL_ORDER, ARMOR_MATERIALS, ARMOR_SLOTS, armorSetBonuses } from '../data/armor';
 import { ITEMS, RARITY_INFO, SLOT_LABEL } from '../data/items';
 import { stageReqText } from '../data/ranks';
-import { WEAPON_KIND_ORDER, WEAPON_KINDS } from '../data/weapons';
+import { WEAPON_KIND_ORDER, WEAPON_KINDS, weaponPassive } from '../data/weapons';
 import { equippedDefs } from '../game/progression';
 import type { EquipSlot, GameState, IconId, ItemDef, StatBlock } from '../game/types';
 import { RARITIES } from '../game/types';
@@ -126,6 +126,47 @@ export function FamilyBadge({ def }: { def: ItemDef }) {
 
 /** Box describing an item's family effect (weapon kind / armor set / accessory kind). */
 export function GearFamilyLine({ def, s }: { def: ItemDef; s?: GameState }) {
+  // Divine pieces: every family at once
+  if (def.kinds || def.accKinds) {
+    const weapon = !!def.kinds;
+    const passive = weapon ? weaponPassive(def) : accessoryPassive(def);
+    const names = weapon ? def.kinds!.map((k) => WEAPON_KINDS[k].ko) : def.accKinds!.map((k) => ACC_KINDS[k].ko);
+    return (
+      <div className="kind-line divine-line">
+        <PixelIcon icon={def.icon} tint={def.tint || RARITY_INFO[def.rarity].color} size={20} />
+        <div className="grow">
+          <div className="small">
+            <b className="r-divine">{weapon ? '모든 무기 계열' : '모든 장신구 종류'}</b> 효과 {names.length}종 중첩 <span className="tiny muted">(항상 적용)</span>
+          </div>
+          <div className="small">{statText(passive)}</div>
+          <div className="tiny dim">{names.join(' · ')}</div>
+        </div>
+      </div>
+    );
+  }
+  if (def.materials) {
+    const worn = s ? equippedDefs(s).filter((d) => d.slot && (ARMOR_SLOTS as string[]).includes(d.slot)) : [];
+    const sets = armorSetBonuses(worn);
+    return (
+      <div className="kind-line divine-line">
+        <PixelIcon icon={def.icon} tint={def.tint || RARITY_INFO[def.rarity].color} size={20} />
+        <div className="grow">
+          <div className="small">
+            <b className="r-divine">모든 소재</b>로 취급 <span className="tiny muted">(천·가죽·사슬·판금 세트에 모두 1개로 셈)</span>
+          </div>
+          {def.materials.map((m) => {
+            const cnt = sets.find((x) => x.material === m)?.count ?? 0;
+            return (
+              <div key={m} className={`small ${cnt >= 4 ? 'green-t' : cnt >= 2 ? 'blue-t' : 'dim'}`}>
+                {ARMOR_MATERIALS[m].ko}: {ARMOR_MATERIALS[m].sets.map(([n, b]) => `${n}세트 ${statText(b)}`).join(' / ')} {s ? `(${cnt}/4)` : ''}
+              </div>
+            );
+          })}
+          <div className="tiny dim">디바인 방어구 4부위를 모두 입으면 네 소재의 4세트 효과가 전부 켜져요.</div>
+        </div>
+      </div>
+    );
+  }
   if (def.kind) {
     const k = WEAPON_KINDS[def.kind];
     return (
@@ -223,7 +264,8 @@ function sources(def: ItemDef): string[] {
   if (def.shop) out.push(def.minRank ? `상점 (${stageReqText(def.minRank)})` : '상점');
   if (def.loot) out.push('몬스터 드롭 · 보물상자');
   if (def.gacha) out.push('소환 · 합성');
-  if (def.unique) out.push('탑 특별 보상');
+  if (def.rarity === 'divine') out.push('디바인 합성 (합성소 → ✦ 디바인)');
+  else if (def.unique) out.push('탑 특별 보상');
   return out;
 }
 
@@ -249,6 +291,15 @@ export function GearCodex({ s }: { s: GameState }) {
   const shown = fam === 'all' ? fams : fams.filter((f) => f.id === fam);
   const selDef = sel ? ALL_GEAR.find((w) => w.id === sel) ?? null : null;
   const selFound = selDef ? found.has(selDef.id) : false;
+  const cell = (w: ItemDef) =>
+    found.has(w.id) ? (
+      <ItemSlot key={w.id} item={w} size={44} selected={sel === w.id} onClick={() => setSel(w.id)} />
+    ) : (
+      <div key={w.id} className={`slot unknown rc-${w.rarity} ${sel === w.id ? 'sel' : ''}`} style={{ width: 44, height: 44 }} onClick={() => setSel(w.id)} title="미발견 장비" role="button" tabIndex={0}>
+        <PixelIcon icon={w.icon} tint="#2b3057" size={36} />
+        <span className="q">?</span>
+      </div>
+    );
 
   return (
     <div className="codex">
@@ -287,21 +338,29 @@ export function GearCodex({ s }: { s: GameState }) {
                 <span className="grow" />
                 <span className="tiny muted">{counts[f.id]}</span>
               </div>
-              <div className="codex-grid">
-                {items.map((w) =>
-                  found.has(w.id) ? (
-                    <ItemSlot key={w.id} item={w} size={44} selected={sel === w.id} onClick={() => setSel(w.id)} />
-                  ) : (
-                    <div key={w.id} className={`slot unknown rc-${w.rarity} ${sel === w.id ? 'sel' : ''}`} style={{ width: 44, height: 44 }} onClick={() => setSel(w.id)} title="미발견 장비" role="button" tabIndex={0}>
-                      <PixelIcon icon={w.icon} tint="#2b3057" size={36} />
-                      <span className="q">?</span>
-                    </div>
-                  ),
-                )}
-              </div>
+              <div className="codex-grid">{items.map(cell)}</div>
             </div>
           );
         })}
+        {fam === 'all' &&
+          (() => {
+            // Divine pieces belong to every family of their slot, so they get a group of their own
+            const items = list.filter((w) => w.rarity === 'divine');
+            if (!items.length) return null;
+            return (
+              <div className="codex-group">
+                <div className="codex-head">
+                  <PixelIcon icon="star" tint="#ff9cf2" size={16} />
+                  <b className="r-divine">디바인</b>
+                  <span className="tiny muted">DIVINE</span>
+                  <span className="tiny blue-t">모든 계열 효과 중첩</span>
+                  <span className="grow" />
+                  <span className="tiny muted">{frac(items)}</span>
+                </div>
+                <div className="codex-grid">{items.map(cell)}</div>
+              </div>
+            );
+          })()}
       </div>
       {selDef && (
         <div className="codex-detail">

@@ -6,7 +6,10 @@ import { getItem, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import type { BatchSynthResult, SynthResult } from '../../game/inventory';
 import { autoPickSynth, batchSynthesize, batchSynthPreview, checkSynthesis, nextRarity, SYNTH_COST, SYNTH_COUNT, SYNTH_GREAT_CHANCE, synthCandidateCounts, synthCandidates, synthesize } from '../../game/inventory';
 import type { InventoryEntry, Rarity } from '../../game/types';
-import { isMythicPlus, RARITIES, TOP_RARITY } from '../../game/types';
+import { isMythicPlus, RARITIES, rarityRank, TOP_RARITY } from '../../game/types';
+import { DIVINE_SLOTS } from '../../data/divine';
+import { divineReady } from '../../game/divine';
+import { DivinePanel } from './DivinePanel';
 import { act, useGame } from '../../store/store';
 import { Btn, calmClass, ItemSlot, Modal, Pager, PixelIcon, RarityText, usePaged } from '../components';
 import { confirmDialog } from '../uiStore';
@@ -22,6 +25,7 @@ const CandSlot = memo(function CandSlot(props: { e: InventoryEntry; selected: bo
 /** 합성소 — 같은 등급 장비 3개 + 골드 → 다음 등급 장비 1개. */
 export function SynthesisPanel() {
   const s = useGame();
+  const [mode, setMode] = useState<'normal' | 'divine'>('normal');
   const [rarity, setRarity] = useState<Rarity>('common');
   const [sel, setSel] = useState<string[]>([]);
   const [result, setResult] = useState<SynthResult | null>(null);
@@ -36,6 +40,7 @@ export function SynthesisPanel() {
   const target = nextRarity(rarity)!;
   const cost = SYNTH_COST[rarity];
   const slotHint = chosen.length === SYNTH_COUNT ? chk.slot : undefined;
+  const readyDivine = useMemo(() => divineReady(s, DIVINE_SLOTS).length, [s.inventory, s.player.equipment]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = useCallback(
     (u: string) =>
@@ -65,13 +70,31 @@ export function SynthesisPanel() {
     }
   };
 
+  const divineTab = (
+    <button className={`tab divine-tab ${mode === 'divine' ? 'on' : ''}`} onClick={() => setMode('divine')} title="유니버셜 시크릿 장비를 모든 종류 1개씩 모아 디바인 장비로">
+      <span className={mode === 'divine' ? '' : 'r-divine'}>✦ 디바인</span> {readyDivine ? <b className="divine-dot">{readyDivine}</b> : null}
+    </button>
+  );
+  if (mode === 'divine')
+    return (
+      <div className="synth">
+        <div className="tabs">
+          <button className="tab" onClick={() => setMode('normal')}>
+            ◀ 일반 합성
+          </button>
+          {divineTab}
+        </div>
+        <DivinePanel />
+      </div>
+    );
+
   return (
     <div className="synth">
       <div className="small muted">
-        같은 등급 장비 <b>{SYNTH_COUNT}개</b>와 골드를 넣으면 <b>한 단계 높은 등급</b>의 장비가 무작위로 나와요. 신화 위로는 <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span> → <span className="r-secret">시크릿</span> → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>까지 올라가요. 세 재료의 부위가 모두 같으면 같은 부위가, 같은 계열 무기·같은 소재 방어구·같은 종류 장신구 3개면 그 계열/소재/종류가 유지되고, {Math.round(SYNTH_GREAT_CHANCE * 100)}% 확률로 <span className="gold-t">대성공</span>(+1~+3 강화된 상태)!
+        같은 등급 장비 <b>{SYNTH_COUNT}개</b>와 골드를 넣으면 <b>한 단계 높은 등급</b>의 장비가 무작위로 나와요. 신화 위로는 <span className="r-s">S</span> → <span className="r-ss">SS</span> → <span className="r-sss">SSS</span> → <span className="r-ultra">울트라S</span> → <span className="r-secret">시크릿</span> → <span className="r-supersecret">슈퍼 시크릿</span> → <span className="r-universal">유니버셜 시크릿</span>까지 올라가요. (그 위 <span className="r-divine">디바인</span>은 오른쪽 ✦ 디바인 탭에서) 세 재료의 부위가 모두 같으면 같은 부위가, 같은 계열 무기·같은 소재 방어구·같은 종류 장신구 3개면 그 계열/소재/종류가 유지되고, {Math.round(SYNTH_GREAT_CHANCE * 100)}% 확률로 <span className="gold-t">대성공</span>(+1~+3 강화된 상태)!
       </div>
       <div className="tabs" style={{ marginTop: 8 }}>
-        {RARITIES.filter((r) => r !== TOP_RARITY && (!isMythicPlus(r) || r === 'mythic' || r === rarity || (counts[r] || 0) > 0)).map((r) => (
+        {RARITIES.filter((r) => rarityRank(r) < rarityRank(TOP_RARITY) && (!isMythicPlus(r) || r === 'mythic' || r === rarity || (counts[r] || 0) > 0)).map((r) => (
           <button
             key={r}
             className={`tab ${rarity === r ? 'on' : ''}`}
@@ -83,6 +106,7 @@ export function SynthesisPanel() {
             <span className={rarity === r ? '' : `r-${r}`}>{RARITY_INFO[r].ko}</span> {counts[r] || 0}
           </button>
         ))}
+        {divineTab}
       </div>
 
       <div className="synth-bench">

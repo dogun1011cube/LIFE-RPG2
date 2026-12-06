@@ -28,13 +28,14 @@ const TIER_COLORS: Record<StarTier, [string, string]> = {
   secret: ['#ffffff', '#ffffff'],
   supersecret: ['#ffffff', '#ffffff'],
   universal: ['#ffffff', '#ffffff'],
+  divine: ['#ff9cf2', '#ffffff'],
 };
 
 /** Secret grades streak in shifting rainbow colours. */
 const rainbow = (t: StarTier) => TIER_ORDER.indexOf(t) >= TIER_ORDER.indexOf('secret');
 
 /** Number of ★ shown on a result card (S and above: 7, coloured by grade). */
-export const STAR_COUNT: Record<StarTier, number> = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, s: 7, ss: 7, sss: 7, ultra: 7, secret: 7, supersecret: 7, universal: 7 };
+export const STAR_COUNT: Record<StarTier, number> = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, s: 7, ss: 7, sss: 7, ultra: 7, secret: 7, supersecret: 7, universal: 7, divine: 7 };
 
 export function bestTier(tiers: StarTier[]): StarTier {
   return tiers.reduce<StarTier>((a, t) => (TIER_ORDER.indexOf(t) > TIER_ORDER.indexOf(a) ? t : a), 'common');

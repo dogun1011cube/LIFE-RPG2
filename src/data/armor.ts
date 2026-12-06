@@ -180,7 +180,8 @@ export const ARMORS: ItemDef[] = [
 /** Active set bonuses for the given equipped armor pieces. */
 export function armorSetBonuses(equipped: ItemDef[]): { material: ArmorMaterial; count: number; active: StatBlock[]; next?: number }[] {
   const counts = new Map<ArmorMaterial, number>();
-  for (const d of equipped) if (d.material) counts.set(d.material, (counts.get(d.material) || 0) + 1);
+  // A Divine piece counts as one piece of every material.
+  for (const d of equipped) for (const m of d.materials ?? (d.material ? [d.material] : [])) counts.set(m, (counts.get(m) || 0) + 1);
   return ARMOR_MATERIAL_ORDER.filter((m) => counts.has(m)).map((m) => {
     const count = counts.get(m)!;
     const sets = ARMOR_MATERIALS[m].sets;

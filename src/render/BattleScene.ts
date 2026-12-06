@@ -159,6 +159,10 @@ interface ScenePet {
   secret: boolean;
   /** The GOD pet: drawn bigger, with rays, a rainbow halo and orbiting sparkles. */
   god: boolean;
+  /** The World Creator: drawn at 48px with angel / demon light, gold halo and two orbs. */
+  creator: boolean;
+  /** Which PET_SPOTS entry it floats at (the World Creator takes the high spot above the hero). */
+  spot: number;
   awaken: number;
   img: HTMLCanvasElement;
   offX: number;
@@ -167,6 +171,11 @@ interface ScenePet {
 
 /** Rainbow used by the GOD pet's effects. */
 const GOD_RAINBOW = ['#ff4d6d', '#ff922b', '#ffe066', '#69db7c', '#4dd8ff', '#5c7cfa', '#b197fc', '#f783ac'];
+/** World Creator colours: light (angel side) and dark (demon side). */
+const CREATOR_LIGHT = ['#ffffff', '#fff3bf', '#ffe066', '#ffe98a'];
+const CREATOR_DARK = ['#ff2d55', '#a3123a', '#8f3dff', '#ff3dbe'];
+/** Extra offset of the World Creator from its pet spot (it is twice a normal pet's size). */
+const CREATOR_LIFT = { x: -8, y: -10 };
 
 /** Where each deployed pet floats, relative to the hero's feet (lead, 2nd, 3rd). */
 const PET_SPOTS = [
@@ -263,7 +272,15 @@ export class BattleScene {
   setPets(list: { kind: PetKind; secret?: boolean; awaken?: number }[]) {
     this.pets = list
       .slice(0, PET_SPOTS.length)
-      .map((p) => ({ kind: p.kind, secret: !!p.secret, god: !!PETS[p.kind]?.god, awaken: p.awaken ?? 0, img: iconCanvas('pet_' + p.kind, PETS[p.kind].color), offX: 0, offY: 0 }));
+      .map((p, i) => ({ kind: p.kind, secret: !!p.secret, god: !!PETS[p.kind]?.god, creator: !!PETS[p.kind]?.creator, spot: i, awaken: p.awaken ?? 0, img: iconCanvas('pet_' + p.kind, PETS[p.kind].color), offX: 0, offY: 0 }));
+    // the 48px World Creator floats above the hero's head (the 3rd spot); the pet there swaps with it
+    const c = this.pets.findIndex((p) => p.creator);
+    const top = PET_SPOTS.length - 1;
+    if (c >= 0 && c !== top) {
+      const other = this.pets.find((p) => p.spot === top);
+      if (other) other.spot = c;
+      this.pets[c].spot = top;
+    }
   }
 
   private petAt(slot = 0): ScenePet | null {
@@ -272,8 +289,10 @@ export class BattleScene {
 
   petCenter(slot = 0) {
     const p = this.petAt(slot);
-    const spot = PET_SPOTS[Math.min(slot, PET_SPOTS.length - 1)];
-    return { x: this.hero.x + spot.x + (p?.offX ?? 0), y: this.hero.y + spot.y + (p?.offY ?? 0) };
+    const spot = PET_SPOTS[p?.spot ?? Math.min(slot, PET_SPOTS.length - 1)];
+    // the 48px World Creator floats a little higher still so it clears the hero's head
+    const lift = p?.creator ? CREATOR_LIFT : { x: 0, y: 0 };
+    return { x: this.hero.x + spot.x + lift.x + (p?.offX ?? 0), y: this.hero.y + spot.y + lift.y + (p?.offY ?? 0) };
   }
 
   setMonster(inst: MonsterInstance, entering = true) {
@@ -554,6 +573,10 @@ export class BattleScene {
         // awakening cut-in: the pet flares up and calls its skill name
         const pet = this.petAt(ev.slot);
         const p = this.petCenter(ev.slot);
+        if (pet?.creator) {
+          await this.creatorSkill(pet, p, ev.name, ev.level ?? 1);
+          break;
+        }
         if (pet?.god) {
           await this.godSkill(pet, p, ev.name, ev.level ?? 1);
           break;
@@ -570,6 +593,11 @@ export class BattleScene {
         const c = this.monsterCenter();
         const color = PETS[ev.kind].color;
         const pet = this.petAt(ev.slot);
+        if (pet?.creator) {
+          this.creatorHit(ev.slot ?? 0, c, ev.dmg, ev.hitIndex);
+          await this.wait(130);
+          break;
+        }
         if (pet?.god) {
           this.godHit(ev.slot ?? 0, c, ev.type ? ATK_INFO[ev.type].color : '#ffe066', ev.dmg, ev.hitIndex);
           await this.wait(150);
@@ -1320,6 +1348,7 @@ export class BattleScene {
   }
 
   private drawOnePet(ctx: CanvasRenderingContext2D, t: number, pet: ScenePet, slot: number) {
+    if (pet.creator) return this.drawCreatorPet(ctx, t, pet, slot);
     if (pet.god) return this.drawGodPet(ctx, t, pet, slot);
     const c = this.petCenter(slot);
     const bob = this.reduceMotion ? 0 : Math.sin(t * 3 + slot * 1.7) * 3;
@@ -1343,7 +1372,7 @@ export class BattleScene {
       ctx.fillRect(c.x - 22, c.y - 22 + bob, 44, 44);
     }
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    this.ellipse(ctx, c.x, this.hero.y - 4 + (slot === 1 ? 4 : 0), 7, 2);
+    this.ellipse(ctx, c.x, this.hero.y - 4 + (pet.spot === 1 ? 4 : 0), 7, 2);
     ctx.drawImage(pet.img, x, y, 24, 24);
   }
 
@@ -1414,7 +1443,7 @@ export class BattleScene {
     if (pet.awaken > 0) this.glow(ctx, cx, cy, 22 + pet.awaken * 2, '#e599f7', 0.35);
     // shadow
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    this.ellipse(ctx, cx, this.hero.y - 4 + (slot === 1 ? 4 : 0), 10, 2);
+    this.ellipse(ctx, cx, this.hero.y - 4 + (pet.spot === 1 ? 4 : 0), 10, 2);
     // orbiting sparkles (behind)
     const orbit = (front: boolean) => {
       for (let i = 0; i < 6; i++) {
@@ -1444,6 +1473,130 @@ export class BattleScene {
     // a drifting sparkle now and then
     if (!still && Math.random() < 0.18)
       this.particles.push({ x: cx + (Math.random() - 0.5) * 30, y: cy + (Math.random() - 0.5) * 20, vx: (Math.random() - 0.5) * 10, vy: -18 - Math.random() * 20, life: 0.8, max: 0.8, color: GOD_RAINBOW[Math.floor(Math.random() * GOD_RAINBOW.length)], size: 1, grav: 0, glow: true });
+  }
+
+  // ── World Creator ──
+  /** One Creator hit: light and dark lances in turn (gold from the angel side, crimson from the demon side). */
+  private creatorHit(slot: number, c: { x: number; y: number; h: number }, dmg: number, hit: number) {
+    const p = this.petCenter(slot);
+    const light = hit % 2 === 0;
+    const col = light ? '#ffe066' : '#ff2d55';
+    const col2 = light ? '#ffffff' : '#8f3dff';
+    const sx = p.x + (light ? -10 : 10);
+    const tx = c.x - 10 + (hit % 4) * 7;
+    const ty = c.y - 8 + ((hit * 5) % 3) * 6;
+    this.addFx({ kind: 'bolt', x: sx, y: p.y - 4, x2: tx, y2: ty, dur: 240, color: col });
+    this.addFx({ kind: 'glow', x: tx, y: ty, r: 30, dur: 280, color: col });
+    this.addFx({ kind: 'shock', x: tx, y: ty, r: 4, r2: 26, dur: 340, color: col, color2: col2, w: 2 });
+    if (this.monster) this.monster.flashUntil = this.now() + 90;
+    this.burst(tx, ty, light ? [...CREATOR_LIGHT, col2] : [...CREATOR_DARK, col2], 18, 105, 10, 2, 0.6, true, 'spark');
+    this.text(String(dmg), c.x + ((hit % 3) - 1) * 22, c.y - c.h / 2 - (hit % 4) * 9, light ? '#fff3bf' : '#ff8fa3', 13, hit === 0 ? 'CREATOR' : undefined, 800);
+  }
+
+  /**
+   * Creator awakening (or its revive, 창조의 가호): white flash, gold + crimson rays, light and dark
+   * pillars on the monster, double rings. The revive instead pours light onto the hero.
+   */
+  private async creatorSkill(pet: ScenePet, p: { x: number; y: number }, name: string, lv: number) {
+    const revive = name === '창조의 가호';
+    const c = this.monsterCenter();
+    const h = this.heroCenter();
+    this.screenFlash('#ffffff', 320);
+    this.shake(revive ? 300 : 550, revive ? 2 : 4);
+    this.converge(p.x, p.y, [...CREATOR_LIGHT, ...CREATOR_DARK], 30, 70, 420);
+    this.addFx({ kind: 'rays', x: p.x, y: p.y, r: 160, dur: 1700, color: '#ffe066', seed: 0 });
+    this.addFx({ kind: 'rays', x: p.x, y: p.y, r: 130, dur: 1700, color: '#ff2d55', seed: 0.31 });
+    this.text(name, p.x + 74, p.y + 6, revive ? '#fff3bf' : '#ffd6f5', 16, revive ? 'WORLD CREATOR · GENESIS' : lv > 1 ? `CREATOR · AWAKEN Lv.${lv}` : 'CREATOR · AWAKEN', 1800);
+    await this.tween(320, (k) => (pet.offY = -Math.sin(k * Math.PI * 0.5) * 18));
+    if (revive) {
+      // a pillar of light on the hero and gold sparks raining up
+      this.addFx({ kind: 'beam', x: h.x, y: this.hero.y, w: 34, dur: 1100, color: '#ffe066', color2: '#ffffff' });
+      this.addFx({ kind: 'glow', x: h.x, y: h.y, r: 60, dur: 1000, color: '#fff3bf' });
+      [...CREATOR_LIGHT, '#ff9cf2'].forEach((col, i) => this.addFx({ kind: 'shock', x: h.x, y: h.y, r: 6, r2: 34 + i * 10, dur: 560 + i * 80, color: col, color2: '#ffffff', w: 3 }));
+      this.burst(h.x, h.y + 10, [...CREATOR_LIGHT, '#ff9cf2'], 40, 120, -60, 2, 1, true, 'spark');
+    } else {
+      // light pillar + dark pillar crossing on the monster
+      this.addFx({ kind: 'beam', x: c.x - 10, y: c.y + c.h / 2, w: 26, dur: 1000, color: '#ffe066', color2: '#ffffff' });
+      this.addFx({ kind: 'beam', x: c.x + 10, y: c.y + c.h / 2, w: 26, dur: 1000, color: '#a3123a', color2: '#ff3dbe' });
+      [...CREATOR_LIGHT, ...CREATOR_DARK].forEach((col, i) => this.addFx({ kind: 'shock', x: c.x, y: c.y, r: 6, r2: 40 + i * 8, dur: 520 + i * 60, color: col, color2: '#ffffff', w: 3 }));
+      this.burst(c.x, c.y, [...CREATOR_LIGHT, ...CREATOR_DARK], 34 + lv * 8, 160 + lv * 10, 30, 2, 0.9, true, 'spark');
+    }
+    this.burst(p.x, p.y, ['#ffe066', '#ff2d55', '#ffffff'], 24, 100, -20, 2, 0.8, true, 'ring');
+    await this.wait(320);
+    await this.tween(280, (k) => (pet.offY = -18 * (1 - easeInOut(k))));
+  }
+
+  /** The World Creator: gold rays on the light side, crimson on the dark side, gold halo, light/dark orbs, 48px sprite. */
+  private drawCreatorPet(ctx: CanvasRenderingContext2D, t: number, pet: ScenePet, slot: number) {
+    const c = this.petCenter(slot);
+    const still = this.reduceMotion;
+    const bob = still ? 0 : Math.sin(t * 2 + slot * 1.7) * 3;
+    const cx = c.x;
+    const cy = c.y + bob;
+    // turning rays: gold on the left (angel), crimson / violet on the right (demon)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalCompositeOperation = 'lighter';
+    const n = 14;
+    const rot = still ? 0 : t * 0.45;
+    for (let i = 0; i < n; i++) {
+      const a = rot + (i / n) * Math.PI * 2;
+      const len = 42 + (still ? 0 : Math.sin(t * 2.6 + i) * 6);
+      const left = Math.cos(a) < 0;
+      ctx.globalAlpha = i % 2 ? 0.14 : 0.24;
+      ctx.fillStyle = left ? (i % 2 ? '#ffffff' : '#ffe066') : i % 2 ? '#8f3dff' : '#ff2d55';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a - 0.08) * len, Math.sin(a - 0.08) * len);
+      ctx.lineTo(Math.cos(a + 0.08) * len, Math.sin(a + 0.08) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    // twin glow: light behind the angel wing, dark behind the demon wing
+    const pulse = still ? 0 : Math.sin(t * 3) * 3;
+    this.glow(ctx, cx - 10, cy, 32 + pulse, '#fff3bf', 0.5);
+    this.glow(ctx, cx + 10, cy, 32 - pulse, '#ff2d55', 0.4);
+    if (pet.awaken > 0) this.glow(ctx, cx, cy, 26 + pet.awaken * 2, '#ff9cf2', 0.35);
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    this.ellipse(ctx, cx, this.hero.y - 4 + (pet.spot === 1 ? 4 : 0), 13, 2);
+    // the light and dark orbs circling (behind / front)
+    const orbs = (front: boolean) => {
+      for (let i = 0; i < 2; i++) {
+        const a = (still ? 0.6 : t * 1.6) + i * Math.PI;
+        if (Math.sin(a) > 0 !== front) continue;
+        const ox = Math.round(cx + Math.cos(a) * 30);
+        const oy = Math.round(cy + 10 + Math.sin(a) * 8);
+        const core = i === 0 ? '#ffe066' : '#8f3dff';
+        this.glow(ctx, ox, oy, 9, i === 0 ? '#ffe98a' : '#b57bff', front ? 0.7 : 0.4);
+        ctx.globalAlpha = front ? 1 : 0.55;
+        ctx.fillStyle = core;
+        ctx.fillRect(ox - 2, oy - 2, 5, 5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ox - 1, oy - 1, 2, 2);
+        ctx.globalAlpha = 1;
+      }
+    };
+    orbs(false);
+    // the Creator (24×24 sprite at 2×)
+    ctx.drawImage(pet.img, Math.round(cx - 24), Math.round(cy - 24), 48, 48);
+    // spiky golden halo above the head
+    const hy = Math.round(cy - 25);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + (still ? 0 : t * 1.8);
+      const spike = i % 2 === 0 ? 2 : 0;
+      ctx.fillStyle = i % 2 ? '#fff3bf' : '#ffd43b';
+      ctx.fillRect(Math.round(cx + Math.cos(a) * (12 + spike)) - 1, Math.round(hy + Math.sin(a) * (4 + spike / 2)), 2, 1);
+    }
+    orbs(true);
+    // drifting feathers of light / embers of dark
+    if (!still && Math.random() < 0.22) {
+      const left = Math.random() < 0.5;
+      this.particles.push({ x: cx + (left ? -1 : 1) * (10 + Math.random() * 18), y: cy + (Math.random() - 0.5) * 24, vx: (left ? -1 : 1) * Math.random() * 8, vy: left ? -14 - Math.random() * 16 : 10 + Math.random() * 12, life: 0.9, max: 0.9, color: left ? CREATOR_LIGHT[Math.floor(Math.random() * 4)] : CREATOR_DARK[Math.floor(Math.random() * 4)], size: 1, grav: 0, glow: true });
+    }
   }
 
   private drawHero(ctx: CanvasRenderingContext2D, now: number, t: number) {

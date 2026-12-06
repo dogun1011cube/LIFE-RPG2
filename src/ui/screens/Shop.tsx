@@ -347,9 +347,9 @@ export function Shop() {
               <option value="all">전체 (소모품·특수 포함)</option>
             </select>
             <select className="input" style={{ width: 140, color: RARITY_INFO[maxRarity].color }} value={maxRarity} onChange={(e) => setMaxRarity(e.target.value as Rarity)} title="이 등급 이하만 판매">
-              {RARITIES.map((r) => (
+              {RARITIES.filter((r) => RARITIES.indexOf(r) <= RARITIES.indexOf(TOP_RARITY)).map((r) => (
                 <option key={r} value={r} style={{ color: RARITY_INFO[r].color }}>
-                  {r === TOP_RARITY ? '모든 등급' : `${RARITY_INFO[r].ko} 이하`}
+                  {r === TOP_RARITY ? '모든 등급 (디바인 제외)' : `${RARITY_INFO[r].ko} 이하`}
                 </option>
               ))}
             </select>

@@ -414,7 +414,7 @@ function EquipBanner() {
             <div className="sep" />
             <div className="tiny muted">
               · {GACHA.pity}회 연속으로 전설 이상이 나오지 않으면 다음 소환은 전설 확정.
-              <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위).
+              <br />· <span className="r-s">S</span>·<span className="r-ss">SS</span>는 소환에서 아주 드물게 나와요. <span className="r-sss">SSS</span>·<span className="r-ultra">울트라S</span>·<span className="r-secret">시크릿</span>·<span className="r-supersecret">슈퍼 시크릿</span>·<span className="r-universal">유니버셜 시크릿</span>은 합성으로만 얻을 수 있어요 (같은 등급 3개 → 한 단계 위). 최고 등급 <span className="r-divine">디바인</span>은 같은 부위의 유니버셜 시크릿을 모든 종류 1개씩 합쳐야 만들어져요.
               <br />· 10회 소환은 희귀 이상 1개 이상 확정.
               <br />· 같은 외형(칭호·망토·오라)이 중복되면 등급 가치의 50%를 골드로 돌려받습니다.
               <br />· 자동 소환은 1회 {GACHA.auto.toLocaleString()} G부터 최대 {GACHA.autoMaxCap.toLocaleString()}회까지, 최대 횟수가 클수록 대량 소환 프리미엄이 붙어요 ({premiumLadder(GACHA.autoMaxCap)}). 확률·천장은 동일합니다 (10회 확정 보장은 없음).

@@ -107,5 +107,11 @@ export const ACCESSORIES: ItemDef[] = [
 
 /** Fixed passive of an accessory (empty for non-accessories). */
 export function accessoryPassive(def: ItemDef): StatBlock {
+  if (def.accKinds) {
+    // Divine accessory: every accessory kind's passive, stacked.
+    const out: StatBlock = {};
+    for (const k of def.accKinds) for (const [key, v] of Object.entries(ACC_KINDS[k].passive) as [keyof StatBlock, number][]) out[key] = (out[key] ?? 0) + v;
+    return out;
+  }
   return def.accKind ? ACC_KINDS[def.accKind].passive : {};
 }

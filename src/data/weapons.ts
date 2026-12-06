@@ -225,5 +225,11 @@ export const WEAPONS: ItemDef[] = [
 
 /** Kind passive of a weapon item (empty for non-weapons). */
 export function weaponPassive(def: ItemDef): StatBlock {
+  if (def.kinds) {
+    // Divine weapon: every weapon kind's passive, stacked.
+    const out: StatBlock = {};
+    for (const k of def.kinds) for (const [key, v] of Object.entries(WEAPON_KINDS[k].passive) as [keyof StatBlock, number][]) out[key] = (out[key] ?? 0) + v;
+    return out;
+  }
   return def.kind ? WEAPON_KINDS[def.kind].passive : {};
 }

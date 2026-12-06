@@ -90,7 +90,7 @@ export function iconPalette(tint: string): Record<string, string> {
     g: '#ffd43b',
     w: '#ffffff',
     s: '#ffd8a8',
-    // fixed colours (not tinted) — used by the GOD pet icon
+    // fixed colours (not tinted) — used by the GOD / World Creator pet icons and Divine gear
     r: '#ff4d6d',
     o: '#ff922b',
     y: '#fff3bf',
@@ -101,6 +101,14 @@ export function iconPalette(tint: string): Record<string, string> {
     p: '#f783ac',
     h: '#5f3dc4',
     n: '#c5f6fa',
+    // World Creator / Divine gear: crimson & black demon wing, dark gold, dark orb, magenta ring, feather grey, light gold
+    x: '#a3123a',
+    z: '#2b0a1a',
+    u: '#c48a12',
+    a: '#8f3dff',
+    q: '#ff3dbe',
+    i: '#cfd8e3',
+    f: '#ffe98a',
   };
 }
 

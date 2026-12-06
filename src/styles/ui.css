@@ -452,6 +452,7 @@
 .r-secret,
 .r-supersecret,
 .r-universal,
+.r-divine,
 .r-god {
   font-weight: 700;
   background-size: 200% 100%;
@@ -467,6 +468,16 @@
 .r-secret { background-image: linear-gradient(90deg, #ffffff, #ff5e7e, #ffd84d, #61f2a1, #4fb6ff, #c084ff, #ffffff); animation-duration: 2.2s; filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.6)); }
 .r-supersecret { background-image: linear-gradient(90deg, #ff8bf1, #b06bff, #5b8cff, #ffffff, #ff8bf1); animation-duration: 1.9s; filter: drop-shadow(0 0 4px rgba(197, 107, 255, 0.75)); }
 .r-universal { background-image: linear-gradient(90deg, #ffffff, #ffe066, #ff7eb6, #7afcff, #a78bfa, #ffffff, #ffe066); animation-duration: 1.5s; filter: drop-shadow(0 0 4px rgba(255, 224, 102, 0.9)); }
+/* Divine (above everything): angel white & gold flowing into demon crimson & violet, with a halo glow */
+.r-divine {
+  background-image: linear-gradient(90deg, #ffffff, #ffe98a, #ff9cf2, #ff3d6e, #b46bff, #ffe98a, #ffffff);
+  animation: shimmer 1.3s linear infinite, divineTextGlow 2s ease-in-out infinite;
+  letter-spacing: 0.06em;
+}
+@keyframes divineTextGlow {
+  0%, 100% { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px rgba(255, 233, 138, 0.95)); }
+  50% { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px rgba(255, 61, 110, 0.9)); }
+}
 /* GOD (pet-only grade above Universal Secret): full rainbow over gold, fast, with a blazing glow */
 .r-god {
   background-image: linear-gradient(90deg, #fff8d6, #ffd84a, #ff4d6d, #ff922b, #ffe066, #69db7c, #4dd8ff, #5c7cfa, #b197fc, #f783ac, #ffd84a, #fff8d6);
@@ -487,6 +498,7 @@
 .slot.rc-secret { --rc: var(--r-secret); }
 .slot.rc-supersecret { --rc: var(--r-supersecret); }
 .slot.rc-universal { --rc: var(--r-universal); }
+.slot.rc-divine { --rc: var(--r-divine); }
 
 .asc-s { --g1: #fff3b0; --g2: #ffb300; --g3: #ff6a00; --g4: #ffd84d; --g5: #fff3b0; --glow: rgba(255, 170, 0, 0.75); --spin: 4s; --abg: radial-gradient(circle at 50% 40%, rgba(255, 190, 60, 0.3), transparent 70%), #140b02; }
 .asc-ss { --g1: #ffd1e6; --g2: #ff3d8b; --g3: #b5179e; --g4: #ff9ecb; --g5: #ffd1e6; --glow: rgba(255, 61, 139, 0.8); --spin: 3.5s; --abg: radial-gradient(circle at 50% 40%, rgba(255, 61, 139, 0.3), transparent 70%), #16040e; }
@@ -519,6 +531,34 @@
 }
 .asc-universal::after {
   box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px #ffe066, inset 0 0 0 3px #000, inset 0 0 14px rgba(255, 224, 102, 0.35);
+}
+/* Divine: a white-gold (angel) half and a crimson-black (demon) half, a double gold ring and a glow
+   that swings between holy gold and infernal red */
+.asc-divine {
+  --g1: #ffffff;
+  --g2: #ffe066;
+  --g3: #ff9cf2;
+  --g4: #ff2d55;
+  --g5: #8f3dff;
+  --glow: rgba(255, 156, 242, 1);
+  --spin: 1.2s;
+  --abg: radial-gradient(1px 1px at 22% 26%, #fff, transparent), radial-gradient(1px 1px at 76% 74%, #ff9cf2, transparent), radial-gradient(1px 1px at 70% 22%, #fff, transparent),
+    radial-gradient(circle at 50% 44%, rgba(255, 240, 180, 0.45), transparent 55%), linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 224, 102, 0.12) 48%, rgba(163, 18, 58, 0.35) 52%, rgba(43, 10, 26, 0.5)), #0c0610;
+  --holo: linear-gradient(120deg, #ffffff, #ffe066, #ff9cf2, #ff2d55, #8f3dff, #ffffff);
+}
+.asc-divine::after {
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px #fff6d6, inset 0 0 0 3px #ffc400, inset 0 0 0 4px #000, inset 0 0 16px rgba(255, 156, 242, 0.45);
+}
+.asc-divine {
+  animation: divineAura 2.2s linear infinite;
+}
+.asc-divine .asc-shine {
+  animation-duration: 1.8s;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.9) 48%, rgba(255, 156, 242, 0.6) 52%, transparent 62%);
+}
+@keyframes divineAura {
+  0%, 100% { box-shadow: 0 0 10px rgba(255, 240, 180, 1), 0 0 22px rgba(255, 196, 0, 0.6), 0 0 2px #000; }
+  50% { box-shadow: 0 0 12px rgba(255, 61, 110, 1), 0 0 26px rgba(143, 61, 255, 0.6), 0 0 2px #000; }
 }
 .asc-supersecret,
 .asc-universal {
@@ -601,6 +641,7 @@ body.reduce-motion .r-ultra,
 body.reduce-motion .r-secret,
 body.reduce-motion .r-supersecret,
 body.reduce-motion .r-universal,
+body.reduce-motion .r-divine,
 body.reduce-motion .r-god {
   animation: none;
 }
