@@ -1,7 +1,10 @@
 import type { BattleEvent } from '../game/battle';
 import type { BattleScene, Fx, SkillCtx } from './BattleScene';
-import { VH, VW } from './backgrounds';
+import { FX_COLOR2 } from './BattleScene';
+import { GROUND_Y, VH, VW } from './backgrounds';
 import { easeBack, easeInOut, easeOut, easeSnap } from './camera';
+import { beat, blur, focus, later, R, rnd, rnow, sign, speedLines, split, vignette } from './camKit';
+import { CHARGE, CHOREO, chaosUltCast, SELF, type K } from './choreo';
 
 // ─────────────────────────────────────────────────────────────
 // The battle director: camera work and screen layers for every beat
@@ -20,107 +23,99 @@ import { easeBack, easeInOut, easeOut, easeSnap } from './camera';
 
 type Hit = Extract<BattleEvent, { k: 'pAttack' }>;
 
-const rnow = () => performance.now();
-const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-const sign = () => (Math.random() < 0.5 ? -1 : 1);
-
 /** Effects that fly from one point to another (the camera rides them). */
 const TRAVEL = new Set(['proj', 'orb', 'meteor', 'missile', 'sword']);
 const MELEE = new Set(['slash', 'cleave', 'insight', 'gravity', 'melee', 'tt_fist', 'sw_evo']);
 const TOXIC = new Set(['poison', 'venom', 'mist', 'plague']);
 
-/** Real milliseconds for a screen layer at the current battle speed. */
-function R(s: BattleScene, ms: number) {
-  return ms / Math.max(1, s.battleSpeed);
-}
-
-function focus(s: BattleScene, wx: number, wy: number, color: string, ms: number, r = 34, n = 44) {
-  const t = rnow();
-  s.cine.focus = { t0: t, until: t + R(s, ms), wx, wy, color, r, n };
-}
-
-function speedLines(s: BattleScene, dir: number, color: string, ms: number) {
-  const t = rnow();
-  s.cine.speed = { t0: t, until: t + R(s, ms), dir, color };
-}
-
-function blur(s: BattleScene, wx: number, wy: number, amt: number, ms: number) {
-  const t = rnow();
-  s.cine.blur = { t0: t, until: t + R(s, ms), wx, wy, amt };
-}
-
-function split(s: BattleScene, amt: number, ms: number) {
-  const t = rnow();
-  s.cine.split = { t0: t, until: t + R(s, ms), amt };
-}
-
-function vignette(s: BattleScene, color: string, ms: number) {
-  const t = rnow();
-  s.cine.vignette = { t0: t, until: t + R(s, ms), color };
-}
-
-/** A new beat of the fight: camera moves scheduled before it are dropped. */
-function beat(s: BattleScene) {
-  s.camBeat++;
-}
-
-/** Runs a little camera script beside the skill (it never holds the battle up) — unless a newer beat took over. */
-function later(s: BattleScene, ms: number, fn: () => void) {
-  const b = s.camBeat;
-  void s.wait(ms).then(() => {
-    if (s.camOn && s.camBeat === b) fn();
-  });
+/** Where everything is for a skill's choreography. */
+function kOf(s: BattleScene, sk: { fx: string; ult: boolean; color: string; hits?: number }): K {
+  const h = s.heroCenter();
+  const c = s.monsterCenter();
+  return {
+    h,
+    hand: { x: h.x + 14, y: h.y + 2 },
+    hf: s.hero.y,
+    c,
+    gy: (s.monster?.y ?? GROUND_Y + 10) - 2,
+    top: c.y - c.h / 2,
+    col: sk.color,
+    col2: FX_COLOR2[sk.fx] || '#ffffff',
+    ult: sk.ult,
+    hits: sk.hits,
+  };
 }
 
 // ── cast ────────────────────────────────────────────────────
 export function cast(s: BattleScene, fx: string, ult: boolean, color: string, color2: string, chaos: boolean) {
-  if (!s.camOn) return;
   beat(s);
-  const h = s.heroCenter();
-  const c = s.monsterCenter();
+  const k = kOf(s, { fx, ult, color, hits: s.skill?.hits });
+  const ch = CHOREO[fx];
+  if (chaos) {
+    // a chaos skill: the form's own build-up (or the ultimate's roll and panels)
+    if (ult) chaosUltCast(s, k);
+    else {
+      CHARGE[fx.slice(0, 2)]?.(s, k);
+      const self = SELF[fx];
+      if (self) later(s, 2950, () => self(s, k));
+    }
+    return;
+  }
+  if (!s.camOn) {
+    ch?.cast?.(s, k);
+    return;
+  }
+  const h = k.h;
+  const c = k.c;
   if (ult) {
     // letterbox, a crash zoom into the hero's face, focus lines; then the frame drifts as the power builds
-    if (!chaos) {
-      const t = rnow();
-      s.cine.bars = { t0: t, until: t + 60_000, color, closeMs: R(s, 260) };
-    }
+    const t = rnow();
+    s.cine.bars = { t0: t, until: t + 60_000, color, closeMs: R(s, 260) };
     s.shot({ x: h.x + 6, y: h.y - 8, zoom: 2.5, rot: -0.07, flip: 1 }, 240, easeSnap);
     focus(s, h.x, h.y - 6, color, 900, 26, 56);
     vignette(s, color, 1400);
     later(s, 520, () => s.shot({ x: h.x + 34, y: h.y - 2, zoom: 1.5, rot: 0.05 }, 760, easeInOut));
     later(s, 1150, () => focus(s, h.x, h.y, color2, 360, 40, 40));
+    ch?.cast?.(s, k);
+    return;
+  }
+  if (ch?.cast) {
+    ch.cast(s, k);
     return;
   }
   if (MELEE.has(fx)) {
-    // a quick push in toward the line of attack
     s.shot({ x: (h.x * 2 + c.x) / 3, y: (h.y + c.y) / 2, zoom: 1.5, rot: -0.02 }, 200, easeSnap);
     return;
   }
-  if (fx === 'heal') {
-    s.shot({ x: h.x + 10, y: h.y - 6, zoom: 2, rot: 0 }, 420, easeOut);
-    return;
-  }
-  // ranged casts: push in on the hero gathering power
-  s.shot({ x: h.x + 30, y: h.y - 4, zoom: chaos ? 2 : 1.5, rot: -0.03 * sign() }, 240, easeSnap);
-  focus(s, h.x, h.y, color, chaos ? 520 : 300, 30, 36);
-  if (chaos) {
-    // a chaos scene runs for seconds: keep the camera travelling — close-up, medium, then the two-shot
-    later(s, 650, () => s.shot({ x: h.x + 46, y: h.y - 2, zoom: 1.5, rot: 0.04 }, 900, easeInOut));
-    later(s, 1600, () => s.shot({ x: (h.x + c.x) / 2, y: (h.y + c.y) / 2 - 4, zoom: 1.25, rot: -0.02 }, 1100, easeInOut));
-    later(s, 2800, () => s.shot({ x: (h.x + c.x * 2) / 3, y: c.y, zoom: 1.5, rot: 0.03 }, 1200, easeInOut));
-  }
+  s.shot({ x: h.x + 30, y: h.y - 4, zoom: 1.5, rot: -0.03 * sign() }, 240, easeSnap);
+  focus(s, h.x, h.y, color, 300, 30, 36);
 }
 
 // ── the start of each hit ───────────────────────────────────
 export function hitStart(s: BattleScene, ev: Hit, sk: SkillCtx) {
-  if (!s.camOn) return;
   beat(s);
+  const ch = CHOREO[sk.fx];
+  if (ch) {
+    ch.hit?.(s, kOf(s, sk), sk.n, ev);
+    return;
+  }
+  if (!s.camOn) return;
   const h = s.heroCenter();
   const c = s.monsterCenter();
   const first = sk.n === 0;
   if (sk.ult && first) {
     // the launch: the camera swings round to the other side (reverse shot) with streaks
-    s.shot({ x: (h.x + c.x) / 2 - 20, y: (h.y + c.y) / 2, zoom: 1.5, rot: 0.03, flip: -1 }, 260, easeInOut);
+    s.shot(
+      {
+        x: (h.x + c.x) / 2 - 20,
+        y: (h.y + c.y) / 2,
+        zoom: 1.5,
+        rot: 0.03,
+        flip: -1,
+      },
+      260,
+      easeInOut,
+    );
     speedLines(s, -1, sk.color, 520);
     return;
   }
@@ -135,7 +130,16 @@ export function hitStart(s: BattleScene, ev: Hit, sk: SkillCtx) {
       }
       return;
     case 'gravity':
-      if (first) s.cam.follow(() => ({ x: s.hero.x + s.hero.offX + 30, y: s.hero.y + s.hero.offY - 34 }), 14, 1.5, 0.04);
+      if (first)
+        s.cam.follow(
+          () => ({
+            x: s.hero.x + s.hero.offX + 30,
+            y: s.hero.y + s.hero.offY - 34,
+          }),
+          14,
+          1.5,
+          0.04,
+        );
       return;
     case 'insight':
       // 일섬: a whip to the far side as the hero vanishes, then a reverse shot from behind the monster
@@ -146,13 +150,30 @@ export function hitStart(s: BattleScene, ev: Hit, sk: SkillCtx) {
     case 'chain': {
       // jump cuts: every bolt lands from a different framing
       const z = first ? 1.5 : [2, 1.5, 2.5][sk.n % 3];
-      s.shot({ x: c.x + rnd(-24, 24), y: c.y + rnd(-14, 10), zoom: z, rot: rnd(-0.06, 0.06) }, 0);
+      s.shot(
+        {
+          x: c.x + rnd(-24, 24),
+          y: c.y + rnd(-14, 10),
+          zoom: z,
+          rot: rnd(-0.06, 0.06),
+        },
+        0,
+      );
       return;
     }
     case 'meteor':
     case 'judge':
       // look up into the sky where it comes from
-      s.shot({ x: c.x + (sk.fx === 'meteor' ? 50 : 0), y: 46, zoom: 1.5, rot: sk.fx === 'meteor' ? 0.05 : 0 }, 220, easeOut);
+      s.shot(
+        {
+          x: c.x + (sk.fx === 'meteor' ? 50 : 0),
+          y: 46,
+          zoom: 1.5,
+          rot: sk.fx === 'meteor' ? 0.05 : 0,
+        },
+        220,
+        easeOut,
+      );
       return;
     case 'nova':
     case 'formula':
@@ -180,9 +201,12 @@ export function hitStart(s: BattleScene, ev: Hit, sk: SkillCtx) {
 /** Called for every effect added: the camera rides projectiles while a skill plays. */
 export function onFx(s: BattleScene, f: Fx) {
   if (!s.camOn || !s.skill || !TRAVEL.has(f.kind) || f.x2 === undefined || f.y2 === undefined) return;
+  const ch = CHOREO[s.skill.fx];
+  if (ch?.ride === false) return;
   // short hops (a basic orb) aren't worth a ride
   if (Math.hypot(f.x2 - f.x, (f.y2 ?? f.y) - f.y) < 50) return;
-  beat(s);
+  // a scripted skill keeps its later beats (they cut away from the ride on cue)
+  if (!ch) beat(s);
   const t0 = f.t0;
   const x1 = f.x2;
   const y1 = f.y2;
@@ -205,21 +229,30 @@ export function onFx(s: BattleScene, f: Fx) {
 export function impact(s: BattleScene, ev: Hit, sk: SkillCtx, big: boolean) {
   const c = s.monsterCenter();
   const color = sk.color;
+  const ch = CHOREO[sk.fx];
   if (ev.miss) {
     if (s.camOn) s.shot({ x: c.x, y: c.y, zoom: 1.5, rot: 0 }, 120, easeOut);
     return;
   }
   const kill = ev.mHp <= 0;
   const lvl = kill ? 4 : sk.ult || big ? 3 : ev.crit ? 2 : 1;
+  const k = kOf(s, sk);
   // the pixel spark lands even without camera work
-  s.vfx(lvl >= 3 ? 'burst' : MELEE.has(sk.fx) ? 'slash' : 'spark', c.x + rnd(-6, 6), c.y + rnd(-6, 6), color, lvl >= 3 ? 1 : 1, rnd(-0.4, 0.4));
+  s.vfx(lvl >= 3 ? 'burst' : MELEE.has(sk.fx) ? 'slash' : 'spark', c.x + rnd(-6, 6), c.y + rnd(-6, 6), color, 1, rnd(-0.4, 0.4));
   if (lvl >= 2) s.vfx('spark', c.x + rnd(-14, 14), c.y + rnd(-14, 10), '#ffffff', 1);
+  ch?.vfx?.(s, k, sk.n, lvl, ev);
   if (!s.camOn) return;
   beat(s);
-  const z = [1, 1.5, 1.5, 2, 2.5][lvl];
   const tilt = (sk.fx === 'cleave' ? (sk.n % 2 ? 1 : -1) : sign()) * [0, 0.02, 0.04, 0.06, 0.08][lvl];
-  // cut back from a reverse shot / snap in on the target
-  s.shot({ x: c.x - 6, y: c.y, zoom: z, rot: tilt, flip: 1 }, lvl >= 3 || s.cam.flip < 0 ? 0 : 90, easeSnap);
+  const framing = ch?.impact?.(s, k, sk.n, lvl, ev);
+  if (framing === 'keep') {
+    // the skill's own move carries the landing
+  } else if (framing) s.shot(framing, lvl >= 3 || s.cam.flip !== (framing.flip ?? 1) ? 0 : 80, easeSnap);
+  else {
+    // cut back from a reverse shot / snap in on the target
+    const z = [1, 1.5, 1.5, 2, 2.5][lvl];
+    s.shot({ x: c.x - 6, y: c.y, zoom: z, rot: tilt, flip: 1 }, lvl >= 3 || s.cam.flip < 0 ? 0 : 90, easeSnap);
+  }
   s.cam.punch(0.05 * lvl, tilt * 0.6);
   s.hitStop([0, 45, 80, 120, 150][lvl]);
   if (lvl >= 2) s.impactFrames(lvl >= 3 ? ['mono', 'invert', 'mono'] : ['invert'], color, c.x, c.y, lvl >= 3 ? 50 : 40);
@@ -240,7 +273,16 @@ export function basicHit(s: BattleScene, ev: Hit, color: string, melee: boolean)
   s.vfx(melee ? 'slash' : 'spark', c.x + rnd(-6, 6), c.y + rnd(-6, 6), color, 1, rnd(-0.5, 0.5));
   if (!s.camOn) return;
   const lvl = kill ? 3 : ev.crit ? 2 : 1;
-  s.shot({ x: c.x - 10, y: c.y, zoom: lvl >= 2 ? 1.5 : 1.25, rot: sign() * 0.02 * lvl }, 80, easeSnap);
+  s.shot(
+    {
+      x: c.x - 10,
+      y: c.y,
+      zoom: lvl >= 2 ? 1.5 : 1.25,
+      rot: sign() * 0.02 * lvl,
+    },
+    80,
+    easeSnap,
+  );
   s.cam.punch(0.04 * lvl, sign() * 0.01 * lvl);
   s.hitStop([0, 35, 70, 110][lvl]);
   if (ev.crit) s.impactFrames(['invert'], color, c.x, c.y, 40);
@@ -257,7 +299,14 @@ export function finisher(s: BattleScene, color: string, sub?: string) {
   later(s, 120, () => s.shot({ x: c.x - 10, y: c.y, zoom: 2, rot: 0 }, 900, easeOut));
   focus(s, c.x, c.y, color, 900, 34, 60);
   const t = rnow();
-  s.cine.stamp = { t0: t, until: t + R(s, 1100), text: 'FINISH!', sub, color, color2: hexMix(color) };
+  s.cine.stamp = {
+    t0: t,
+    until: t + R(s, 1100),
+    text: 'FINISH!',
+    sub,
+    color,
+    color2: hexMix(color),
+  };
 }
 
 /** A darker partner of a colour for the stamp's slash. */

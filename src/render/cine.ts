@@ -60,6 +60,35 @@ export interface Vignette extends Timed {
   color: string;
 }
 
+/** A whip-pan smear: the frame streaks along (dx, dy) (logical px). */
+export interface Smear extends Timed {
+  dx: number;
+  dy: number;
+}
+
+/** One manga panel: a slanted polygon of the screen showing a close-up of a world point. */
+export interface Panel {
+  /** Corners on the screen (logical 320×180 units). */
+  poly: [number, number][];
+  /** World point shown at the panel's centre. */
+  wx: number;
+  wy: number;
+  /** Close-up zoom (whole numbers keep the pixels square) and tilt. */
+  zoom: number;
+  rot: number;
+  /** Drift of the close-up over the panel's life (logical px). */
+  dx?: number;
+  dy?: number;
+  /** Slide-in delay (ms) and the side it slides in from. */
+  delay?: number;
+  from?: 'l' | 'r' | 't' | 'b';
+}
+
+export interface Panels extends Timed {
+  items: Panel[];
+  color: string;
+}
+
 /** Packs "#rrggbb" into an ABGR uint32 (ImageData order on little-endian machines). */
 function abgr(hex: string, a = 255) {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -87,6 +116,8 @@ export class Cine {
   bars: Bars | null = null;
   stamp: Stamp | null = null;
   vignette: Vignette | null = null;
+  smear: Smear | null = null;
+  panels: Panels | null = null;
 
   private px: HTMLCanvasElement | null = null;
   private pxKey = '';
@@ -95,13 +126,18 @@ export class Cine {
   private bufC: HTMLCanvasElement | null = null;
 
   clear() {
-    this.focus = this.speed = this.blur = this.split = this.bars = this.stamp = this.vignette = null;
+    this.focus = this.speed = this.blur = this.split = this.bars = this.stamp = this.vignette = this.smear = this.panels = null;
   }
 
   /** Anything that needs the post pass (copies of the frame)? */
   get post() {
     const t = rnow();
-    return (!!this.blur && t < this.blur.until) || (!!this.split && t < this.split.until);
+    return (
+      (!!this.blur && t < this.blur.until) ||
+      (!!this.split && t < this.split.until) ||
+      (!!this.smear && t < this.smear.until) ||
+      (!!this.panels && t < this.panels.until)
+    );
   }
 
   // ── post effects on the finished world frame (ctx at identity, device pixels) ──
@@ -111,6 +147,23 @@ export class Cine {
     const H = canvas.height;
     if (!this.buf) this.buf = makeCanvas(W, H);
     const b = this.buf.getContext('2d')!;
+    if (this.panels && t < this.panels.until) this.drawPanels(ctx, canvas, b, toScreen, t);
+    else if (this.panels) this.panels = null;
+    if (this.smear && t < this.smear.until) {
+      const sm = this.smear;
+      const k = (t - sm.t0) / (sm.until - sm.t0);
+      b.clearRect(0, 0, W, H);
+      b.drawImage(canvas, 0, 0);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      for (let i = 1; i <= 4; i++) {
+        const f = (i / 4) * (1 - k);
+        ctx.globalAlpha = 0.3 * (1 - i / 5) * (1 - k);
+        ctx.drawImage(this.buf, Math.round(-sm.dx * f * RES), Math.round(-sm.dy * f * RES));
+      }
+      ctx.restore();
+    } else if (this.smear) this.smear = null;
     if (this.blur && t < this.blur.until) {
       const zb = this.blur;
       const k = (t - zb.t0) / (zb.until - zb.t0);
@@ -158,6 +211,85 @@ export class Cine {
         ctx.restore();
       }
     } else if (this.split) this.split = null;
+  }
+
+  /** Manga panels: the frame is cut into slanted panels, each a close-up of a world point. */
+  private drawPanels(
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    b: CanvasRenderingContext2D,
+    toScreen: (x: number, y: number) => { x: number; y: number },
+    t: number,
+  ) {
+    const pn = this.panels!;
+    const W = canvas.width;
+    const H = canvas.height;
+    const life = pn.until - pn.t0;
+    const k = (t - pn.t0) / life;
+    b.clearRect(0, 0, W, H);
+    b.drawImage(canvas, 0, 0);
+    // the panels fade back into the scene over the last 140 ms
+    const out = Math.max(0, Math.min(1, (pn.until - t) / 140));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = out;
+    ctx.fillStyle = '#05040c';
+    ctx.fillRect(0, 0, W, H);
+    // hatching in the gutters
+    ctx.fillStyle = pn.color;
+    ctx.globalAlpha = out * 0.35;
+    for (let x = -H; x < W; x += 10 * RES) {
+      ctx.beginPath();
+      ctx.moveTo(x, H);
+      ctx.lineTo(x + H * 0.6, 0);
+      ctx.lineTo(x + H * 0.6 + RES * 2, 0);
+      ctx.lineTo(x + RES * 2, H);
+      ctx.fill();
+    }
+    for (const p of pn.items) {
+      const age = t - pn.t0 - (p.delay ?? 0);
+      if (age < 0) continue;
+      const slide = 1 - Math.min(1, age / 130);
+      const e = slide * slide * slide;
+      const off = { l: [-90, 0], r: [90, 0], t: [0, -60], b: [0, 60] }[p.from ?? 'l'];
+      const ox = off[0] * e;
+      const oy = off[1] * e;
+      const cx = p.poly.reduce((a, q) => a + q[0], 0) / p.poly.length;
+      const cy = p.poly.reduce((a, q) => a + q[1], 0) / p.poly.length;
+      const path = () => {
+        ctx.beginPath();
+        p.poly.forEach((q, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, (q[0] + ox) * RES, (q[1] + oy) * RES));
+        ctx.closePath();
+      };
+      ctx.save();
+      ctx.globalAlpha = out;
+      path();
+      ctx.clip();
+      const src = toScreen(p.wx, p.wy);
+      ctx.translate((cx + ox + (p.dx ?? 0) * k) * RES, (cy + oy + (p.dy ?? 0) * k) * RES);
+      ctx.rotate(p.rot);
+      ctx.scale(p.zoom, p.zoom);
+      ctx.translate(-src.x * RES, -src.y * RES);
+      ctx.drawImage(this.buf!, 0, 0);
+      ctx.restore();
+      // ink border, then a white rim and a hairline of the skill colour
+      ctx.save();
+      ctx.globalAlpha = out;
+      path();
+      ctx.lineJoin = 'miter';
+      ctx.strokeStyle = '#05040c';
+      ctx.lineWidth = 4 * RES;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2 * RES;
+      ctx.stroke();
+      ctx.strokeStyle = pn.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   // ── screen layers (ctx in logical 320×180 units) ──

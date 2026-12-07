@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Camera, WIDE } from './camera';
+import { Camera, WIDE, wrapAngle } from './camera';
 import { VH, VW } from './backgrounds';
-import { vfxDuration, vfxFrame, vfxRamp } from './fxSheets';
+import { vfxDuration, vfxFrame, vfxRamp, vfxSize } from './fxSheets';
 
 /** A ctx stand-in that records the last transform. */
 function fakeCtx() {
@@ -15,7 +15,13 @@ function fakeCtx() {
 }
 
 /** Where a world point lands in device pixels under the recorded transform. */
-function project(ctx: { m: { a: number; b: number; c: number; d: number; e: number; f: number } }, x: number, y: number) {
+function project(
+  ctx: {
+    m: { a: number; b: number; c: number; d: number; e: number; f: number };
+  },
+  x: number,
+  y: number,
+) {
   const { a, b, c, d, e, f } = ctx.m;
   return { x: a * x + c * y + e, y: b * x + d * y + f };
 }
@@ -30,30 +36,52 @@ describe('battle camera', () => {
   });
 
   it('never shows past the edge of the stage, even zoomed and tilted at a corner', () => {
-    for (const rot of [0, 0.05, -0.12, 0.3]) {
-      for (const zoom of [1, 1.5, 2.5]) {
-        const cam = new Camera();
-        cam.go({ x: 0, y: 0, zoom, rot }, 0, 0);
-        const ctx = fakeCtx();
-        cam.apply(ctx, 1);
-        // invert the transform for each screen corner: it must land inside the world
-        const { a, b, c, d, e, f } = ctx.m;
-        const det = a * d - b * c;
-        for (const [sx, sy] of [
-          [0, 0],
-          [VW, 0],
-          [0, VH],
-          [VW, VH],
-        ]) {
-          const wx = (d * (sx - e) - c * (sy - f)) / det;
-          const wy = (-b * (sx - e) + a * (sy - f)) / det;
-          expect(wx).toBeGreaterThanOrEqual(-1.01);
-          expect(wx).toBeLessThanOrEqual(VW + 1.01);
-          expect(wy).toBeGreaterThanOrEqual(-1.01);
-          expect(wy).toBeLessThanOrEqual(VH + 1.01);
+    for (const rot of [0, 0.05, -0.12, 0.3, 2.4]) {
+      for (const zoom of [1, 1.5, 2.5])
+        for (const flip of [1, -1, 0.3, -0.02]) {
+          const cam = new Camera();
+          cam.go({ x: 0, y: 0, zoom, rot, flip }, 0, 0);
+          const ctx = fakeCtx();
+          cam.apply(ctx, 1);
+          // invert the transform for each screen corner: it must land inside the world
+          const { a, b, c, d, e, f } = ctx.m;
+          const det = a * d - b * c;
+          for (const [sx, sy] of [
+            [0, 0],
+            [VW, 0],
+            [0, VH],
+            [VW, VH],
+          ]) {
+            const wx = (d * (sx - e) - c * (sy - f)) / det;
+            const wy = (-b * (sx - e) + a * (sy - f)) / det;
+            expect(wx).toBeGreaterThanOrEqual(-1.01);
+            expect(wx).toBeLessThanOrEqual(VW + 1.01);
+            expect(wy).toBeGreaterThanOrEqual(-1.01);
+            expect(wy).toBeLessThanOrEqual(VH + 1.01);
+          }
         }
-      }
     }
+  });
+
+  it('a swing round never collapses the frame edge-on', () => {
+    const cam = new Camera();
+    cam.go({ x: VW / 2, y: VH / 2, flip: 0 }, 0, 0);
+    cam.apply(fakeCtx(), 1);
+    const w = cam.toScreen(VW / 2 + 10, VH / 2).x - cam.toScreen(VW / 2, VH / 2).x;
+    // still at least half the width (and zoomed in to fill the screen)
+    expect(Math.abs(w)).toBeGreaterThan(5);
+    expect(cam.scale).toBeGreaterThan(1.5);
+  });
+
+  it('a barrel roll wraps back to a small angle once it lands', () => {
+    const cam = new Camera();
+    cam.go({ rot: 0.1 + Math.PI * 2 }, 300, 0);
+    cam.update(150, 0.016);
+    expect(cam.rot).toBeGreaterThan(1);
+    cam.update(400, 0.016);
+    expect(Math.abs(cam.rot - 0.1)).toBeLessThan(1e-9);
+    expect(wrapAngle(Math.PI * 4 - 0.2)).toBeCloseTo(-0.2);
+    expect(wrapAngle(-Math.PI * 2 + 0.3)).toBeCloseTo(0.3);
   });
 
   it('toScreen agrees with the transform it applied', () => {
@@ -131,5 +159,14 @@ describe('pixel VFX strips', () => {
     expect(vfxFrame('spark', vfxDuration('spark') - 1)).toBe(6);
     expect(vfxFrame('spark', vfxDuration('spark'))).toBe(-1);
     for (const n of ['spark', 'slash', 'boom', 'burst'] as const) expect(vfxDuration(n)).toBeGreaterThan(300);
+  });
+
+  it('tall strips stand on their anchor; every strip has a size and a timing', () => {
+    expect(vfxSize('pillar')).toEqual({ w: 48, h: 128, anchor: 'bottom' });
+    expect(vfxSize('ring')).toEqual({ w: 96, h: 96, anchor: 'center' });
+    for (const n of ['spark', 'slash', 'boom', 'burst', 'ring', 'pillar', 'bolt', 'rune', 'smoke', 'flare'] as const) {
+      expect(vfxDuration(n)).toBeGreaterThan(250);
+      expect(vfxFrame(n, 0)).toBe(0);
+    }
   });
 });

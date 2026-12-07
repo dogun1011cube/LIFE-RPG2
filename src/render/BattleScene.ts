@@ -566,9 +566,21 @@ export class BattleScene {
     direct.onFx(this, fx);
   }
 
-  /** A hand-drawn pixel effect sheet (spark, slash, boom, burst) played at (x, y) in `color`. */
-  vfx(name: VfxName, x: number, y: number, color: string, scale = 1, rot = 0) {
-    this.fx.push({ kind: 'vfx', sprite: name, t0: this.now(), dur: vfxDuration(name), x, y, color, r: scale, a: rot });
+  /** A hand-drawn pixel effect sheet played at (x, y) in `color` (`delay` ms at ×1 before it starts; `sy` squashes it onto the ground). */
+  vfx(name: VfxName, x: number, y: number, color: string, scale = 1, rot = 0, opts: { delay?: number; sy?: number; back?: boolean } = {}) {
+    this.fx.push({
+      kind: 'vfx',
+      sprite: name,
+      t0: this.now() + (opts.delay ?? 0) / this.speed,
+      dur: vfxDuration(name),
+      x,
+      y,
+      color,
+      r: scale,
+      a: rot,
+      squash: opts.sy,
+      layer: opts.back ? 'back' : undefined,
+    });
   }
 
   /** The finishing blow's shot is holding on the monster (don't pull out until it is gone). */
@@ -2865,7 +2877,7 @@ export class BattleScene {
           break;
         }
         case 'vfx': {
-          drawVfx(ctx, f.sprite as VfxName, f.color ?? '#ffffff', now - f.t0, f.x, f.y, f.r ?? 1, f.a ?? 0);
+          drawVfx(ctx, f.sprite as VfxName, f.color ?? '#ffffff', now - f.t0, f.x, f.y, f.r ?? 1, f.a ?? 0, f.squash ?? 1);
           break;
         }
         case 'coins': {

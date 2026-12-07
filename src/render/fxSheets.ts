@@ -2,6 +2,12 @@ import sparkUrl from '../assets/fx/spark.png';
 import slashUrl from '../assets/fx/slash.png';
 import boomUrl from '../assets/fx/boom.png';
 import burstUrl from '../assets/fx/burst.png';
+import ringUrl from '../assets/fx/ring.png';
+import pillarUrl from '../assets/fx/pillar.png';
+import boltUrl from '../assets/fx/bolt.png';
+import runeUrl from '../assets/fx/rune.png';
+import smokeUrl from '../assets/fx/smoke.png';
+import flareUrl from '../assets/fx/flare.png';
 import { makeCanvas } from './draw';
 
 // ─────────────────────────────────────────────────────────────
@@ -12,12 +18,16 @@ import { makeCanvas } from './draw';
 // back to its ramp slot so one strip can be recoloured for any skill.
 // ─────────────────────────────────────────────────────────────
 
-export type VfxName = 'spark' | 'slash' | 'boom' | 'burst';
+export type VfxName = 'spark' | 'slash' | 'boom' | 'burst' | 'ring' | 'pillar' | 'bolt' | 'rune' | 'smoke' | 'flare';
 
 interface Def {
   url: string;
-  /** Frame size (square, logical pixels). */
+  /** Frame width (logical pixels). */
   size: number;
+  /** Frame height when not square. */
+  h?: number;
+  /** Where (x, y) sits on the frame: the centre, or the middle of the bottom edge (pillars, bolts striking the ground). */
+  anchor?: 'center' | 'bottom';
   /** Frame durations (ms at ×1); the impact frame is the longest of the opening ones. */
   ms: number[];
 }
@@ -27,6 +37,18 @@ const DEFS: Record<VfxName, Def> = {
   slash: { url: slashUrl, size: 64, ms: [40, 50, 100, 60, 70, 70] },
   boom: { url: boomUrl, size: 64, ms: [40, 80, 70, 70, 80, 90, 90, 100, 100] },
   burst: { url: burstUrl, size: 96, ms: [40, 110, 70, 70, 80, 80, 90] },
+  /** A shockwave ring. */
+  ring: { url: ringUrl, size: 96, ms: [40, 90, 70, 70, 80, 90] },
+  /** A column of light / fire erupting from the ground. */
+  pillar: { url: pillarUrl, size: 48, h: 128, anchor: 'bottom', ms: [40, 60, 120, 80, 90, 100] },
+  /** A lightning strike from the sky. */
+  bolt: { url: boltUrl, size: 48, h: 128, anchor: 'bottom', ms: [30, 50, 100, 60, 70, 80] },
+  /** A magic circle (squash it to lay it on the ground). */
+  rune: { url: runeUrl, size: 80, ms: [50, 80, 140, 90, 90, 100] },
+  /** A toxic / dark puff. */
+  smoke: { url: smokeUrl, size: 64, ms: [50, 100, 90, 100, 110, 120, 130] },
+  /** A star glint (anamorphic streak). */
+  flare: { url: flareUrl, size: 48, ms: [30, 110, 60, 60, 70] },
 };
 
 /** The review palette the strips were rendered in → ramp slot (1 deep … 5 white). */
@@ -121,19 +143,29 @@ export function vfxFrame(name: VfxName, t: number) {
   return -1;
 }
 
-/** Draws the frame of `name` showing `t` ms in, centred on (x, y), `scale`× and turned by `rot`. */
-export function drawVfx(ctx: CanvasRenderingContext2D, name: VfxName, color: string, t: number, x: number, y: number, scale = 1, rot = 0) {
+/** Frame size of an effect (logical pixels). */
+export function vfxSize(name: VfxName) {
+  const d = DEFS[name];
+  return { w: d.size, h: d.h ?? d.size, anchor: d.anchor ?? ('center' as const) };
+}
+
+/** Draws the frame of `name` showing `t` ms in at (x, y) — its centre, or the foot of a pillar / bolt —
+ *  `scale`×, turned by `rot` and squashed vertically by `sy` (a magic circle laid on the ground). */
+export function drawVfx(ctx: CanvasRenderingContext2D, name: VfxName, color: string, t: number, x: number, y: number, scale = 1, rot = 0, sy = 1) {
   const def = DEFS[name];
   if (!def) return;
   const i = vfxFrame(name, t);
   if (i < 0) return;
   const strip = stripFor(name, color);
   if (!strip) return;
-  const s = def.size;
-  const d = Math.round(s * scale);
+  const w = def.size;
+  const h = def.h ?? def.size;
+  const dw = Math.round(w * scale);
+  const dh = Math.max(1, Math.round(h * scale * sy));
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   if (rot) ctx.rotate(rot);
-  ctx.drawImage(strip, i * s, 0, s, s, -Math.round(d / 2), -Math.round(d / 2), d, d);
+  const oy = def.anchor === 'bottom' ? -dh : -Math.round(dh / 2);
+  ctx.drawImage(strip, i * w, 0, w, h, -Math.round(dw / 2), oy, dw, dh);
   ctx.restore();
 }

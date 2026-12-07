@@ -34,6 +34,16 @@ export const easeBack: Ease = (k) => {
   return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2);
 };
 
+/** An angle folded into (-π, π]. */
+export function wrapAngle(a: number) {
+  const t = Math.PI * 2;
+  a = ((a % t) + t) % t;
+  return a > Math.PI ? a - t : a;
+}
+
+/** How narrow the frame gets at the middle of a swing round (a reverse-shot orbit). */
+const SWING_MIN = 0.55;
+
 export const WIDE: Full = { x: VW / 2, y: VH / 2, zoom: 1, rot: 0, flip: 1 };
 
 export class Camera {
@@ -50,6 +60,9 @@ export class Camera {
   private kickRotV = 0;
   private tw: { from: Full; to: Full; t0: number; dur: number; ease: Ease } | null = null;
   private track: { fn: () => { x: number; y: number }; rate: number; zoom?: number; rot?: number } | null = null;
+  /** Handheld drift: the frame wanders a little (amp in world px), fading in and out. */
+  private drift: { amp: number; t0: number; until: number } | null = null;
+  private tNow = 0;
   /** Last transform (for projecting world points to the screen). */
   private m = { cx: WIDE.x, cy: WIDE.y, z: 1, zf: 1, cos: 1, sin: 0 };
 
@@ -64,6 +77,8 @@ export class Camera {
   /** Moves to a shot over `dur` ms of scene time (0 = a cut). */
   go(shot: Shot, dur: number, now: number, ease: Ease = easeInOut) {
     this.track = null;
+    // start from the short way round (a roll may have left the angle past ±π)
+    this.rot = wrapAngle(this.rot);
     const to: Full = { ...this.cur(), ...shot };
     if (dur <= 0) {
       this.tw = null;
@@ -77,6 +92,11 @@ export class Camera {
   follow(fn: () => { x: number; y: number }, rate = 10, zoom?: number, rot?: number) {
     this.tw = null;
     this.track = { fn, rate, zoom, rot };
+  }
+
+  /** A handheld feel for `dur` ms of scene time: the frame drifts by up to `amp` px and sways a little. */
+  handheld(amp: number, dur: number, now: number) {
+    this.drift = { amp, t0: now, until: now + dur };
   }
 
   /** A punch on impact: zoom springs in by `z` (0.1 = 10 %) and the frame twists by `r`. */
@@ -94,13 +114,19 @@ export class Camera {
   }
 
   update(now: number, dt: number) {
+    this.tNow = now;
+    if (this.drift && now >= this.drift.until) this.drift = null;
     if (this.tw) {
       const { from, to, t0, dur, ease } = this.tw;
       const k = Math.max(0, Math.min(1, (now - t0) / dur));
       const e = ease(k);
       const mix = (a: number, b: number) => a + (b - a) * e;
       this.set({ x: mix(from.x, to.x), y: mix(from.y, to.y), zoom: mix(from.zoom, to.zoom), rot: mix(from.rot, to.rot), flip: mix(from.flip, to.flip) });
-      if (k >= 1) this.tw = null;
+      if (k >= 1) {
+        this.tw = null;
+        // a finished barrel roll lands back in (-π, π]
+        this.rot = wrapAngle(this.rot);
+      }
     } else if (this.track) {
       const p = this.track.fn();
       const f = 1 - Math.exp(-dt * this.track.rate);
@@ -126,20 +152,34 @@ export class Camera {
 
   /** Sets ctx to draw the world through the camera (ctx must be at the identity; res = backing-store scale). */
   apply(ctx: CanvasRenderingContext2D, res: number, shakeX = 0, shakeY = 0) {
-    const rot = this.rot + this.kickRot;
+    let dx = 0;
+    let dy = 0;
+    let dr = 0;
+    if (this.drift) {
+      const { amp, t0, until } = this.drift;
+      const t = this.tNow;
+      const env = Math.max(0, Math.min(1, (t - t0) / 200, (until - t) / 260));
+      dx = amp * env * (Math.sin(t * 0.0031) + 0.6 * Math.sin(t * 0.0057 + 1.3)) * 0.62;
+      dy = amp * env * (Math.sin(t * 0.0026 + 2.1) + 0.5 * Math.sin(t * 0.0049 + 0.4)) * 0.45;
+      dr = amp * env * 0.004 * Math.sin(t * 0.0021 + 0.7);
+    }
+    const rot = this.rot + this.kickRot + dr;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
     const ac = Math.abs(cos);
     const as = Math.abs(sin);
-    // zoom high enough that the tilted view stays inside the stage
-    const z = Math.max(1, this.zoom * (1 + this.kick), ac + (VW / VH) * as);
-    const flip = Math.abs(this.flip) < 0.02 ? (this.flip < 0 ? -0.02 : 0.02) : this.flip;
+    // a swing round never goes edge-on: the frame narrows to just over half and snaps across (under a smear)
+    const af = Math.min(1, Math.abs(this.flip));
+    const fm = SWING_MIN + (1 - SWING_MIN) * af;
+    const flip = this.flip < 0 ? -fm : fm;
+    // zoom high enough that the tilted (and narrowed) view stays inside the stage
+    const z = Math.max(1, this.zoom * (1 + this.kick), ac + (VW / VH) * as, (ac + (VH / VW) * as) / fm);
     const zf = z * flip;
-    // half-extents of the view in world units (flip only narrows it while swinging round)
-    const bw = ((VW / 2) * ac + (VH / 2) * as) / z;
+    // half-extents of the view in world units
+    const bw = ((VW / 2) * ac + (VH / 2) * as) / (z * fm);
     const bh = ((VW / 2) * as + (VH / 2) * ac) / z;
-    const cx = bw * 2 >= VW ? VW / 2 : Math.max(bw, Math.min(VW - bw, this.x));
-    const cy = bh * 2 >= VH ? VH / 2 : Math.max(bh, Math.min(VH - bh, this.y));
+    const cx = bw * 2 >= VW ? VW / 2 : Math.max(bw, Math.min(VW - bw, this.x + dx));
+    const cy = bh * 2 >= VH ? VH / 2 : Math.max(bh, Math.min(VH - bh, this.y + dy));
     this.m = { cx, cy, z, zf, cos, sin };
     const a = res * cos * zf;
     const b = res * sin * zf;
@@ -168,6 +208,7 @@ export class Camera {
   reset() {
     this.tw = null;
     this.track = null;
+    this.drift = null;
     this.set(WIDE);
     this.kick = this.kickV = this.kickRot = this.kickRotV = 0;
   }
