@@ -206,6 +206,18 @@ export function RankBadge(props: { rank: RankId; size?: 'lg' | 'xl' }) {
   );
 }
 
+/** Head-and-shoulders crop of the active hero inside a gold frame (HUD, lobby banner). */
+export function HeroPortrait(props: { s: GameState; size?: number; className?: string }) {
+  const size = props.size ?? 44;
+  const scale = Math.max(2, Math.round(size / 11));
+  const img = pixelImg(spriteCanvas(heroSprite(props.s), heroPalette(props.s)), scale);
+  return (
+    <span className={`hero-portrait ${props.className || ''}`} style={{ width: size, height: size }}>
+      <img className="pixel" {...img} alt="" draggable={false} style={{ marginTop: -Math.round(scale * 0.5) }} />
+    </span>
+  );
+}
+
 // ── Modal ───────────────────────────────────────────────────
 export function Modal(props: { onClose?: () => void; children: React.ReactNode; wide?: boolean; color?: 'gold' | 'red' | 'purple'; title?: React.ReactNode; sub?: React.ReactNode }) {
   useEffect(() => {

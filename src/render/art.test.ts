@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePalette, tone } from './draw';
 import { ICON_DENSITY, ICONS, SPRITES } from './sprites';
+import { CARD_ART_IDS, cardArtRows } from './cardArt';
 
 describe('double-detail art', () => {
   it('every sprite and icon is a full grid of its density, using only palette keys', () => {
@@ -30,5 +31,15 @@ describe('double-detail art', () => {
     const lum = (h: string) => { const n = parseInt(h.slice(1), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; };
     expect(lum(tone('#4dabf7', -0.3))).toBeLessThan(lum('#4dabf7'));
     expect(lum(tone('#4dabf7', 0.3))).toBeGreaterThan(lum('#4dabf7'));
+  });
+
+  it('lobby card illustrations are 64×64 grids using only their palette', () => {
+    expect(CARD_ART_IDS.length).toBe(5);
+    for (const id of CARD_ART_IDS) {
+      const { rows, palette } = cardArtRows(id);
+      expect(rows.length, id).toBe(64);
+      expect(rows.every((r) => r.length === 64), id).toBe(true);
+      for (const r of rows) for (const c of r) if (c !== '.') expect(palette[c], `${id} uses '${c}'`).toBeTruthy();
+    }
   });
 });

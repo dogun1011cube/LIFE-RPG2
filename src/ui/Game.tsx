@@ -4,7 +4,7 @@ import { currentRank, deriveStats, levelProgress } from '../game/progression';
 import { claimableCount } from '../game/quests';
 import { fmtClock, todaySeconds } from '../game/study';
 import { act, onSaved, useGame } from '../store/store';
-import { Bar, PixelIcon, RankBadge, Ticker, useNow } from './components';
+import { Bar, HeroPortrait, PixelIcon, RankBadge, Ticker, useNow } from './components';
 import { DayFlow } from './DayFlow';
 import { askCancelReward, BigOverlays, ConfirmHost, RealRewardWatcher, Toasts } from './overlays';
 import { BattleMenu } from './screens/BattleMenu';
@@ -127,46 +127,48 @@ function Hud() {
         <span className="l1">LIFE</span>
         <span className="l2">RPG</span>
       </div>
-      <button className="hud-day active" onClick={() => setUI({ dayFlow: 'summary' })} title="오늘의 결산 · 날짜 넘기기">
-        <PixelIcon icon="sun" tint="#ffcf4a" size={20} />
-        <span className="col0">
-          <b>DAY {s.day.number}</b>
-          <span className="tiny">오늘 {fmtClock(today)}</span>
+      <button className="hud-portrait" onClick={() => go('status')} title="상태 보기">
+        <HeroPortrait s={s} size={46} />
+        <span className="hud-rank">
+          <RankBadge rank={rank} />
         </span>
       </button>
       <div className="hud-char">
-        <RankBadge rank={rank} />
-        <div className="hud-bars">
-          <div className="row tiny between">
-            <span>
-              <b className="gold-t">Lv {lp.level}</b> {s.player.name}
-            </span>
-            <span className="muted num">
-              EXP {lp.into}/{lp.need}
-            </span>
-          </div>
-          <Bar kind="exp" value={lp.into} max={lp.need} size="thin" />
-          <div className="row" style={{ gap: 6, marginTop: 3 }}>
-            <Bar kind="hp" value={s.player.hp} max={d.maxHp} size="thin" className="grow" />
-            <Bar kind="mp" value={s.player.mp} max={d.maxMp} size="thin" className="grow" />
-          </div>
+        <div className="hud-lvrow">
+          <b className="hud-lv">Lv. {lp.level}</b>
+          <span className="hud-name">{s.player.name}</span>
+        </div>
+        <Bar kind="exp" value={lp.into} max={lp.need} size="thin" label={`${Math.floor(lp.pct * 100)}%`} className="hud-exp" />
+        <div className="row hud-hpmp">
+          <Bar kind="hp" value={s.player.hp} max={d.maxHp} size="thin" className="grow" />
+          <Bar kind="mp" value={s.player.mp} max={d.maxMp} size="thin" className="grow" />
         </div>
       </div>
+      <button className="hud-day" onClick={() => setUI({ dayFlow: 'summary' })} title="오늘의 결산 · 날짜 넘기기">
+        <PixelIcon icon="sun" tint="#ffcf4a" size={20} />
+        <span className="col0">
+          <b>{s.day.number}일차</b>
+          <span className="tiny">오늘 {fmtClock(today)}</span>
+        </span>
+      </button>
       <div className="hud-res">
         <UidChip />
         <AutoHuntPill />
-        <div className="hud-pill gold" title="골드">
+        <button className="hud-pill gold" title="골드 (상점)" onClick={() => go('shop')}>
           <PixelIcon icon="coin" tint="#ffcf4a" size={18} />
           <Ticker value={s.player.gold} />
-        </div>
+          <span className="plus" aria-hidden>+</span>
+        </button>
         <CatchUpPill />
         <button className="hud-pill gem" title="에메랄드 (상점 → EMERALD에서 골드로 환전)" onClick={() => go('shop')}>
           <PixelIcon icon="emerald" tint="#34d27b" size={16} />
           <span className="num">{s.player.gems.toLocaleString()}</span>
+          <span className="plus" aria-hidden>+</span>
         </button>
         <button className="hud-pill diamond" title={`다이아몬드 (상점 → EMERALD에서 에메랄드 ${DIAMOND_RATE.toLocaleString()}개로 교환 · 사용처는 곧 추가)`} onClick={() => go('shop')}>
           <PixelIcon icon="diamond" tint="#c5f6fa" size={16} />
           <span className="num">{(s.player.diamonds || 0).toLocaleString()}</span>
+          <span className="plus" aria-hidden>+</span>
         </button>
         {timerRunning && (
           <button className="hud-pill timer" onClick={() => go('study')} title="공부 타이머 진행 중">

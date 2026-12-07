@@ -1,17 +1,23 @@
 import { getRank, nextRank, stageReqText } from '../../data/ranks';
 import { GameError, spendGold, fullHeal, sfx, toast } from '../../game/core';
 import { goalSeconds, msUntilNextDay } from '../../game/day';
-import { currentRank, deriveStats, levelProgress, unlockStage } from '../../game/progression';
-import { allQuestStatus } from '../../game/quests';
+import { currentRank, deriveStats, unlockStage } from '../../game/progression';
+import { allQuestStatus, claimableCount } from '../../game/quests';
 import { ATTENDANCE_CYCLE, ATTENDANCE_ITEMS, attendanceGold, attendanceStatus, claimAttendance } from '../../game/attendance';
 import { levelFromExp } from '../../game/progression';
 import { fmtClock, fmtDuration, todaySeconds, todaySubjects, totalSeconds } from '../../game/study';
-import { floorInfo } from '../../game/tower';
+import { loadoutPower } from '../../game/bestGear';
+import { fmtPower, mainQuestTarget } from '../../game/lobby';
 import { act, useGame } from '../../store/store';
-import { Bar, Btn, PixelIcon, RankBadge, Ticker, useNow, Win } from '../components';
+import { Bar, Btn, HeroPortrait, PixelIcon, RankBadge, useNow, Win } from '../components';
 import { heroAura, heroPalette, heroSprite, heroTitle } from '../heroLook';
-import { Stage } from '../Stage';
+import { LobbyScene } from '../LobbyScene';
 import { go, setUI } from '../uiStore';
+import type { Screen } from '../uiStore';
+import { useMemo } from 'react';
+import { playSfx } from '../../audio/sfx';
+import { cardArtCanvas, type CardArtId } from '../../render/cardArt';
+import { pixelImg } from '../../render/draw';
 import { goldPrice } from '../../data/economy';
 
 const TIPS = [
@@ -33,20 +39,28 @@ export function innCost(level: number) {
   return goldPrice(5 * level + 10);
 }
 
+const MASCOT = ['오늘도 성장하는 중!', '더 강한 내가 될 수 있어요!', '한 걸음씩, 탑의 꼭대기까지!', '공부한 만큼 강해지는 세계예요.'];
+
+type CardDef = { id: Screen; art: CardArtId; title: string; sub: string; hot?: boolean; key: string };
+
 export function Home() {
   const s = useGame();
   const d = deriveStats(s);
-  const lp = levelProgress(s.player.totalExp);
   const rank = currentRank(s);
   const rdef = getRank(rank);
   const nextStage = nextRank(unlockStage(s));
   const today = todaySeconds(s);
   const goal = goalSeconds(s);
-  const nextFloor = Math.max(1, s.tower.highestCleared + 1);
-  const nf = floorInfo(nextFloor);
+  const best = s.tower.highestCleared;
+  const nextFloor = Math.max(1, best + 1);
+  const target = mainQuestTarget(best);
   const dailies = allQuestStatus(s).filter((q) => q.def.kind === 'daily');
   const doneDaily = dailies.filter((q) => q.done).length;
-  const tip = TIPS[(s.day.number + Math.floor(Date.now() / 60000)) % TIPS.length];
+  const claim = claimableCount(s);
+  const att = attendanceStatus(s);
+  const power = loadoutPower(s);
+  const now = useNow(7000);
+  const tip = TIPS[(s.day.number + Math.floor(now / 60000)) % TIPS.length];
   const title = heroTitle(s);
   const cost = innCost(d.level);
 
@@ -60,44 +74,151 @@ export function Home() {
       sfx(ctx, 'heal');
     });
 
+  // the mascot talks about what matters right now, then cheers
+  const lines: [string, string][] = [];
+  if (att.canClaim) lines.push(['출석 보상이 기다려요!', `${att.next}일차 보상 +${att.gold.toLocaleString()} G`]);
+  if (claim > 0) lines.push([`받을 퀘스트 보상이 ${claim}개!`, '퀘스트 창에서 받아 가세요.']);
+  if (today < goal) lines.push([MASCOT[0], `오늘 목표까지 ${fmtDuration(goal - today)} 남았어요!`]);
+  else lines.push(['오늘 목표 달성!', '정말 멋져요. 더 강한 내가 되는 중!']);
+  lines.push([MASCOT[0], MASCOT[1]], [MASCOT[2], `시련의 탑 ${nextFloor}층이 기다려요.`], [MASCOT[3], `연속 ${s.streak.current}일째 모험 중!`]);
+  const line = lines[Math.floor(now / 7000) % lines.length];
+
+  const cards: CardDef[] = [
+    { id: 'study', art: 'study', title: '공부하기', sub: '성장과 지식의 시작', hot: today < goal, key: '2' },
+    { id: 'battle', art: 'hunt', title: '사냥터', sub: '몬스터 사냥 · 골드', key: '4' },
+    { id: 'tower', art: 'tower', title: '시련의 탑', sub: `${nextFloor}층에 도전`, key: '5' },
+    { id: 'inventory', art: 'bag', title: '인벤토리', sub: '아이템 관리', key: '9' },
+    { id: 'shop', art: 'shop', title: '상점', sub: '필요한 아이템 구매', key: '6' },
+  ];
+  const quick: { id: Screen; icon: string; tint: string; label: string; badge?: number }[] = [
+    { id: 'gacha', icon: 'orb', tint: '#e599f7', label: '소환' },
+    { id: 'pets', icon: 'pet_undine', tint: '#4dabf7', label: '펫' },
+    { id: 'quests', icon: 'quest', tint: '#e9c46a', label: '퀘스트', badge: claim },
+    { id: 'status', icon: 'person', tint: '#4dabf7', label: '상태' },
+    { id: 'settings', icon: 'gear', tint: '#adb5bd', label: '설정' },
+  ];
+
   const todaySub = Object.entries(todaySubjects(s)).sort((a, b) => b[1] - a[1]);
   const maxSub = Math.max(1, ...todaySub.map(([, v]) => v));
   const recent = s.study.slice(-5).reverse();
   return (
     <div className="home">
-      <div className="home-left">
-      <Win className="home-stage" color="gold">
-        <Stage bg="town" heroSprite={heroSprite(s)} heroPalette={heroPalette(s)} aura={heroAura(s)} monster={s.tower.highestCleared < 1 ? 'slime_green' : null} />
-        <div className="stage-overlay">
-          <div className="stage-name">
-            <RankBadge rank={rank} size="lg" />
-            <div>
-              {title && <div className="hero-title">「{title}」</div>}
-              <div className="hero-name">{s.player.name}</div>
-              <div className="small">
-                <span className="gold-t">Lv {lp.level}</span> · <span style={{ color: rdef.color }}>{rdef.title}</span>
-              </div>
+      <section className="lobby" aria-label="로비">
+        <div className="lobby-scene">
+          <LobbyScene heroSprite={heroSprite(s)} heroPalette={heroPalette(s)} aura={heroAura(s)} />
+        </div>
+
+        <Win className="lobby-stat">
+          <div className="power-row">
+            <PixelIcon icon="swords" tint="#ff8a6a" size={26} />
+            <div className="col0">
+              <span className="tiny power-label">전투력</span>
+              <b className="power-num num">{fmtPower(power)}</b>
             </div>
           </div>
-          <div className="stage-day">
-            <div className="tiny muted">CURRENT RPG DAY</div>
-            <div className="big gold-t shadow-t">DAY {s.day.number}</div>
-            <div className="tiny">활동 중 · 연속 {s.streak.current}일</div>
+          <div className="lb-stats">
+            <StatLine icon="heart" tint="#ff5a6e" name="체력" kind="hp" value={s.player.hp} max={d.maxHp} />
+            <StatLine icon="potion" tint="#4dabf7" name="마나" kind="mp" value={s.player.mp} max={d.maxMp} />
+            <StatLine icon="hourglass" tint="#3ddc84" name="오늘 목표" kind="st" value={Math.min(today, goal)} max={goal} text={today >= goal ? '★ 달성' : fmtClock(today)} />
+          </div>
+          <div className="lobby-rank tiny">
+            <RankBadge rank={rank} /> <span style={{ color: rdef.color }}>{rdef.title}</span>
+            {title && <span className="hero-title"> · 「{title}」</span>}
+          </div>
+        </Win>
+
+        <Win className="lobby-quest" title="퀘스트" right={<button className="lb-link tiny" onClick={() => go('quests')}>전체 보기 ›</button>}>
+          <button className="main-quest" onClick={() => go('tower')}>
+            <span className="mq-tag tiny">메인</span>
+            <span className="mq-body">
+              <b className="mq-title">더 높은 곳을 향해</b>
+              <span className="small">
+                시련의 탑 {target}층에 도전하세요 <span className="num gold-t">({best}/{target})</span>
+              </span>
+              <Bar kind="boss" value={best} max={target} size="thin" />
+            </span>
+          </button>
+          <div className="dq-head tiny">
+            <span>일일 퀘스트</span>
+            <span className="num">
+              {doneDaily}/{dailies.length}
+            </span>
+          </div>
+          <div className="dq-list">
+            {dailies.slice(0, 5).map((q) => (
+              <button key={q.def.id} className={`dq ${q.done ? 'done' : ''} ${q.done && !q.claimed ? 'claim' : ''}`} onClick={() => go('quests')} title={q.def.title}>
+                <span className="dq-box" aria-hidden>
+                  {q.done ? '✓' : ''}
+                </span>
+                <span className="grow small">{q.def.desc}</span>
+                <span className="tiny num">
+                  {Math.min(q.value, q.def.target)}/{q.def.target}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Win>
+
+        <div className="lobby-banner" role="status">
+          <HeroPortrait s={s} size={52} className="mascot" />
+          <div className="banner-text">
+            <b>{line[0]}</b>
+            <span>{line[1]}</span>
           </div>
         </div>
-        <div className="stage-actions">
-          <Btn variant="gold" size="lg" onClick={() => go('study')} sfx="confirm">
-            <PixelIcon icon="book" tint="#2a1a00" size={20} /> RECORD STUDY
-          </Btn>
-          <Btn variant="purple" size="lg" onClick={() => go('tower')}>
-            <PixelIcon icon="tower" tint="#e5dbff" size={20} /> {nextFloor}층 도전
-          </Btn>
-          <Btn variant="red" size="lg" onClick={() => go('battle')}>
-            <PixelIcon icon="swords" tint="#fff" size={20} /> 사냥
-          </Btn>
+
+        <div className="lobby-quick">
+          {quick.map((q) => (
+            <button key={q.id} className="quick-btn" onClick={() => go(q.id)} title={q.label}>
+              <PixelIcon icon={q.icon} tint={q.tint} size={26} />
+              <span className="tiny">{q.label}</span>
+              {!!q.badge && <span className="badge">{q.badge}</span>}
+            </button>
+          ))}
         </div>
-      </Win>
-      <div className="home-lower">
+
+        <nav className="lobby-cards" aria-label="바로 가기">
+          {cards.map((c) => (
+            <MenuCard key={c.id} card={c} />
+          ))}
+        </nav>
+      </section>
+
+      <div className="home-more">
+        <Win title="TODAY" sub="오늘의 기록">
+          <div className="home-res">
+            <div>
+              <PixelIcon icon="hourglass" tint="#ffd8a8" size={20} />
+              <span className="muted small">공부 시간</span>
+              <b className="big num">{fmtClock(today)}</b>
+              <span className="tiny muted">누적 {fmtDuration(totalSeconds(s))}</span>
+            </div>
+            <div>
+              <PixelIcon icon="coin" tint="#ffcf4a" size={20} />
+              <span className="muted small">오늘 번 골드</span>
+              <b className="gold-t big">+{s.day.goldEarned.toLocaleString()}</b>
+              <span className="tiny muted">연속 {s.streak.current}일 · 최장 {s.streak.longest}일</span>
+            </div>
+          </div>
+          <div className="small muted" style={{ marginTop: 8 }}>
+            오늘의 목표 {fmtDuration(goal)}
+          </div>
+          <Bar kind="st" value={Math.min(today, goal)} max={goal} label={today >= goal ? '★ 목표 달성' : `${Math.floor((today / goal) * 100)}%`} />
+          <div className="row wrap" style={{ marginTop: 10 }}>
+            <Btn size="sm" variant="ghost" onClick={rest}>
+              <PixelIcon icon="heart" tint="#ff5a6e" size={14} /> 여관 휴식 ({cost.toLocaleString()} G)
+            </Btn>
+            <DayChangeBtn />
+          </div>
+          {nextStage && (
+            <div className="tiny muted" style={{ marginTop: 8 }}>
+              다음 해금 ({stageReqText(nextStage.id)}): <span className="gold-t">{nextStage.perks[0]}</span>
+            </div>
+          )}
+        </Win>
+
+        <AttendanceCard />
+
         <Win title="TODAY'S STUDY" sub="오늘의 과목">
           {todaySub.length === 0 ? (
             <div className="empty-state small">
@@ -121,6 +242,7 @@ export function Home() {
             </div>
           )}
         </Win>
+
         <Win title="ADVENTURE LOG" sub="최근 기록">
           {recent.length === 0 ? (
             <div className="empty-state small">공부를 기록하면 모험 일지가 채워집니다.</div>
@@ -140,88 +262,49 @@ export function Home() {
             </div>
           )}
           <div className="tiny muted" style={{ marginTop: 8 }}>
-            처치 {s.stats.monstersDefeated} · 보스 {s.stats.bossesDefeated.length}종 · 최고 {s.tower.highestCleared}F · 최장 연속 {s.streak.longest}일
-          </div>
-        </Win>
-      </div>
-      </div>
-
-      <div className="home-side">
-        <Win title="STATUS" sub="상태">
-          <div className="col">
-            <Bar kind="hp" value={s.player.hp} max={d.maxHp} label={`HP ${s.player.hp} / ${d.maxHp}`} size="tall" />
-            <Bar kind="mp" value={s.player.mp} max={d.maxMp} label={`MP ${s.player.mp} / ${d.maxMp}`} size="tall" />
-            <Bar kind="exp" value={lp.into} max={lp.need} label={`EXP ${lp.into} / ${lp.need} (${Math.floor(lp.pct * 100)}%)`} size="tall" />
-          </div>
-          <div className="home-res">
-            <div>
-              <PixelIcon icon="coin" tint="#ffcf4a" size={20} />
-              <span className="muted small">GOLD</span>
-              <b className="gold-t big">
-                <Ticker value={s.player.gold} />
-              </b>
-              <span className="tiny muted">오늘 +{s.day.goldEarned.toLocaleString()}</span>
-            </div>
-            <div>
-              <PixelIcon icon="hourglass" tint="#ffd8a8" size={20} />
-              <span className="muted small">TODAY</span>
-              <b className="big num">{fmtClock(today)}</b>
-              <span className="tiny muted">누적 {fmtDuration(totalSeconds(s))}</span>
-            </div>
-          </div>
-          <div className="small muted" style={{ marginTop: 6 }}>
-            오늘의 목표 {fmtDuration(goal)}
-          </div>
-          <Bar kind="st" value={Math.min(today, goal)} max={goal} label={today >= goal ? '★ 목표 달성' : `${Math.floor((today / goal) * 100)}%`} />
-          <div className="row" style={{ marginTop: 10 }}>
-            <Btn size="sm" variant="ghost" onClick={rest}>
-              <PixelIcon icon="heart" tint="#ff5a6e" size={14} /> 여관 휴식 ({cost.toLocaleString()} G)
-            </Btn>
-            <DayChangeBtn />
+            처치 {s.stats.monstersDefeated} · 보스 {s.stats.bossesDefeated.length}종 · 최고 {best}F · 최장 연속 {s.streak.longest}일
           </div>
         </Win>
 
-        <AttendanceCard />
-
-        <Win title="TOWER" sub="시련의 탑" right={<span className="chip">최고 {s.tower.highestCleared}F</span>}>
-          <div className="row">
-            <div className="grow">
-              <div className="small muted">다음 목표</div>
-              <div className="gold-t">{nf.name}</div>
-              <div className="tiny muted">{nf.zone} · 몬스터 Lv {nf.level}</div>
-            </div>
-            <Btn size="sm" variant="purple" onClick={() => go('tower')}>
-              입장
-            </Btn>
-          </div>
-          <Bar kind="boss" value={s.tower.highestCleared} max={100} size="thin" className="mt8" />
-          <div className="tiny dim" style={{ marginTop: 4 }}>
-            정상까지 {Math.max(0, 100 - s.tower.highestCleared)}층
-          </div>
-        </Win>
-
-        <Win title="DAILY" sub={`일일 퀘스트 ${doneDaily}/${dailies.length}`} right={<Btn size="sm" variant="ghost" onClick={() => go('quests')}>보기</Btn>}>
-          <div className="col" style={{ gap: 6 }}>
-            {dailies.slice(0, 4).map((q) => (
-              <div key={q.def.id} className={`mini-quest ${q.done ? 'done' : ''}`}>
-                <span className="grow small">{q.def.desc}</span>
-                <span className="tiny num muted">
-                  {Math.min(q.value, q.def.target)}/{q.def.target}
-                </span>
-              </div>
-            ))}
-          </div>
-          {nextStage && (
-            <div className="tiny muted" style={{ marginTop: 8 }}>
-              다음 해금 ({stageReqText(nextStage.id)}): <span className="gold-t">{nextStage.perks[0]}</span>
-            </div>
-          )}
-        </Win>
         <div className="tip-line small">
           <PixelIcon icon="star" tint="#ffd43b" size={14} /> TIP · {tip}
         </div>
       </div>
     </div>
+  );
+}
+
+function StatLine(props: { icon: string; tint: string; name: string; kind: 'hp' | 'mp' | 'st'; value: number; max: number; text?: string }) {
+  return (
+    <div className="lb-stat">
+      <PixelIcon icon={props.icon} tint={props.tint} size={18} />
+      <span className="tiny lb-stat-name">{props.name}</span>
+      <Bar kind={props.kind} value={props.value} max={props.max} label={props.text ?? `${Math.round(Math.min(props.value, props.max)).toLocaleString()} / ${props.max.toLocaleString()}`} />
+    </div>
+  );
+}
+
+function MenuCard({ card }: { card: CardDef }) {
+  const img = useMemo(() => pixelImg(cardArtCanvas(card.art), 2), [card.art]);
+  return (
+    <button
+      className={`lobby-card ${card.hot ? 'hot' : ''}`}
+      onClick={() => {
+        playSfx('select');
+        go(card.id);
+      }}
+    >
+      <span className="card-art">
+        <img className="pixel" {...img} alt="" draggable={false} />
+      </span>
+      <span className="card-text">
+        <b>{card.title}</b>
+        <span className="tiny">{card.sub}</span>
+      </span>
+      <span className="card-key tiny" aria-hidden>
+        {card.key}
+      </span>
+    </button>
   );
 }
 
