@@ -817,11 +817,11 @@ export async function epicOutro(s: BattleScene, sk: SkillCtx) {
   if (cp?.voice) {
     // the scene lasts as long as the player's own voice: linger on the aftermath until it is over
     const v = cp.voice;
-    const left = (v.startedAt ?? cp.t0 + cp.lineAt) + v.ms - s.now();
+    const left = (v.startedAt !== undefined ? s.fromReal(v.startedAt) : cp.t0 + cp.lineAt) + v.ms - s.now();
     if (left > 60 && !v.endedAt) linger(s, c, c1, c2, left);
     await Promise.race([v.done, s.wait(Math.max(0, cp.t0 + cp.lineAt + v.ms * 2 + 2500 - s.now()) * s.speed)]);
     // a breath after the last word
-    const rest = (v.endedAt ?? s.now()) + LINE_TAIL_MS / s.speed - s.now();
+    const rest = (v.endedAt !== undefined ? s.fromReal(v.endedAt) : s.now()) + LINE_TAIL_MS / s.speed - s.now();
     if (rest > 0) await s.wait(rest * s.speed);
     return;
   }

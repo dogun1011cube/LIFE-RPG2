@@ -380,6 +380,8 @@ export interface Settings {
   dailyGoalMinutes: number;
   scanlines: boolean;
   reduceMotion: boolean;
+  /** Battle camera work: zooms, pans, reverse shots, hit-stops and impact frames. */
+  cinematic: boolean;
   introSeen: boolean;
 }
 
