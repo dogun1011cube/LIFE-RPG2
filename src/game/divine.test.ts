@@ -9,7 +9,7 @@ import { getItem } from '../data/items';
 import { getCharacter, HERO_DMG_MULT, HERO_HP_MULT } from '../data/characters';
 import { CREATOR_RARITY, CREATOR_REVIVE_PCT, ELEMENTAL_MAX_RARITY, ELEMENTAL_PETS, GOD_DUST, GOD_RARITY, nextPetRarity, PET_ACT_MULT, PET_GRADE_MULT, PET_RARITIES, petPassive, PETS } from '../data/pets';
 import { WEAPON_KIND_ORDER, WEAPON_KINDS, weaponPassive } from '../data/weapons';
-import { ICONS } from '../render/sprites';
+import { ICON_DENSITY, ICONS } from '../render/sprites';
 import { createBattle, resolveTurn, skillState, spawnMonster } from './battle';
 import type { Ctx } from './core';
 import { addItem, makeCtx } from './core';
@@ -240,8 +240,9 @@ describe('World Creator', () => {
     const creator = petPassive('creator', CREATOR_RARITY);
     const god = petPassive('god', GOD_RARITY);
     for (const [stat, v] of Object.entries(god) as [keyof StatBlock, number][]) expect(creator[stat], stat).toBeGreaterThan(v);
-    expect(ICONS.pet_creator).toHaveLength(24);
-    expect(ICONS.pet_creator.every((r) => r.length === 24)).toBe(true);
+    // a 24×24 logical icon, stored at ICON_DENSITY× detail
+    expect(ICONS.pet_creator).toHaveLength(24 * ICON_DENSITY);
+    expect(ICONS.pet_creator.every((r) => r.length === 24 * ICON_DENSITY)).toBe(true);
   });
 
   it('re-creates the fallen hero once per battle (HP / MP at CREATOR_REVIVE_PCT %)', () => {

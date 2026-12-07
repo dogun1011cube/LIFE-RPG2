@@ -7,7 +7,7 @@ import { affinityOf, ATK_INFO } from '../data/characters';
 import { getRank } from '../data/ranks';
 import type { GameState, ItemDef, RankId, SfxName } from '../game/types';
 import { HOLO_RARITIES, isAscended, RARITIES, type Rarity } from '../game/types';
-import { iconCanvas, monsterCanvas, spriteCanvas, toDataURL } from '../render/draw';
+import { iconCanvas, monsterCanvas, pixelImg, spriteCanvas, toDataURL } from '../render/draw';
 import { heroPalette, heroSprite } from './heroLook';
 
 // ── Window ──────────────────────────────────────────────────
@@ -171,12 +171,12 @@ export function RarityText(props: { rarity: ItemDef['rarity']; children?: React.
 
 // ── Sprites ─────────────────────────────────────────────────
 export function MonsterSprite(props: { id: string; scale?: number; className?: string; silhouette?: boolean }) {
-  const url = useMemo(() => toDataURL(monsterCanvas(props.id), props.scale ?? 4), [props.id, props.scale]);
+  const img = useMemo(() => pixelImg(monsterCanvas(props.id), props.scale ?? 4), [props.id, props.scale]);
   const def = getMonster(props.id);
   return (
     <span className={`mon-sprite ${def.float ? 'float' : ''} ${def.family === 'slime' ? 'slime' : ''} ${props.className || ''}`} style={props.silhouette ? { filter: 'brightness(0) opacity(.6)' } : undefined}>
-      {def.crown && <img className="pixel crown" src={toDataURL(spriteCanvas('crown'), Math.max(2, Math.round((props.scale ?? 4) * 0.75)))} alt="" />}
-      <img className="pixel" src={url} alt={def.name} draggable={false} />
+      {def.crown && <img className="pixel crown" {...pixelImg(spriteCanvas('crown'), Math.max(2, Math.round((props.scale ?? 4) * 0.75)))} alt="" />}
+      <img className="pixel" {...img} alt={def.name} draggable={false} />
     </span>
   );
 }
@@ -185,13 +185,13 @@ export function HeroSprite(props: { state: GameState; scale?: number; className?
   const pal = heroPalette(props.state);
   const key = JSON.stringify(pal);
   const sprite = heroSprite(props.state);
-  const url = useMemo(() => toDataURL(spriteCanvas(sprite, pal), props.scale ?? 6), [key, sprite, props.scale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const img = useMemo(() => pixelImg(spriteCanvas(sprite, pal), props.scale ?? 6), [key, sprite, props.scale]); // eslint-disable-line react-hooks/exhaustive-deps
   const auraId = props.state.player.cosmetics.aura;
   const aura = auraId ? getItem(auraId).cosmetic?.value : null;
   return (
     <span className={`hero-sprite ${props.className || ''} ${aura ? 'has-aura' : ''}`} style={aura ? ({ ['--aura' as string]: aura === 'rainbow' ? '#ff4d6d' : aura } as React.CSSProperties) : undefined}>
       {aura && <span className={`aura ${aura === 'rainbow' ? 'rainbow' : ''}`} />}
-      <img className="pixel" src={url} alt="캐릭터" draggable={false} />
+      <img className="pixel" {...img} alt="캐릭터" draggable={false} />
     </span>
   );
 }

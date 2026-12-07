@@ -3,7 +3,7 @@ import { produce } from 'immer';
 import { AWAKEN_MAX } from '../data/gems';
 import { GOD_FUSION, GOD_RARITY, GOD_TYPES, godFusionGathered, godFusionVisible, nextPetRarity, PET_GRADE_MULT, PET_ORDER, PET_RARITIES, PET_RARITY_INFO, petAction, petAwakenSkill, petHitType, petPassive, PETS } from '../data/pets';
 import type { PetKind } from '../data/pets';
-import { ICONS } from '../render/sprites';
+import { ICON_DENSITY, ICONS } from '../render/sprites';
 import { createBattle, resolveTurn, spawnMonster } from './battle';
 import type { Ctx } from './core';
 import { makeCtx } from './core';
@@ -43,8 +43,9 @@ describe('GOD pet data', () => {
     expect(PET_GRADE_MULT.god).toBeGreaterThan(PET_GRADE_MULT.universal);
     expect(PET_ORDER).toContain('god');
     expect(PETS.god.god).toBe(true);
-    expect(ICONS.pet_god).toHaveLength(16);
-    expect(ICONS.pet_god.every((r) => r.length === 16)).toBe(true);
+    // a 16×16 logical icon, stored at ICON_DENSITY× detail
+    expect(ICONS.pet_god).toHaveLength(16 * ICON_DENSITY);
+    expect(ICONS.pet_god.every((r) => r.length === 16 * ICON_DENSITY)).toBe(true);
   });
 
   it("has every pet's passive stats, each higher than the best pet of any kind has", () => {

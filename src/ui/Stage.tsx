@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { BgId } from '../data/world';
 import { drawAmbient, getBackground, GROUND_Y, VH, VW } from '../render/backgrounds';
-import { monsterCanvas, spriteCanvas } from '../render/draw';
+import { monsterCanvas, RES, sh, spriteCanvas, sw } from '../render/draw';
 import type { HeroSpriteId } from '../render/sprites';
 import { getMonster } from '../data/monsters';
 
@@ -11,9 +11,10 @@ export function Stage(props: { bg: BgId; heroSprite?: HeroSpriteId; heroPalette:
   const palKey = JSON.stringify(props.heroPalette);
   useEffect(() => {
     const c = ref.current!;
-    c.width = VW;
-    c.height = VH;
+    c.width = VW * RES;
+    c.height = VH * RES;
     const ctx = c.getContext('2d')!;
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
     ctx.imageSmoothingEnabled = false;
     const hero = spriteCanvas(props.heroSprite ?? 'hero', props.heroPalette);
     const mon = props.monster ? monsterCanvas(props.monster) : null;
@@ -38,14 +39,14 @@ export function Stage(props: { bg: BgId; heroSprite?: HeroSpriteId; heroPalette:
         }
         ctx.globalAlpha = 1;
       }
-      ctx.drawImage(hero, hx - (hero.width * hs) / 2, GROUND_Y + 8 - hero.height * hs + Math.round(Math.sin(t * 3)), hero.width * hs, hero.height * hs);
+      ctx.drawImage(hero, hx - (sw(hero) * hs) / 2, GROUND_Y + 8 - sh(hero) * hs + Math.round(Math.sin(t * 3)), sw(hero) * hs, sh(hero) * hs);
       if (mon && mdef) {
         const ms = 3 * (mdef.scale ?? 1);
         const k = Math.sin(t * 4);
         const sy = mdef.family === 'slime' ? 1 + 0.06 * k : 1;
         const sx = mdef.family === 'slime' ? 1 - 0.045 * k : 1;
-        const w = mon.width * ms * sx;
-        const h = mon.height * ms * sy;
+        const w = sw(mon) * ms * sx;
+        const h = sh(mon) * ms * sy;
         const mx = 220;
         const my = GROUND_Y + 8 - h + (mdef.float ? Math.sin(t * 2) * 4 - 6 : 0);
         ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -53,7 +54,7 @@ export function Stage(props: { bg: BgId; heroSprite?: HeroSpriteId; heroPalette:
         ctx.drawImage(mon, Math.round(mx - w / 2), Math.round(my), Math.round(w), Math.round(h));
         if (mdef.crown) {
           const cs = Math.round(ms * 0.75);
-          ctx.drawImage(crown, Math.round(mx - (crown.width * cs) / 2), Math.round(my - crown.height * cs + ms * 2), crown.width * cs, crown.height * cs);
+          ctx.drawImage(crown, Math.round(mx - (sw(crown) * cs) / 2), Math.round(my - sh(crown) * cs + ms * 2), sw(crown) * cs, sh(crown) * cs);
         }
       }
       raf = requestAnimationFrame(loop);

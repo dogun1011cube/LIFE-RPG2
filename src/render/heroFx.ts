@@ -4,7 +4,7 @@ import type { AtkType } from '../data/characters';
 import { stageInfo } from '../data/evolution';
 import type { BattleEvent } from '../game/battle';
 import { VH, VW } from './backgrounds';
-import { silhouette, spriteCanvas } from './draw';
+import { sh, silhouette, spriteCanvas, sw } from './draw';
 import type { BattleScene, Fx, SkillCtx } from './BattleScene';
 import type { HeroSpriteId } from './sprites';
 import { drawStones, STONE_COLS } from './traitFx';
@@ -255,7 +255,7 @@ export function drawHeroFront(s: BattleScene, ctx: CanvasRenderingContext2D, t: 
     if (L.stage >= 4) {
       const crown = spriteCanvas('crown');
       const bob = still ? 0 : Math.round(Math.sin(t * 2.5) * 1.5);
-      ctx.drawImage(crown, Math.round(x + w * 0.53 - crown.width), Math.round(y - 12 + bob), crown.width * 2, crown.height * 2);
+      ctx.drawImage(crown, Math.round(x + w * 0.53 - sw(crown)), Math.round(y - 12 + bob), sw(crown) * 2, sh(crown) * 2);
       if (!still && Math.random() < 0.3)
         s.particles.push({ x: cx + rnd(-22, 22), y: cy + rnd(-26, 20), vx: 0, vy: -rnd(8, 20), life: 0.7, max: 0.7, color: Math.random() < 0.5 ? '#ffd43b' : '#ffffff', size: 1, grav: 0, glow: true, shape: 'plus' });
     }
@@ -653,8 +653,8 @@ export function drawEpicFx(s: BattleScene, ctx: CanvasRenderingContext2D, f: Fx,
       const env = k < 0.25 ? ease(k / 0.25) : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
       const img = spriteCanvas((f.sprite as HeroSpriteId) ?? 'hero_witch');
       const S = f.r ?? 7;
-      const w = img.width * S;
-      const h = img.height * S;
+      const w = sw(img) * S;
+      const h = sh(img) * S;
       const rise = (1 - env) * 10;
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = (f.w ?? 0.4) * env;
@@ -669,8 +669,8 @@ export function drawEpicFx(s: BattleScene, ctx: CanvasRenderingContext2D, f: Fx,
       // a solid copy of a hero sprite (another timeline's self)
       const env = k < 0.2 ? k / 0.2 : k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
       const img = spriteCanvas((f.sprite as HeroSpriteId) ?? 'hero');
-      const w = img.width * 3;
-      const h = img.height * 3;
+      const w = sw(img) * 3;
+      const h = sh(img) * 3;
       const x = Math.round(f.x - w / 2);
       const y = Math.round(f.y - h);
       ctx.globalCompositeOperation = 'lighter';
