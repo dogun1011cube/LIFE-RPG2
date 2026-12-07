@@ -1,34 +1,51 @@
-/* ─────────── Pixel windows (9-slice SVG frames) ─────────── */
+/* ─────────── Pixel windows: ornate gold 9-slice frames ───────────
+   frame-*.png are drawn at double detail (32 px slices shown as 16 css px). The outer 8 px band
+   (outline · bronze · gold tube · rim) covers the border; corner plates with gems and an inner
+   hairline reach 8 px into the padding, so the panel fill shows through around them. */
 .win {
   position: relative;
-  border: 9px solid transparent;
-  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 0h5v1H2zM1 1h1v1H1zM7 1h1v1H7zM0 2h1v5H0zM8 2h1v5H8zM1 7h1v1H1zM7 7h1v1H7zM2 8h5v1H2z'/%3E%3Cpath fill='%235663c7' d='M2 1h5v1H2zM1 2h1v5H1zM7 2h1v5H7zM2 7h5v1H2z'/%3E%3Cpath fill='%23101633' d='M2 2h5v1H2zM2 3h1v3H2zM6 3h1v3H6zM2 6h5v1H2z'/%3E%3C/svg%3E") 3 / 9px stretch;
-  background: linear-gradient(180deg, rgba(22, 30, 74, 0.97), rgba(12, 16, 44, 0.97));
+  border: 8px solid transparent;
+  border-image: url('../assets/ui/frame-navy.png') 32 / 16px stretch;
+  image-rendering: pixelated;
+  background: linear-gradient(180deg, rgba(21, 28, 70, 0.96), rgba(10, 13, 38, 0.97));
   background-clip: padding-box;
-  padding: 10px 12px;
+  padding: 11px 13px;
 }
 .win.gold {
-  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 0h5v1H2zM1 1h1v1H1zM7 1h1v1H7zM0 2h1v5H0zM8 2h1v5H8zM1 7h1v1H1zM7 7h1v1H7zM2 8h5v1H2z'/%3E%3Cpath fill='%23e0b04a' d='M2 1h5v1H2zM1 2h1v5H1zM7 2h1v5H7zM2 7h5v1H2z'/%3E%3Cpath fill='%23402c08' d='M2 2h5v1H2zM2 3h1v3H2zM6 3h1v3H6zM2 6h5v1H2z'/%3E%3C/svg%3E") 3 / 9px stretch;
+  border-image-source: url('../assets/ui/frame-gold.png');
 }
 .win.red {
-  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 0h5v1H2zM1 1h1v1H1zM7 1h1v1H7zM0 2h1v5H0zM8 2h1v5H8zM1 7h1v1H1zM7 7h1v1H7zM2 8h5v1H2z'/%3E%3Cpath fill='%23e5484d' d='M2 1h5v1H2zM1 2h1v5H1zM7 2h1v5H7zM2 7h5v1H2z'/%3E%3Cpath fill='%23300a12' d='M2 2h5v1H2zM2 3h1v3H2zM6 3h1v3H6zM2 6h5v1H2z'/%3E%3C/svg%3E") 3 / 9px stretch;
+  border-image-source: url('../assets/ui/frame-red.png');
   background: linear-gradient(180deg, rgba(48, 12, 24, 0.97), rgba(22, 6, 14, 0.97));
   background-clip: padding-box;
 }
 .win.purple {
-  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 0h5v1H2zM1 1h1v1H1zM7 1h1v1H7zM0 2h1v5H0zM8 2h1v5H8zM1 7h1v1H1zM7 7h1v1H7zM2 8h5v1H2z'/%3E%3Cpath fill='%239b6bff' d='M2 1h5v1H2zM1 2h1v5H1zM7 2h1v5H7zM2 7h5v1H2z'/%3E%3Cpath fill='%231e1040' d='M2 2h5v1H2zM2 3h1v3H2zM6 3h1v3H6zM2 6h5v1H2z'/%3E%3C/svg%3E") 3 / 9px stretch;
+  border-image-source: url('../assets/ui/frame-purple.png');
+  background: linear-gradient(180deg, rgba(36, 20, 74, 0.97), rgba(16, 9, 38, 0.97));
+  background-clip: padding-box;
+}
+/* small ornate frame for pills, chips and tiles */
+.frame-sm {
+  border: 4px solid transparent;
+  border-image: url('../assets/ui/frame-sm-navy.png') 12 / 6px stretch;
+  image-rendering: pixelated;
+  background-clip: padding-box;
 }
 .win-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: -2px 0 10px;
+  margin: -3px 0 10px;
+  padding-bottom: 6px;
   font-weight: 700;
   font-size: 13px;
   letter-spacing: 1px;
   color: var(--gold);
   text-shadow: 2px 2px 0 #000;
   text-transform: uppercase;
+  background:
+    linear-gradient(90deg, rgba(165, 104, 26, 0) 0%, #a5681a 12%, #e2a63e 50%, #a5681a 88%, rgba(165, 104, 26, 0) 100%) left bottom / 100% 1px no-repeat,
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.7) 12%, rgba(0, 0, 0, 0.7) 88%, rgba(0, 0, 0, 0) 100%) left calc(100% - 1px) / 100% 1px no-repeat;
 }
 .win-title .sub {
   color: var(--muted);
@@ -44,8 +61,10 @@
   content: '';
   width: 6px;
   height: 6px;
-  background: var(--gold);
-  box-shadow: 2px 2px 0 #000;
+  margin: 0 2px;
+  background: linear-gradient(135deg, #fff4c4 0 30%, #e2a63e 30% 70%, #a5681a 70%);
+  box-shadow: 0 0 0 1px #1a1006;
+  transform: rotate(45deg);
   flex: none;
 }
 

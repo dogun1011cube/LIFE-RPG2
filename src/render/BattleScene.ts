@@ -4,7 +4,7 @@ import { getMonster } from '../data/monsters';
 import type { BgId } from '../data/world';
 import type { BattleEvent, MonsterInstance } from '../game/battle';
 import { drawAmbient, getBackground, GROUND_Y, VH, VW } from './backgrounds';
-import { iconCanvas, makeCanvas, monsterCanvas, silhouette, spriteCanvas } from './draw';
+import { dens, iconCanvas, makeCanvas, monsterCanvas, RES, sh, silhouette, spriteCanvas, sw } from './draw';
 import { PETS } from '../data/pets';
 import type { PetKind } from '../data/pets';
 import { ATK_INFO } from '../data/characters';
@@ -238,8 +238,9 @@ export class BattleScene {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    canvas.width = VW;
-    canvas.height = VH;
+    // the backing store is RES× the logical 320×180 so double-detail sprites keep every pixel
+    canvas.width = VW * RES;
+    canvas.height = VH * RES;
     this.ctx = canvas.getContext('2d')!;
     this.ctx.imageSmoothingEnabled = false;
     this.heroImg = spriteCanvas('hero');
@@ -341,8 +342,8 @@ export class BattleScene {
   monsterCenter() {
     const m = this.monster;
     if (!m) return { x: 228, y: 110, w: 40, h: 40 };
-    const w = m.img.width * m.scale;
-    const h = m.img.height * m.scale;
+    const w = sw(m.img) * m.scale;
+    const h = sh(m.img) * m.scale;
     return { x: m.x, y: m.y - h / 2 + (m.float ? -8 : 0), w, h };
   }
 
@@ -1198,19 +1199,21 @@ export class BattleScene {
     if (!m) return;
     const img = m.img;
     const data = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data;
-    const w = img.width * m.scale;
-    const h = img.height * m.scale;
+    const w = sw(img) * m.scale;
+    const h = sh(img) * m.scale;
     const x0 = m.x - w / 2;
     const y0 = m.y - h + (m.float ? -8 : 0);
-    const step = this.reduceMotion ? 2 : 1;
+    // one particle per logical pixel (double-detail art samples every other source pixel)
+    const px = m.scale / dens(img);
+    const step = (this.reduceMotion ? 2 : 1) * dens(img);
     for (let y = 0; y < img.height; y += step) {
       for (let x = 0; x < img.width; x += step) {
         const i = (y * img.width + x) * 4;
         if (data[i + 3] < 10) continue;
         const color = `rgb(${data[i]},${data[i + 1]},${data[i + 2]})`;
         this.particles.push({
-          x: x0 + x * m.scale + m.scale / 2,
-          y: y0 + y * m.scale + m.scale / 2,
+          x: x0 + x * px + m.scale / 2,
+          y: y0 + y * px + m.scale / 2,
           vx: (Math.random() - 0.5) * 50,
           vy: -20 - Math.random() * 60,
           life: 0.5 + Math.random() * 0.7,
@@ -1241,7 +1244,7 @@ export class BattleScene {
     this.lastFrame = now;
     const t = this.t;
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
     ctx.imageSmoothingEnabled = false;
     if (now < this.shakeUntil) {
       ctx.translate(Math.round((Math.random() - 0.5) * this.shakeMag * 2), Math.round((Math.random() - 0.5) * this.shakeMag * 2));
@@ -1260,7 +1263,7 @@ export class BattleScene {
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     this.ellipse(ctx, this.hero.x + this.hero.offX, this.hero.y - 2, 14, 3);
     if (this.monster && !this.monster.gone && this.monster.alpha > 0.05) {
-      const mw = this.monster.img.width * this.monster.scale;
+      const mw = sw(this.monster.img) * this.monster.scale;
       this.ellipse(ctx, this.monster.x + this.monster.offX, this.monster.y - 2, mw * 0.38, 4);
     }
 
@@ -1621,8 +1624,8 @@ export class BattleScene {
     const h = this.hero;
     const scale = 3;
     const img = this.heroImg;
-    const w = img.width * scale;
-    const hh = img.height * scale;
+    const w = sw(img) * scale;
+    const hh = sh(img) * scale;
     const bob = Math.round(Math.sin(t * 3) * 1);
     const x = Math.round(h.x + h.offX - w / 2);
     const y = Math.round(h.y - hh + (h.down ? 0 : bob) + h.offY);
@@ -1698,8 +1701,8 @@ export class BattleScene {
     if (m.alpha <= 0.01 && !m.dying) return;
     const img = m.img;
     const sc = m.scale;
-    let w = img.width * sc;
-    let h = img.height * sc;
+    let w = sw(img) * sc;
+    let h = sh(img) * sc;
     let sx = 1;
     let sy = 1;
     if (m.slime && !m.dying) {
@@ -1760,8 +1763,8 @@ export class BattleScene {
     if (m.crown && !(m.dying && now - m.dying.t0 > 200)) {
       const crown = spriteCanvas('crown');
       const cs = Math.max(2, Math.round(sc * 0.75));
-      const cw = crown.width * cs;
-      const chh = crown.height * cs;
+      const cw = sw(crown) * cs;
+      const chh = sh(crown) * cs;
       ctx.drawImage(crown, Math.round(m.x + m.offX + shakeX - cw / 2), Math.round(y - chh + sc * 2), cw, chh);
     }
     ctx.globalAlpha = 1;
@@ -1980,9 +1983,9 @@ export class BattleScene {
     const hx = Math.round(-60 + ease(Math.min(1, k * 4)) * 74 + k * 10);
     const sil = silhouette(img, ci.color);
     ctx.globalAlpha = 0.7;
-    ctx.drawImage(sil, hx - 3, Math.round(cy - (img.height * hs) / 2 + 14), img.width * hs, img.height * hs);
+    ctx.drawImage(sil, hx - 3, Math.round(cy - (sh(img) * hs) / 2 + 14), sw(img) * hs, sh(img) * hs);
     ctx.globalAlpha = 1;
-    ctx.drawImage(img, hx, Math.round(cy - (img.height * hs) / 2 + 12), img.width * hs, img.height * hs);
+    ctx.drawImage(img, hx, Math.round(cy - (sh(img) * hs) / 2 + 12), sw(img) * hs, sh(img) * hs);
     ctx.restore();
     // edge lines
     ctx.fillStyle = ci.color;
@@ -2181,8 +2184,8 @@ export class BattleScene {
         case 'ghost': {
           ctx.globalAlpha = (1 - k) * 0.55;
           const img = this.heroImg;
-          const w = img.width * 3;
-          const hh = img.height * 3;
+          const w = sw(img) * 3;
+          const hh = sh(img) * 3;
           ctx.globalCompositeOperation = 'lighter';
           ctx.drawImage(silhouette(img, f.color!), Math.round(f.x - w / 2), Math.round(f.y - hh), w, hh);
           ctx.globalCompositeOperation = 'source-over';
@@ -2653,15 +2656,17 @@ export class BattleScene {
   private glitchBuf: HTMLCanvasElement | null = null;
   private applyGlitch() {
     const ctx = this.ctx;
-    if (!this.glitchBuf) this.glitchBuf = makeCanvas(VW, VH);
+    if (!this.glitchBuf) this.glitchBuf = makeCanvas(VW * RES, VH * RES);
     const g = this.glitchBuf.getContext('2d')!;
-    g.clearRect(0, 0, VW, VH);
+    g.clearRect(0, 0, VW * RES, VH * RES);
     g.drawImage(this.canvas, 0, 0);
+    ctx.save();
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
     for (let i = 0; i < 8; i++) {
       const y = Math.floor(Math.random() * VH);
       const hh = 2 + Math.floor(Math.random() * 10);
       const dx = Math.floor((Math.random() - 0.5) * 30);
-      ctx.drawImage(this.glitchBuf, 0, y, VW, hh, dx, y, VW, hh);
+      ctx.drawImage(this.glitchBuf, 0, y * RES, VW * RES, hh * RES, dx, y, VW, hh);
     }
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.25;
@@ -2669,5 +2674,6 @@ export class BattleScene {
     ctx.fillRect(0, Math.floor(Math.random() * VH), VW, 3);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
   }
 }

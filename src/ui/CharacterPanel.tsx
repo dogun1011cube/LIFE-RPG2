@@ -12,12 +12,11 @@ import { CHAR_GACHA } from '../data/pets';
 import { charShards, unlockCharacter, unlockShards } from '../game/pets';
 import { canEvolve, charCopies, evolveCharacter, fuseWitch, hasWitch, witchFusionStatus } from '../game/evolution';
 import { Btn, PixelIcon, Win } from './components';
-import { spriteCanvas, toDataURL } from '../render/draw';
+import { pixelImg, spriteCanvas } from '../render/draw';
 import { playSfx } from '../audio/sfx';
 
 export function CharFace({ ch, size = 4 }: { ch: CharacterDef; size?: number }) {
-  const url = toDataURL(spriteCanvas(ch.sprite, ch.palette || {}), size);
-  return <img className="pixel" src={url} alt={ch.name} draggable={false} />;
+  return <img className="pixel" {...pixelImg(spriteCanvas(ch.sprite, ch.palette || {}), size)} alt={ch.name} draggable={false} />;
 }
 
 /** The face with its evolution glow (stage 2+ outline, crown at Legendary). */
@@ -26,7 +25,7 @@ export function EvoFace({ ch, stage, size = 4 }: { ch: CharacterDef; stage: numb
   const info = stageInfo(st);
   return (
     <span className={`evo-face s${st} ${ch.tier ?? 'base'}`} style={{ ['--c1' as string]: (ch.tier ?? 'base') === 'base' ? info.color : ch.color, ['--c2' as string]: info.color2 } as React.CSSProperties}>
-      {st >= 4 && (ch.tier ?? 'base') === 'base' && <img className="pixel evo-crown" src={toDataURL(spriteCanvas('crown'), Math.max(1, Math.round(size / 2)))} alt="" draggable={false} />}
+      {st >= 4 && (ch.tier ?? 'base') === 'base' && <img className="pixel evo-crown" {...pixelImg(spriteCanvas('crown'), Math.max(1, Math.round(size / 2)))} alt="" draggable={false} />}
       <CharFace ch={ch} size={size} />
     </span>
   );

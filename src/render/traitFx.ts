@@ -1,6 +1,6 @@
 import { INFINITY_STONES } from '../data/characters';
 import type { BattleEvent, BattleState } from '../game/battle';
-import { silhouette, spriteCanvas } from './draw';
+import { sh, silhouette, spriteCanvas, sw } from './draw';
 import type { BattleScene, Fx } from './BattleScene';
 
 // ─────────────────────────────────────────────────────────────
@@ -66,8 +66,8 @@ function variantFeet(s: BattleScene, i: number) {
 function drawBot(s: BattleScene, ctx: CanvasRenderingContext2D, x: number, y: number, i: number, alpha = 1) {
   const img = spriteCanvas('hero_doom');
   const S = 2;
-  const w = img.width * S;
-  const h = img.height * S;
+  const w = sw(img) * S;
+  const h = sh(img) * S;
   const dx = Math.round(x - w / 2);
   const dy = Math.round(y - h - 4);
   // jet flames under the hover-boots
@@ -87,8 +87,8 @@ function drawBot(s: BattleScene, ctx: CanvasRenderingContext2D, x: number, y: nu
 function drawVariant(s: BattleScene, ctx: CanvasRenderingContext2D, x: number, y: number, i: number) {
   const img = spriteCanvas('hero_time');
   const S = 2;
-  const w = Math.round(img.width * S);
-  const h = Math.round(img.height * S);
+  const w = Math.round(sw(img) * S);
+  const h = Math.round(sh(img) * S);
   const dx = Math.round(x - w / 2);
   const dy = Math.round(y - h);
   const flick = s.reduceMotion ? 0.5 : 0.42 + 0.12 * Math.sin(s.t * 5 + i * 2.1) + (Math.random() < 0.03 ? -0.25 : 0);
