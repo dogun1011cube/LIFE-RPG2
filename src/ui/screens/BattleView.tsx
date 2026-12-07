@@ -85,6 +85,7 @@ export function BattleView({ setup }: { setup: BattleSetup }) {
     scene.onSkillDone = () => setCine(false);
     const st = getState();
     scene.reduceMotion = st.settings.reduceMotion;
+    scene.cinematic = st.settings.cinematic !== false;
     scene.speed = speed;
     scene.setBackground(setup.bg);
     scene.setHero(heroSprite(st), heroPalette(st), heroAura(st), lookOf(st.player.activeCharacter, charStageOf(st, st.player.activeCharacter)));

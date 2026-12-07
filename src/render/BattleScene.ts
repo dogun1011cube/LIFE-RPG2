@@ -10,9 +10,15 @@ import type { PetKind } from '../data/pets';
 import { ATK_INFO } from '../data/characters';
 import type { HeroSpriteId } from './sprites';
 import type { HeroLook } from './heroFx';
-import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, epicOutro, isEpicFx, playTransform } from './heroFx';
+import { drawEpicFx, drawHeroBack, drawHeroFront, EPIC_COLORS, epicCast, epicHit, epicOutro, isChaos, isEpicFx, playTransform } from './heroFx';
+import { drawVfx, vfxDuration } from './fxSheets';
+import type { VfxName } from './fxSheets';
 import type { SceneTrait } from './traitFx';
 import { drawMonsterTraits, drawTraitFx, drawTraitsBack, drawTraitsFront, emptyTrait, playBotBlock, playFollowUp, playForesight, playTrait } from './traitFx';
+import { Camera, easeInOut as camEase } from './camera';
+import type { Ease, Shot } from './camera';
+import { Cine } from './cine';
+import * as direct from './direct';
 
 // ─────────────────────────────────────────────────────────────
 // Canvas battle renderer (logical 320×180, scaled up pixelated).
@@ -223,6 +229,23 @@ export class BattleScene {
   flash: { until: number; t0: number; color: string } | null = null;
   glitchUntil = 0;
   reduceMotion = false;
+  /** Camera work, hit-stops and impact frames (the "전투 카메라 연출" setting). */
+  cinematic = true;
+  /** The battle camera (zoom, pan, tilt, reverse shot) the world is drawn through. */
+  cam = new Camera();
+  /** Screen-space layers: focus / speed lines, zoom blur, RGB split, bars, stamped words. */
+  cine = new Cine();
+  /** Anime impact frames: a few frames of the scene inverted / as white silhouettes on black (real-time). */
+  impactFx: { t0: number; frames: ('invert' | 'mono')[]; ms: number; color: string; x: number; y: number } | null = null;
+  /** Where the hero / monster were drawn last frame (world units), for silhouettes in impact frames. */
+  private heroRect: { img: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
+  private monsterRect: { img: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
+  /** The scene clock: it runs at `rate` (0 during a hit-stop, < 1 in slow motion). */
+  private clk = { v: performance.now(), r: performance.now(), rate: 1 };
+  private freezeUntil = 0;
+  private slowUntil = 0;
+  private slowRate = 1;
+  private rateTimer = 0;
   /** The battle speed (×1, ×2 …) picked on the battle screen. */
   battleSpeed = 1;
   /** A chaos skill's tempo: its scene runs this much faster so it ends with a short line (1 = normal). */
@@ -251,19 +274,93 @@ export class BattleScene {
   destroy() {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.rateTimer);
     if (this.caption?.voice) stopVoice();
   }
 
   get t() {
-    return (performance.now() - this.start0) / 1000;
+    return (this.now() - this.start0) / 1000;
   }
 
+  /** Scene time (ms): stands still during a hit-stop and crawls in slow motion. */
   now() {
-    return performance.now();
+    return this.clk.v + (performance.now() - this.clk.r) * this.clk.rate;
   }
 
+  /** A performance.now() timestamp (voice clips) on the scene clock. */
+  fromReal(ts: number) {
+    return this.now() - (performance.now() - ts);
+  }
+
+  /** Waits `ms` of scene time at ×1 (shorter at higher battle speeds, longer through hit-stops / slow motion). */
   wait(ms: number) {
-    return new Promise<void>((r) => setTimeout(r, ms / this.speed));
+    const end = this.now() + ms / this.speed;
+    return new Promise<void>((r) => {
+      const tick = () => {
+        if (this.destroyed) return r();
+        const left = end - this.now();
+        if (left <= 0) return r();
+        setTimeout(tick, this.clk.rate > 0 ? Math.max(1, left / this.clk.rate) : 16);
+      };
+      tick();
+    });
+  }
+
+  private setRate(rate: number) {
+    if (rate === this.clk.rate) return;
+    const v = this.now();
+    this.clk = { v, r: performance.now(), rate };
+  }
+
+  /** Re-derives the clock rate from the running hit-stop / slow motion, and wakes up when one ends. */
+  private updateRate() {
+    clearTimeout(this.rateTimer);
+    const t = performance.now();
+    const rate = t < this.freezeUntil ? 0 : t < this.slowUntil ? this.slowRate : 1;
+    this.setRate(rate);
+    const next = [this.freezeUntil, this.slowUntil].filter((x) => x > t);
+    if (next.length && !this.destroyed) this.rateTimer = window.setTimeout(() => this.updateRate(), Math.min(...next) - t + 1);
+  }
+
+  /** Freezes the scene for `ms` (real ms at ×1) on an impact — the screen shake keeps going. */
+  hitStop(ms: number) {
+    if (!this.camOn || ms <= 0) return;
+    this.freezeUntil = Math.max(this.freezeUntil, performance.now() + ms / this.battleSpeed);
+    this.updateRate();
+  }
+
+  /** Slow motion: the scene runs at `rate` for `ms` real ms (at ×1). */
+  slowMo(rate: number, ms: number) {
+    if (!this.camOn || ms <= 0) return;
+    this.slowRate = rate;
+    this.slowUntil = Math.max(this.slowUntil, performance.now() + ms / this.battleSpeed);
+    this.updateRate();
+  }
+
+  /** Camera work is on (setting) and motion isn't reduced. */
+  get camOn() {
+    return this.cinematic && !this.reduceMotion;
+  }
+
+  /** Moves the camera to a shot over `ms` (scene ms at ×1; 0 = a cut). */
+  shot(s: Shot, ms = 0, ease: Ease = camEase) {
+    if (!this.camOn) return;
+    this.cam.go(s, ms / this.speed, this.now(), ease);
+  }
+
+  /** Back to the whole stage. */
+  wide(ms = 420, ease: Ease = camEase) {
+    if (!this.camOn) {
+      this.cam.reset();
+      return;
+    }
+    this.cam.go({ x: VW / 2, y: VH / 2, zoom: 1, rot: 0, flip: 1 }, ms / this.speed, this.now(), ease);
+  }
+
+  /** Impact frames: `frames` (each ~`ms` real ms at ×1) flashed over the scene. */
+  impactFrames(frames: ('invert' | 'mono')[], color: string, x: number, y: number, ms = 45) {
+    if (!this.camOn) return;
+    this.impactFx = { t0: performance.now(), frames, ms: ms / this.battleSpeed, color, x, y };
   }
 
   setBackground(bg: BgId) {
@@ -337,6 +434,7 @@ export class BattleScene {
       gone: false,
       stun: 0,
     };
+    if (entering) direct.entrance(this);
   }
 
   monsterCenter() {
@@ -397,6 +495,8 @@ export class BattleScene {
   endSkill() {
     this.skill = null;
     this.dimTo(0);
+    if (!this.holdKill) direct.skillDone(this);
+    else if (this.cine.bars) this.cine.bars.until = Math.min(this.cine.bars.until, performance.now() + 300);
     if (this.caption && !this.caption.end) this.caption.end = this.now() + 380 / this.speed;
     this.tempo = 1;
   }
@@ -406,6 +506,11 @@ export class BattleScene {
     const sk = this.skill;
     if (!sk) return;
     this.skill = null;
+    if (isChaos(sk.fx) && !this.holdKill && this.camOn) {
+      // the aftermath: drift back to a medium shot while it glows out
+      const c = this.monsterCenter();
+      this.shot({ x: c.x - 40, y: c.y, zoom: 1.25, rot: 0, flip: 1 }, 900);
+    }
     await epicOutro(this, sk);
     this.skill = sk;
     this.endSkill();
@@ -456,8 +561,32 @@ export class BattleScene {
   }
 
   addFx(f: Omit<Fx, 't0'>) {
-    this.fx.push({ ...f, t0: this.now() });
+    const fx = { ...f, t0: this.now() };
+    this.fx.push(fx);
+    direct.onFx(this, fx);
   }
+
+  /** A hand-drawn pixel effect sheet played at (x, y) in `color` (`delay` ms at ×1 before it starts; `sy` squashes it onto the ground). */
+  vfx(name: VfxName, x: number, y: number, color: string, scale = 1, rot = 0, opts: { delay?: number; sy?: number; back?: boolean } = {}) {
+    this.fx.push({
+      kind: 'vfx',
+      sprite: name,
+      t0: this.now() + (opts.delay ?? 0) / this.speed,
+      dur: vfxDuration(name),
+      x,
+      y,
+      color,
+      r: scale,
+      a: rot,
+      squash: opts.sy,
+      layer: opts.back ? 'back' : undefined,
+    });
+  }
+
+  /** The finishing blow's shot is holding on the monster (don't pull out until it is gone). */
+  holdKill = false;
+  /** Bumped at every beat of the fight (cast, hit, impact …): scripted camera moves from an older beat are dropped. */
+  camBeat = 0;
 
   // ── tweens ──
   tween(ms: number, fn: (k: number) => void) {
@@ -580,24 +709,29 @@ export class BattleScene {
           await this.wait(220);
         } else {
           this.monsterHit(ev.crit, dies);
+          direct.basicHit(this, ev, col, melee);
           const label = ev.crit ? 'CRITICAL!' : ev.aff === 'weak' ? 'WEAK!' : ev.aff === 'resist' ? 'RESIST' : ev.aff === 'immune' ? 'IMMUNE' : undefined;
           const color = ev.crit ? '#ffe066' : ev.aff === 'weak' ? '#ffa94d' : ev.aff === 'resist' || ev.aff === 'immune' ? '#adb5bd' : '#ffffff';
           this.text(String(ev.dmg), c.x + (ev.hitIndex - 1) * 10, c.y - c.h / 2 + 4, color, ev.crit ? 17 : 13, label);
           await this.wait(m?.slime ? 380 : 260);
         }
         if (melee && this.hero.offX !== 0) await this.heroBack();
+        if (!dies && !this.holdKill) direct.settle(this, 300);
         break;
       }
       case 'petSkill': {
         // awakening cut-in: the pet flares up and calls its skill name
         const pet = this.petAt(ev.slot);
         const p = this.petCenter(ev.slot);
+        direct.petCall(this, p, PETS[ev.kind].color, !!(pet?.god || pet?.creator));
         if (pet?.creator) {
           await this.creatorSkill(pet, p, ev.name, ev.level ?? 1);
+          direct.settle(this, 420);
           break;
         }
         if (pet?.god) {
           await this.godSkill(pet, p, ev.name, ev.level ?? 1);
+          direct.settle(this, 420);
           break;
         }
         const color = PETS[ev.kind].color;
@@ -606,12 +740,14 @@ export class BattleScene {
         this.text(ev.name, p.x + 20, p.y - 26, '#f3d9fa', 15, lv > 1 ? `AWAKEN Lv.${lv}` : 'AWAKEN', 1300);
         await this.tween(260, (k) => pet && (pet.offY = -Math.sin(k * Math.PI) * 14));
         await this.wait(220);
+        direct.settle(this, 360);
         break;
       }
       case 'petAct': {
         const c = this.monsterCenter();
         const color = PETS[ev.kind].color;
         const pet = this.petAt(ev.slot);
+        direct.petHit(this, ev.hitIndex === 0);
         if (pet?.creator) {
           this.creatorHit(ev.slot ?? 0, c, ev.dmg, ev.hitIndex);
           await this.wait(130);
@@ -629,6 +765,7 @@ export class BattleScene {
         await this.wait(200);
         const from = pet?.offX ?? 0;
         await this.tween(160, (k) => pet && (pet.offX = from * (1 - easeInOut(k))));
+        if (!this.holdKill) direct.settle(this, 300);
         break;
       }
       case 'mDot': {
@@ -675,10 +812,12 @@ export class BattleScene {
       }
       case 'mCharge': {
         if (m && ev.charge) m.charging = true;
+        direct.monsterCharge(this);
         const c = this.monsterCenter();
         this.burst(c.x, c.y, ['#7048e8', '#212529', '#ff4d6d'], 18, 50, -30);
         this.text('!', c.x, c.y - c.h / 2 - 6, '#ff4d6d', 20, undefined, 800);
         await this.wait(650);
+        direct.settle(this, 300);
         break;
       }
       case 'mAttack': {
@@ -686,6 +825,7 @@ export class BattleScene {
         const h = this.heroCenter();
         const c = this.monsterCenter();
         if (m.charging) m.charging = false;
+        direct.monsterWindup(this, ev.fx);
         if (ev.fx === 'magic' || ev.fx === 'death') {
           m.flashUntil = this.now() + 80;
           const col = ev.fx === 'death' ? '#9775fa' : '#ff6b6b';
@@ -724,6 +864,7 @@ export class BattleScene {
             this.text('-' + ev.absorbed, h.x + 10, h.y - 44, '#4dd8ff', 12, 'SHIELD');
           }
           if (ev.dmg > 0 || !ev.absorbed) {
+            direct.heroHurt(this, ev.dmg, !!ev.crit, ev.fx === 'doom' || ev.fx === 'dark' || ev.fx === 'death');
             this.hero.flashUntil = this.now() + 160;
             this.hero.flashColor = ev.fx === 'dark' || ev.fx === 'death' ? '#9775fa' : '#ff4d4d';
             this.burst(h.x, h.y, guarded ? ['#74c0fc', '#ffffff'] : ['#ff6b6b', '#ffffff'], 12, 70, 120);
@@ -735,6 +876,7 @@ export class BattleScene {
         if (m.offX !== 0) await this.monsterBack();
         await this.wait(200);
         this.hero.guardUntil = 0;
+        direct.settle(this, 360);
         break;
       }
       case 'mHeal': {
@@ -779,9 +921,12 @@ export class BattleScene {
           await this.wait(800);
         }
         m.gone = true;
+        this.holdKill = false;
+        direct.settle(this, 650);
         break;
       }
       case 'pTransform': {
+        direct.transform(this, EPIC_COLORS[ev.form]?.[0] ?? '#e0aaff');
         await playTransform(this, ev.form, ev.from);
         break;
       }
@@ -818,11 +963,14 @@ export class BattleScene {
       }
       case 'defeat': {
         this.hero.down = true;
+        direct.defeat(this);
         this.screenFlash('rgba(120,0,0,0.5)', 600);
         await this.wait(700);
         break;
       }
       case 'victory':
+        this.holdKill = false;
+        direct.victory(this);
         await this.wait(200);
         break;
       default:
@@ -836,6 +984,7 @@ export class BattleScene {
     const col = FX_COLOR[fx] || '#74c0fc';
     const col2 = FX_COLOR2[fx] || '#ffffff';
     this.skill = { fx, ult, color: col, n: 0, hits };
+    direct.cast(this, fx, ult, col, col2, isChaos(fx));
     if (isEpicFx(fx)) return epicCast(this, fx, name, key, ult, line, skillId);
     const h = this.heroCenter();
     const melee = MELEE_FX.includes(fx);
@@ -869,6 +1018,7 @@ export class BattleScene {
     const cb = this.onImpact;
     this.onImpact = null;
     cb?.(!!(opts.big || sk.ult));
+    direct.impact(this, ev, sk, !!opts.big);
     if (ev.miss) {
       this.text('MISS', c.x, c.y - c.h / 2, '#adb5bd', 11);
       this.monsterDodge();
@@ -896,6 +1046,7 @@ export class BattleScene {
   }
 
   private async skillHit(ev: Extract<BattleEvent, { k: 'pAttack' }>, sk: SkillCtx) {
+    direct.hitStart(this, ev, sk);
     if (await epicHit(this, ev, sk)) return;
     const c = this.monsterCenter();
     const h = this.heroCenter();
@@ -1235,20 +1386,33 @@ export class BattleScene {
     this.raf = requestAnimationFrame(this.loop);
   }
 
-  private lastFrame = performance.now();
+  private lastFrame = this.now();
 
   render() {
     const ctx = this.ctx;
     const now = this.now();
-    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     const t = this.t;
+    if (!this.camOn && this.cam.busy) this.cam.reset();
+    this.cam.update(now, dt);
+    // ── world, through the camera ──
     ctx.save();
-    ctx.setTransform(RES, 0, 0, RES, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    if (now < this.shakeUntil) {
-      ctx.translate(Math.round((Math.random() - 0.5) * this.shakeMag * 2), Math.round((Math.random() - 0.5) * this.shakeMag * 2));
+    let shx = 0;
+    let shy = 0;
+    if (now < this.shakeUntil || performance.now() < this.freezeUntil) {
+      const mag = now < this.shakeUntil ? this.shakeMag : 2;
+      shx = Math.round((Math.random() - 0.5) * mag * 2);
+      shy = Math.round((Math.random() - 0.5) * mag * 2);
     }
+    if (this.cam.flip !== 1) {
+      // swinging round: the stage is narrower than the screen for a moment
+      ctx.fillStyle = '#05040c';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    this.cam.apply(ctx, RES, shx, shy);
     ctx.drawImage(getBackground(this.bg), 0, 0);
     drawAmbient(ctx, this.bg, t);
     // skill dimming (eases toward its target)
@@ -1314,29 +1478,59 @@ export class BattleScene {
     }
     ctx.globalAlpha = 1;
     this.particles = this.particles.filter((p) => p.life > 0);
+    ctx.restore();
 
-    // floating numbers
+    const toScreen = (x: number, y: number) => {
+      const p = this.cam.toScreen(x, y);
+      return { x: p.x + shx, y: p.y + shy };
+    };
+    // ── post effects on the finished world frame ──
+    if (this.cine.post) this.cine.drawPost(ctx, this.canvas, toScreen);
+    if (this.impactFx) this.drawImpactFrame(ctx);
+
+    // ── screen layers ──
+    ctx.save();
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    this.cine.drawScreen(ctx, toScreen);
+
+    // floating numbers (anchored in the world, drawn upright on the screen)
+    const zs = Math.min(1.6, Math.sqrt(this.cam.scale));
+    // numbers pushed onto the top edge by a close-up stack downward instead of piling up
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
     for (const ft of this.texts) {
       const k = (now - ft.t0) / ft.dur;
       if (k >= 1) continue;
       const pop = k < 0.12 ? 1.5 - (k / 0.12) * 0.5 : 1;
-      const y = ft.y - ease(k) * 16;
+      const p = toScreen(ft.x, ft.y - ease(k) * 16);
       ctx.globalAlpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-      const size = Math.round(ft.size * pop);
+      const size = Math.round(ft.size * pop * zs);
+      const tx = Math.round(Math.max(20, Math.min(VW - 20, p.x)));
+      let ty = Math.round(Math.max(size + 10, Math.min(VH - 4, p.y)));
+      if (ty !== Math.round(p.y)) {
+        const bw = ft.text.length * size * 0.62;
+        const bh = size + (ft.label ? 8 : 0);
+        for (let guard = 0; guard < 6; guard++) {
+          const hit = placed.find((q) => Math.abs(q.x - tx) < (q.w + bw) / 2 && Math.abs(q.y - ty) < (q.h + bh) / 2);
+          if (!hit) break;
+          ty = hit.y + (hit.h + bh) / 2 + 1;
+        }
+        placed.push({ x: tx, y: ty, w: bw, h: bh });
+      }
       ctx.font = `bold ${size}px Galmuri11, monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       ctx.lineWidth = 3;
       ctx.strokeStyle = '#0b0b14';
-      ctx.strokeText(ft.text, Math.round(ft.x), Math.round(y));
+      ctx.strokeText(ft.text, tx, ty);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, Math.round(ft.x), Math.round(y));
+      ctx.fillText(ft.text, tx, ty);
       if (ft.label) {
         ctx.font = 'bold 8px Galmuri11, monospace';
         ctx.lineWidth = 2;
-        ctx.strokeText(ft.label, Math.round(ft.x), Math.round(y - size));
+        ctx.strokeText(ft.label, tx, ty - size);
         ctx.fillStyle = ft.label === 'GUARD' ? '#a5d8ff' : '#ff922b';
-        ctx.fillText(ft.label, Math.round(ft.x), Math.round(y - size));
+        ctx.fillText(ft.label, tx, ty - size);
       }
     }
     ctx.globalAlpha = 1;
@@ -1354,6 +1548,42 @@ export class BattleScene {
     ctx.restore();
 
     if (now < this.glitchUntil) this.applyGlitch();
+  }
+
+  /** Anime impact frames over the finished scene: inverted, or white silhouettes on black with a burst of the hit colour. */
+  private drawImpactFrame(ctx: CanvasRenderingContext2D) {
+    const im = this.impactFx!;
+    const i = Math.floor((performance.now() - im.t0) / im.ms);
+    if (i >= im.frames.length) {
+      this.impactFx = null;
+      return;
+    }
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (im.frames[i] === 'invert') {
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.fillStyle = '#05040c';
+      ctx.fillRect(0, 0, W, H);
+      this.cam.apply(ctx, RES);
+      // a spiky burst of the hit colour from the point of impact
+      ctx.fillStyle = im.color;
+      ctx.beginPath();
+      const n = 14;
+      for (let j = 0; j <= n * 2; j++) {
+        const a = (j / (n * 2)) * Math.PI * 2 + i * 0.3;
+        const r = j % 2 ? 16 + ((j * 37) % 11) : 150 + ((j * 53) % 60);
+        ctx.lineTo(im.x + Math.cos(a) * r, im.y + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      for (const r of [this.monsterRect, this.heroRect]) if (r) ctx.drawImage(silhouette(r.img, '#ffffff'), r.x, r.y, r.w, r.h);
+    }
+    ctx.restore();
   }
 
   private ellipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number) {
@@ -1622,6 +1852,7 @@ export class BattleScene {
 
   private drawHero(ctx: CanvasRenderingContext2D, now: number, t: number) {
     const h = this.hero;
+    this.heroRect = null;
     const scale = 3;
     const img = this.heroImg;
     const w = sw(img) * scale;
@@ -1653,6 +1884,7 @@ export class BattleScene {
       ctx.restore();
     } else {
       ctx.drawImage(img, x, y, w, hh);
+      this.heroRect = h.alpha > 0.3 ? { img, x, y, w, h: hh } : null;
       if (now < h.flashUntil) {
         ctx.globalAlpha = 0.75;
         ctx.drawImage(silhouette(img, h.flashColor), x, y, w, hh);
@@ -1686,6 +1918,7 @@ export class BattleScene {
 
   private drawMonster(ctx: CanvasRenderingContext2D, now: number, t: number) {
     const m = this.monster;
+    this.monsterRect = null;
     if (!m || m.gone) return;
     if (m.enterT0) {
       const k = (now - m.enterT0) / 450;
@@ -1754,6 +1987,7 @@ export class BattleScene {
       }
     } else {
       ctx.drawImage(img, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      this.monsterRect = m.alpha > 0.3 ? { img, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : null;
       if (now < m.flashUntil) {
         ctx.globalAlpha = 0.85;
         ctx.drawImage(silhouette(img), Math.round(x), Math.round(y), Math.round(w), Math.round(h));
@@ -1872,7 +2106,7 @@ export class BattleScene {
       if (cp.voice) {
         // typed along with the voice (from when it really starts), done a little before the last word
         const v = cp.voice;
-        const start = v.startedAt ?? (v.spoken && now < cp.t0 + cp.lineAt + 900 ? Infinity : cp.t0 + cp.lineAt);
+        const start = v.startedAt !== undefined ? this.fromReal(v.startedAt) : v.spoken && now < cp.t0 + cp.lineAt + 900 ? Infinity : cp.t0 + cp.lineAt;
         const k = v.endedAt ? 1 : Math.max(0, (now - start) / Math.max(1, v.ms * 0.85));
         cp.typed = Math.max(cp.typed ?? 0, Math.min(chars.length, Math.ceil(k * chars.length)));
         shown = cp.typed;
@@ -2640,6 +2874,10 @@ export class BattleScene {
           ctx.fillStyle = '#ff4d6d';
           ctx.fillText('XIII', f.x, f.y + r + 12);
           ctx.globalAlpha = 1;
+          break;
+        }
+        case 'vfx': {
+          drawVfx(ctx, f.sprite as VfxName, f.color ?? '#ffffff', now - f.t0, f.x, f.y, f.r ?? 1, f.a ?? 0, f.squash ?? 1);
           break;
         }
         case 'coins': {

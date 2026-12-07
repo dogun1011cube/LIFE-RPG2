@@ -60,6 +60,7 @@ export function defaultSettings(): Settings {
     dailyGoalMinutes: 60,
     scanlines: true,
     reduceMotion: false,
+    cinematic: true,
     introSeen: false,
   };
 }

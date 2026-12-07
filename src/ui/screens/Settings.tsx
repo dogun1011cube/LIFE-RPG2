@@ -128,6 +128,10 @@ export function Settings() {
           <input type="checkbox" checked={s.settings.scanlines} onChange={(e) => set((st) => (st.scanlines = e.target.checked))} />
         </label>
         <label className="toggle-row">
+          <span>전투 카메라 연출 (확대·시점 전환·타격 정지)</span>
+          <input type="checkbox" checked={s.settings.cinematic} onChange={(e) => set((st) => (st.cinematic = e.target.checked))} />
+        </label>
+        <label className="toggle-row">
           <span>움직임 줄이기</span>
           <input type="checkbox" checked={s.settings.reduceMotion} onChange={(e) => set((st) => (st.reduceMotion = e.target.checked))} />
         </label>
