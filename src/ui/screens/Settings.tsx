@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { playSfx } from '../../audio/sfx';
-import { voiceAvailable } from '../../audio/voice';
 import { fullHeal } from '../../game/core';
 import { createNewGame } from '../../game/state';
 import { fmtDuration, totalSeconds } from '../../game/study';
@@ -116,8 +115,8 @@ export function Settings() {
           <input type="range" min={0} max={1} step={0.05} value={s.settings.volume} onChange={(e) => set((st) => (st.volume = Number(e.target.value)))} onMouseUp={() => playSfx('coin')} onTouchEnd={() => playSfx('coin')} />
           <span className="num small">{Math.round(s.settings.volume * 100)}</span>
         </label>
-        <label className="toggle-row" title="스칼렛 위치와 다섯 변신 형태가 스킬을 쓸 때 대사를 소리 내어 말해요(직접 넣은 음성, 없으면 기기의 음성 합성). 스킬 연출 길이는 대사 길이에 맞춰져요. 스킬마다 내 음성을 넣으려면 아래 「스킬 음성 직접 넣기」.">
-          <span>스킬 대사 음성 (마블 캐릭터){voiceAvailable() ? '' : ' — 이 기기는 음성 합성을 지원하지 않아요'}</span>
+        <label className="toggle-row" title="아래 「스킬 음성 직접 넣기」에서 마블 캐릭터 스킬에 넣은 음성(녹음 · 파일)을 전투에서 재생해요. 음성을 넣은 스킬은 연출 길이도 그 음성에 맞춰져요.">
+          <span>스킬 음성 재생 (직접 넣은 음성)</span>
           <input type="checkbox" checked={s.settings.voice} onChange={(e) => set((st) => (st.voice = e.target.checked))} />
         </label>
         <label className="toggle-row">

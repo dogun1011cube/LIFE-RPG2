@@ -37,18 +37,21 @@ export function dealBought(s: GameState) {
   return s.tower.flags['deal_day'] === s.day.number;
 }
 
+/** Most of one item bought at once. */
+export const MAX_BUY = 9999;
+
 export function buyItem(s: GameState, ctx: Ctx, itemId: string, qty = 1, opts: { price?: number; deal?: boolean } = {}) {
   const def = getItem(itemId);
   if (!def.shop && opts.price === undefined) throw new GameError('판매하지 않는 아이템입니다.');
   if (!canBuy(s, def) && !opts.deal && opts.price === undefined) throw new GameError(`아직 해금되지 않은 아이템입니다. (${stageReqText(def.minRank!)} 달성 시 해금)`);
   if (opts.deal && dealBought(s)) throw new GameError('오늘의 특가는 이미 구매했습니다.');
-  qty = Math.max(1, Math.min(99, Math.floor(qty)));
+  qty = Math.max(1, Math.min(MAX_BUY, Math.floor(qty) || 1));
   const unit = opts.price ?? buyPrice(def);
   spendGold(s, unit * qty);
   addItem(s, itemId, qty, ctx, false);
   s.stats.itemsBought += qty;
   if (opts.deal) s.tower.flags['deal_day'] = s.day.number;
-  toast(ctx, 'item', 'ITEM ACQUIRED', `${def.name}${qty > 1 ? ' ×' + qty : ''} (−${unit * qty} G)`);
+  toast(ctx, 'item', 'ITEM ACQUIRED', `${def.name}${qty > 1 ? ' ×' + qty.toLocaleString() : ''} (−${(unit * qty).toLocaleString()} G)`);
   sfx(ctx, 'coin');
 }
 

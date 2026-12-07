@@ -4,7 +4,7 @@ import { stageReqText } from '../../data/ranks';
 import { scaledStats } from '../../game/progression';
 import type { SellScope } from '../../game/inventory';
 import { sellAll, sellAllPreview, sellItem, sellPrice, toggleLock } from '../../game/inventory';
-import { buyItem, canBuy, dailyDeal, dealBought, dealPrice, shopItems } from '../../game/shop';
+import { buyItem, canBuy, dailyDeal, dealBought, dealPrice, MAX_BUY, shopItems } from '../../game/shop';
 import type { GameState, InventoryEntry, ItemDef, Rarity, ShopTab, StatBlock } from '../../game/types';
 import { RARITIES, TOP_RARITY } from '../../game/types';
 import { act, useGame } from '../../store/store';
@@ -312,18 +312,29 @@ export function Shop() {
                   <b className="gold-t num">{(buyPrice(selDef) * qty).toLocaleString()} G</b>
                 </div>
                 {stackable && (
-                  <div className="row">
+                  <div className="row wrap" style={{ gap: 4 }}>
                     <span className="small muted">수량</span>
                     <button className="btn ghost sm" onClick={() => setQty(Math.max(1, qty - 1))}>
                       −
                     </button>
-                    <b className="num" style={{ minWidth: 30, textAlign: 'center' }}>
-                      {qty}
-                    </b>
-                    <button className="btn ghost sm" onClick={() => setQty(Math.min(99, qty + 1))}>
+                    <input
+                      className="input num shop-qty"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={MAX_BUY}
+                      value={qty}
+                      aria-label="구매 수량"
+                      onChange={(e) => setQty(Math.max(1, Math.min(MAX_BUY, Math.floor(Number(e.target.value)) || 1)))}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    />
+                    <button className="btn ghost sm" onClick={() => setQty(Math.min(MAX_BUY, qty + 1))}>
                       +
                     </button>
-                    <button className="btn ghost sm" onClick={() => setQty(Math.max(1, Math.min(99, Math.floor(s.player.gold / buyPrice(selDef)))))}>
+                    <button className="btn ghost sm" onClick={() => setQty(Math.min(MAX_BUY, qty + 100))}>
+                      +100
+                    </button>
+                    <button className="btn ghost sm" title={`살 수 있는 만큼 (최대 ${MAX_BUY.toLocaleString()}개)`} onClick={() => setQty(Math.max(1, Math.min(MAX_BUY, Math.floor(s.player.gold / buyPrice(selDef)))))}>
                       MAX
                     </button>
                   </div>
@@ -378,7 +389,7 @@ export function Shop() {
             <ItemSlot item={confirm.def} />
             <div>
               <RarityText rarity={confirm.def.rarity}>{confirm.def.name}</RarityText>
-              {confirm.qty > 1 ? ` ×${confirm.qty}` : ''}
+              {confirm.qty > 1 ? ` ×${confirm.qty.toLocaleString()}` : ''}
               <div className="small">
                 가격 <b className="gold-t">{(confirm.price * confirm.qty).toLocaleString()} G</b> → 구매 후 {(s.player.gold - confirm.price * confirm.qty).toLocaleString()} G
               </div>

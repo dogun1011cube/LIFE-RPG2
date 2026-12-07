@@ -2,7 +2,7 @@ import { getItem, ITEMS, itemValue, RARITY_INFO } from '../data/items';
 import { CHESTS } from '../data/world';
 import type { Ctx, GrantCache } from './core';
 import { addItem, clampVitals, grantCache, GameError, gainExp, gainGold, goldScale, isEquipped, plain, removeEntries, removeEntry, sfx, spendGold, toast } from './core';
-import { deriveStats } from './progression';
+import { deriveStats, levelFromExp } from './progression';
 import { randInt, uid as makeUid, weighted } from './rng';
 import { pickBalanced, rollItemOfRarity } from './loot';
 import { isInvested } from './runes';
@@ -284,6 +284,116 @@ export function useItem(s: GameState, ctx: Ctx, uid: string): UseResult {
   s.stats.itemsUsed += 1;
   toast(ctx, 'item', `USED: ${def.name}`, res.text);
   return res;
+}
+
+// ── Bulk use (일괄 사용) ─────────────────────────────────────
+/** Consumables that can be used many at a time outside battle: healing (only as many as it takes) and EXP books. */
+export function isBulkUsable(def: ItemDef) {
+  return def.use?.type === 'heal' || def.use?.type === 'exp';
+}
+
+/** What using up to `n` of an item would do to HP / MP / EXP right now — `used` may be fewer than `n` for healing. */
+function bulkEffect(def: ItemDef, n: number, hp: number, mp: number, maxHp: number, maxMp: number) {
+  const u = def.use;
+  if (u?.type === 'exp') return { used: n, hp, mp, exp: u.amount * n };
+  if (u?.type !== 'heal') return { used: 0, hp, mp, exp: 0 };
+  if (u.full) return hp < maxHp || mp < maxMp ? { used: 1, hp: maxHp, mp: maxMp, exp: 0 } : { used: 0, hp, mp, exp: 0 };
+  const need = Math.max(u.hp && hp < maxHp ? Math.ceil((maxHp - hp) / u.hp) : 0, u.mp && mp < maxMp ? Math.ceil((maxMp - mp) / u.mp) : 0);
+  const used = Math.min(n, need);
+  return { used, hp: Math.min(maxHp, hp + used * (u.hp || 0)), mp: Math.min(maxMp, mp + used * (u.mp || 0)), exp: 0 };
+}
+
+export interface BulkUseResult {
+  /** [itemId, how many were used] per stack. */
+  used: [string, number][];
+  hp: number;
+  mp: number;
+  exp: number;
+}
+
+function applyBulk(s: GameState, ctx: Ctx, steps: { uid: string; n: number }[], title: string): BulkUseResult {
+  const d = deriveStats(s);
+  let hp = s.player.hp;
+  let mp = s.player.mp;
+  let exp = 0;
+  const used: [string, number][] = [];
+  const remove = new Map<string, number>();
+  for (const st of steps) {
+    const e = entryOf(s, st.uid);
+    const def = getItem(e.itemId);
+    const r = bulkEffect(def, Math.min(e.qty, st.n), hp, mp, d.maxHp, d.maxMp);
+    if (!r.used) continue;
+    hp = r.hp;
+    mp = r.mp;
+    exp += r.exp;
+    used.push([e.itemId, r.used]);
+    remove.set(st.uid, (remove.get(st.uid) || 0) + r.used);
+  }
+  if (!used.length) throw new GameError(hp >= d.maxHp && mp >= d.maxMp ? 'HP와 MP가 이미 가득 찼습니다.' : '쓸 수 있는 아이템이 없습니다.');
+  const res: BulkUseResult = { used, hp: hp - s.player.hp, mp: mp - s.player.mp, exp };
+  s.player.hp = hp;
+  s.player.mp = mp;
+  if (exp) gainExp(s, exp, 'other');
+  removeEntries(s, remove);
+  const n = used.reduce((a, [, k]) => a + k, 0);
+  s.stats.itemsUsed += n;
+  const parts = [res.hp ? `HP +${res.hp.toLocaleString()}` : '', res.mp ? `MP +${res.mp.toLocaleString()}` : '', exp ? `EXP +${exp.toLocaleString()}` : ''].filter(Boolean);
+  toast(ctx, 'item', title, `${n.toLocaleString()}개 사용 · ${parts.join(' · ')}`);
+  sfx(ctx, exp ? 'buff' : 'heal');
+  return res;
+}
+
+/**
+ * Uses up to `count` of one stack at once: EXP books all of them, healing items only as many as it
+ * takes to fill HP / MP (the rest stay in the bag).
+ */
+export function useMany(s: GameState, ctx: Ctx, uid: string, count: number): BulkUseResult {
+  const e = entryOf(s, uid);
+  const def = getItem(e.itemId);
+  if (!isBulkUsable(def)) throw new GameError('한 번에 여러 개 쓸 수 없는 아이템입니다.');
+  return applyBulk(s, ctx, [{ uid, n: Math.max(1, Math.floor(count) || 1) }], `USED: ${def.name}`);
+}
+
+/**
+ * The bag's "use everything useful" plan: every EXP book, then healing until HP and MP are full —
+ * the smallest potions first, an Elixir only for what they cannot cover. If the books bring a level-up
+ * no healing is used at all (a level-up fills HP and MP by itself).
+ */
+export function planUseAll(s: GameState): { uid: string; itemId: string; n: number }[] {
+  const inv = plain(s.inventory);
+  const steps: { uid: string; itemId: string; n: number }[] = [];
+  let exp = 0;
+  for (const e of inv) {
+    const def = getItem(e.itemId);
+    if (def.use?.type === 'exp') {
+      steps.push({ uid: e.uid, itemId: e.itemId, n: e.qty });
+      exp += def.use.amount * e.qty;
+    }
+  }
+  if (exp && levelFromExp(s.player.totalExp + exp) > levelFromExp(s.player.totalExp)) return steps;
+  const d = deriveStats(s);
+  let hp = s.player.hp;
+  let mp = s.player.mp;
+  const full = (x: ItemDef) => (x.use?.type === 'heal' && x.use.full ? 1 : 0);
+  const heals = inv
+    .map((e) => ({ e, def: getItem(e.itemId) }))
+    .filter((x) => x.def.use?.type === 'heal')
+    .sort((a, b) => full(a.def) - full(b.def) || itemValue(a.def) - itemValue(b.def));
+  for (const { e, def } of heals) {
+    const r = bulkEffect(def, e.qty, hp, mp, d.maxHp, d.maxMp);
+    if (!r.used) continue;
+    hp = r.hp;
+    mp = r.mp;
+    steps.push({ uid: e.uid, itemId: e.itemId, n: r.used });
+  }
+  return steps;
+}
+
+/** Uses everything `planUseAll` lists, in one go. */
+export function useAllConsumables(s: GameState, ctx: Ctx): BulkUseResult {
+  const steps = planUseAll(s);
+  if (!steps.length) throw new GameError('지금 쓸 만한 소모품이 없어요. (경험의 서가 없고 HP·MP가 가득 차 있어요)');
+  return applyBulk(s, ctx, steps, '소모품 일괄 사용');
 }
 
 export function setCosmetic(s: GameState, ctx: Ctx, kind: 'title' | 'cape' | 'aura', itemId: string | null) {

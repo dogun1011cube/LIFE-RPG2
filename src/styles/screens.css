@@ -5124,3 +5124,20 @@ body.reduce-motion .btn.divine-btn {
   margin-top: 3px;
   color: var(--red);
 }
+
+/* shop: typed purchase quantity (up to 9999) */
+.shop-qty {
+  width: 76px;
+  text-align: center;
+  padding: 4px 6px;
+}
+.shop-qty::-webkit-inner-spin-button,
+.shop-qty::-webkit-outer-spin-button {
+  margin: 0;
+}
+
+/* inventory: bulk use of consumables (green, not the red sell bar) */
+.sell-all-bar.bulk-use-bar {
+  background: rgba(64, 192, 87, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(64, 192, 87, 0.35);
+}
