@@ -10,7 +10,7 @@ export function catchUpText(st: CatchUpStatus) {
   const lines = [
     `초보 성장 보너스 ${x(st.mult)} — 전투·탑·황금 광산·공부·퀘스트·출석·자동사냥·레벨업으로 버는 골드에 붙어요. (판매·환불·보물상자는 제외)`,
     `탑 최고 ${st.floor}층 → ${x(st.towerMult)} · 황금 광산 최심 지하 ${st.depth}층 → ${x(st.mineMult)} — 둘 중 더 많이 진행한 쪽(작은 배율)으로 정해져요.`,
-    `진행할수록 조금씩 줄어들어요(수입이 느는 만큼만 줄어서, 더 올라가도 버는 골드가 줄지 않아요).`,
+    `진행할수록 조금씩 줄어들어요(수입이 느는 것보다 빨리 줄지 않아서, 더 올라가도 버는 골드가 줄지 않아요).`,
   ];
   const next: string[] = [];
   if (st.nextTower && st.nextTower.mult < st.mult) next.push(`탑 ${st.nextTower.at}층 ${x(st.nextTower.mult)}`);

@@ -63,7 +63,7 @@ function run<T>(s: GameState, fn: (d: GameState, ctx: Ctx) => T, ctx = makeCtx(s
 }
 
 /** A player past the beginner catch-up bonus (deep in the golden mine), for tests of base gold rates. */
-const vet = (s: GameState) => produce(s, (d) => void (d.stats.mineDeepest = 99));
+const vet = (s: GameState) => produce(s, (d) => void (d.stats.mineDeepest = 100));
 
 describe('subjects', () => {
   const legacyList = ['화학1', '화학2', '물리1', '물리2', '수학', '기하', 'KJSO'].map((name) => ({ name, en: name, stat: 'int' as const, color: '#fff' }));
