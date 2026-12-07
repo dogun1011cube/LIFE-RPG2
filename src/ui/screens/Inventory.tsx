@@ -2,7 +2,8 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { getItem, ITEMS, RARITY_INFO, SLOT_LABEL } from '../../data/items';
 import { isEquipped } from '../../game/core';
 import type { BulkOpenResult } from '../../game/inventory';
-import { equip, isBulkOpenable, MAX_PLUS, openMany, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useItem } from '../../game/inventory';
+import { equip, isBulkOpenable, isBulkUsable, MAX_PLUS, openMany, planUseAll, positionsFor, sellItem, sellPrice, setCosmetic, toggleLock, unequip, upgradeCost, upgradeItem, UPGRADE_RATES, useAllConsumables, useItem, useMany } from '../../game/inventory';
+import { equipBest } from '../../game/bestGear';
 import { scaledStats } from '../../game/progression';
 import { RARITIES } from '../../game/types';
 import type { EquipPosition, InventoryEntry } from '../../game/types';
@@ -83,6 +84,23 @@ export function Inventory() {
     if (r.ok) setOpened(r.value);
   };
 
+  /** Uses every EXP book and as many potions as it takes to fill HP / MP, after showing the list. */
+  const doUseAll = async () => {
+    const plan = planUseAll(s);
+    if (!plan.length) {
+      act(useAllConsumables); // shows why there is nothing to use
+      return;
+    }
+    const lines = plan.map((x) => `· ${getItem(x.itemId).name} ×${x.n.toLocaleString()}`);
+    const levels = plan.some((x) => getItem(x.itemId).use?.type === 'exp') && !plan.some((x) => getItem(x.itemId).use?.type === 'heal');
+    const ok = await confirmDialog({
+      title: '소모품 일괄 사용',
+      text: `${lines.slice(0, 12).join('\n')}${lines.length > 12 ? `\n… 외 ${lines.length - 12}종` : ''}\n\n경험의 서는 모두 읽고, 물약·엘릭서는 HP·MP가 가득 찰 만큼만 써요(작은 물약부터).${levels ? '\n레벨이 오르면 HP·MP가 저절로 다 차니 물약은 아껴 둬요.' : ''}`,
+      ok: '사용',
+    });
+    if (ok) act(useAllConsumables);
+  };
+
   const cosmetics = ITEMS.filter((i) => i.category === 'cosmetic');
   const totalSlots = paged.pages > 1 ? paged.items.length : Math.max(30, Math.ceil((paged.items.length + 1) / 6) * 6);
 
@@ -114,6 +132,14 @@ export function Inventory() {
             <GearCodex s={s} />
           ) : filter !== 'cosmetic' ? (
             <>
+              {filter === 'consumable' && (
+                <div className="sell-all-bar bulk-use-bar">
+                  <Btn variant="green" size="sm" onClick={() => void doUseAll()}>
+                    소모품 일괄 사용
+                  </Btn>
+                  <span className="tiny muted">경험의 서는 모두 읽고, 물약·엘릭서는 HP·MP가 가득 찰 만큼만 써요.</span>
+                </div>
+              )}
               <Pager {...paged} />
               <div className={'inv-grid' + calmClass(paged.items.map((e) => getItem(e.itemId).rarity))}>
                 {paged.items.map((e) => (
@@ -155,7 +181,15 @@ export function Inventory() {
       </div>
 
       <div className="inv-right">
-        <Win title="EQUIPPED" sub="장착 장비">
+        <Win
+          title="EQUIPPED"
+          sub="장착 장비"
+          right={
+            <Btn size="sm" variant="gold" onClick={() => act(equipBest)} title="가방의 모든 장비 중 전투력(공격·치명타·관통·피해량 × 체력·방어·회피·피해 감소)이 가장 높은 조합을 세트 효과·종류 효과·룬·강화까지 따져서 장착해요.">
+              최고 조합 장착
+            </Btn>
+          }
+        >
           <div className="paper-doll">
             <div className="doll-hero">
               <HeroSprite state={s} scale={7} />
@@ -222,6 +256,25 @@ export function Inventory() {
                   <Btn variant="green" onClick={() => (def.use?.type === 'pickGear' ? setPicking(selEntry) : doUse())}>
                     {def.use.type === 'pickGear' ? '사용 (장비 고르기)' : '사용'}
                   </Btn>
+                )}
+                {isBulkUsable(def) && selEntry.qty > 1 && def.use?.type === 'heal' && (
+                  <Btn variant="green" size="sm" onClick={() => act((d, c) => useMany(d, c, selEntry.uid, selEntry.qty))} title="HP·MP가 가득 찰 만큼만 쓰고 나머지는 남겨 둬요.">
+                    가득 찰 때까지 사용
+                  </Btn>
+                )}
+                {isBulkUsable(def) && def.use?.type === 'exp' && (
+                  <>
+                    {selEntry.qty >= 20 && (
+                      <Btn variant="green" size="sm" onClick={() => act((d, c) => useMany(d, c, selEntry.uid, 10))}>
+                        10개 사용
+                      </Btn>
+                    )}
+                    {selEntry.qty > 1 && (
+                      <Btn variant="gold" size="sm" onClick={() => act((d, c) => useMany(d, c, selEntry.uid, selEntry.qty))}>
+                        모두 사용 ×{selEntry.qty.toLocaleString()}
+                      </Btn>
+                    )}
+                  </>
                 )}
                 {isBulkOpenable(def) && (
                   <>
